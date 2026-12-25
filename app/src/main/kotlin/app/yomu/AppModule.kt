@@ -51,6 +51,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -125,13 +126,20 @@ class AppLockController(private val settings: AppSettings) : DefaultLifecycleObs
     @Volatile private var timeoutMs = 0L
     private var backgroundAt = 0L
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun start() {
         scope.launch {
-            combine(settings.appLock.flow, settings.pinHash.secretState) { on, pin -> shouldLock(on, pin) }.collect { on ->
-                if (_locked.value == null) _locked.value = on
-                if (!on) _locked.value = false
-                enabled = on
-            }
+            settings.appLock.flow
+                .flatMapLatest { on ->
+                    if (!on) flowOf(false)
+                    else settings.pinHash.secretState.map { pin -> shouldLock(true, pin) }
+                }
+                .flowOn(Dispatchers.IO)
+                .collect { on ->
+                    if (_locked.value == null) _locked.value = on
+                    if (!on) _locked.value = false
+                    enabled = on
+                }
         }
         scope.launch { settings.lockTimeoutSeconds.flow.collect { timeoutMs = it * 1000L } }
         ProcessLifecycleOwner.get().lifecycle.addObserver(this)
@@ -278,6 +286,10 @@ class MainViewModel(
     }
 
     fun setIncognito(on: Boolean) = viewModelScope.launch(ScreenErrors) { settings.incognito.set(on) }
+
+    fun setDataSaverMode(mode: String) = viewModelScope.launch(ScreenErrors) { settings.setDataSaverMode(mode) }
+
+    fun applyDataSaverPreset(preset: String) = viewModelScope.launch(ScreenErrors) { settings.applyDataSaverPreset(preset) }
 
     val hideCovers: StateFlow<Boolean> = settings.hideCovers.flow.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 

@@ -40,6 +40,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -132,6 +133,8 @@ class DownloadRepository(
     internal fun observeProgress() = dao.observeProgress()
 
     fun observe(): Flow<List<DownloadItem>> = dao.observeAll().map { l -> l.map { it.toDomain() } }
+
+    suspend fun activeCount(): Int = dao.activeCount()
 
     /** Titles of catalog entries, for grouping the queue by title. */
     suspend fun entryTitles(ids: Collection<Long>): Map<Long, String> =
@@ -297,8 +300,9 @@ class DownloadRepository(
         return enqueueChapters(entryId, next.filter { it !in pending })
     }
 
-    /** True while "Save mobile data" is on and the network is metered: automatic downloads wait for Wi-Fi. */
-    private suspend fun savingData(): Boolean = settings.dataSaver.get() && network?.isMetered == true
+    /** True while Data Saver pauses background work (or mobile data saver is on): automatic downloads wait. */
+    private suspend fun savingData(): Boolean =
+        app.yomu.core.network.DataSaver.pauseBackgroundWork || (settings.dataSaver.get() && network?.isMetered == true)
 
     suspend fun pause(ids: Collection<Long>) {
         controls.withLock { stopAttempts(ids, DownloadStatus.PAUSED) }
@@ -427,6 +431,11 @@ class DownloadRepository(
         stop: () -> Boolean,
     ) {
         while (isActive && !stop()) {
+            // Stop immediately if the user moved onto metered cellular while "Download on Wi-Fi only" is enabled.
+            if (settings.downloadWifiOnly.get() && network?.isMetered == true) {
+                offline.set(true)
+                return
+            }
             val task = claimNext(coroutineContext.job)
             if (task == null) {
                 // Nothing to start: finished when the queue has neither a ready task nor a delayed retry, otherwise
@@ -527,6 +536,9 @@ class DownloadRepository(
         e is app.yomu.source.HttpStatusException && e.code in setOf(401, 403) -> context.getString(R.string.download_error_sign_in)
         else -> when (val a = AppError.from(e)) {
             is AppError.NoNetwork -> context.getString(R.string.download_error_network)
+            is AppError.DnsFailure -> "DNS: ${a.host ?: a.diagnostic?.effectiveHost ?: context.getString(R.string.download_error_network)}"
+            is AppError.ConnectionBlocked -> "Blocked/Refused: ${a.host ?: a.diagnostic?.effectiveHost ?: context.getString(R.string.download_error_network)}"
+            is AppError.SslError -> "SSL: ${a.host ?: a.diagnostic?.effectiveHost ?: "TLS error"}"
             is AppError.Timeout -> context.getString(R.string.download_error_timeout)
             is AppError.Http -> if (a.code in setOf(401, 403)) context.getString(R.string.download_error_sign_in) else context.getString(R.string.download_error_http, a.code)
             is AppError.NeedsWebView -> context.getString(R.string.download_error_webview)
@@ -606,92 +618,107 @@ class DownloadRepository(
                 header("If-Range", validator)
             }
         }.build()
-        net.downloadClient.newCall(request).await().use { r ->
-            fun invalidRange(): Nothing {
-                validatorFile.delete()
-                part.delete()
-                throw InvalidBookRange()
-            }
-            if (r.code == 416 && start > 0) invalidRange()
-            if (!r.isSuccessful) throw HttpStatusException(r.code, t.url, app.yomu.source.RetryAfter.parse(r.header("Retry-After"), System.currentTimeMillis()))
-            val current = RangeResume.ifRange(r.header("ETag"), r.header("Last-Modified"))
-            val range = r.header("Content-Range")
-            val length = r.body.contentLength()
-            val append = r.code == 206
-            val base = if (append) start else 0L
-            val total = if (append) {
-                if (current != validator || !RangeResume.canAppend(start, r.code, range)) invalidRange()
-                val expected = RangeResume.totalFromContentRange(range) ?: invalidRange()
-                if (length >= 0 && length != expected - start) invalidRange()
-                expected
-            } else {
-                if (r.code != 200 || range != null) invalidRange()
-                if (part.exists() && !part.delete()) throw IOException("Cannot reset partial book")
-                length
-            }
-            if (current != null) validatorFile.writeText(current) else validatorFile.delete()
-            val disposition = r.header("Content-Disposition")?.let { Regex("filename\\*?=(?:UTF-8'')?\"?([^\";]+)").find(it)?.groupValues?.get(1) }
-            val contentType = r.body.contentType()?.toString()
-            val ext = extensionFor(t.mimeType ?: contentType, disposition ?: t.url)
-            FileOutputStream(part, append).use { out ->
-                val input = r.body.byteStream()
-                val buf = ByteArray(Files.BUFFER)
-                var done = base
-                var lastReport = 0L
-                while (true) {
-                    val n = input.read(buf)
-                    if (n < 0) break
-                    out.write(buf, 0, n)
-                    done += n
-                    val now = System.currentTimeMillis()
-                    if (now - lastReport > REPORT_MS) {
-                        lastReport = now
-                        dao.progress(t.id, done, total, 0, 0, now)
-                        onProgress(t.title, if (total > 0) done.toFloat() / total else 0f)
-                        if (!stillRunning(t.id)) return
-                    }
-                }
-                dao.progress(t.id, done, total, 0, 0, System.currentTimeMillis())
-            }
-            if (total >= 0 && part.length() != total) {
-                if (append) invalidRange()
-                throw java.io.IOException("Incomplete download: ${part.length()} of $total bytes")
-            }
-            // A sign-in or error page instead of the book: importing it would add a broken "book" to the library.
-            val expectsText = ext == ".html" || ext == ".txt" || ext == ".fb2" || ext == ".md" || "html" in t.mimeType.orEmpty()
-            if (!expectsText && contentType?.startsWith("text/html") == true && ImageSniffer.looksLikeText(ImageSniffer.head(part))) {
-                part.delete()
-                throw UnexpectedContentException("HTML instead of ${t.mimeType ?: ext}")
-            }
-            val name = Files.sanitize(disposition?.let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrNull() } ?: (t.title + ext))
-            claim.withLock {
-                if (!stillRunning(t.id)) return@withLock
-                withContext(NonCancellable) {
-                    // Always a fresh file: an existing library book may already point to a file with the same name.
-                    val dest = uniqueFile(booksDir, if (name.contains('.')) name else name + ext)
+        val call = net.downloadClient.newCall(request)
+        val cancelHandle = currentCoroutineContext()[Job]?.invokeOnCompletion { call.cancel() }
+        try {
+            call.await().use { r ->
+                fun invalidRange(): Nothing {
                     validatorFile.delete()
-                    if (!part.renameTo(dest)) {
-                        part.copyTo(dest, overwrite = false)
-                        part.delete()
-                    }
-                    val outcome = importer.importLocalFile(dest, dest.name)
-                    val finalPath = when (outcome) {
-                        is ImportOutcome.Failed -> {
-                            dest.delete()
-                            throw outcome.error
+                    part.delete()
+                    throw InvalidBookRange()
+                }
+                if (r.code == 416 && start > 0) invalidRange()
+                if (!r.isSuccessful) throw HttpStatusException(r.code, t.url, app.yomu.source.RetryAfter.parse(r.header("Retry-After"), System.currentTimeMillis()))
+                val current = RangeResume.ifRange(r.header("ETag"), r.header("Last-Modified"))
+                val range = r.header("Content-Range")
+                val length = r.body.contentLength()
+                val append = r.code == 206
+                val base = if (append) start else 0L
+                val total = if (append) {
+                    if (current != validator || !RangeResume.canAppend(start, r.code, range)) invalidRange()
+                    val expected = RangeResume.totalFromContentRange(range) ?: invalidRange()
+                    if (length >= 0 && length != expected - start) invalidRange()
+                    expected
+                } else {
+                    if (r.code != 200 || range != null) invalidRange()
+                    if (part.exists() && !part.delete()) throw IOException("Cannot reset partial book")
+                    length
+                }
+                if (total > 0 && !hasSpaceFor(t.copy(bytesTotal = (total - base).coerceAtLeast(0L)))) {
+                    throw AppError.NoSpace()
+                }
+                if (current != null) validatorFile.writeText(current) else validatorFile.delete()
+                val disposition = r.header("Content-Disposition")?.let { Regex("filename\\*?=(?:UTF-8'')?\"?([^\";]+)").find(it)?.groupValues?.get(1) }
+                val contentType = r.body.contentType()?.toString()
+                val ext = extensionFor(t.mimeType ?: contentType, disposition ?: t.url)
+                FileOutputStream(part, append).use { out ->
+                    val input = r.body.byteStream()
+                    val buf = ByteArray(Files.BUFFER)
+                    var done = base
+                    var lastReport = 0L
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        done += n
+                        val now = System.currentTimeMillis()
+                        if (now - lastReport > REPORT_MS) {
+                            lastReport = now
+                            if (settings.downloadWifiOnly.get() && network?.isMetered == true) {
+                                call.cancel()
+                                throw IOException("Metered network while Wi-Fi only is enabled")
+                            }
+                            dao.progress(t.id, done, total, 0, 0, now)
+                            onProgress(t.title, if (total > 0) done.toFloat() / total else 0f)
+                            if (!stillRunning(t.id)) return
                         }
-                        // Same book already in the library: keep its file, or hand it this one if its file was lost.
-                        is ImportOutcome.Duplicate -> importer.adoptFileForDuplicate(outcome.bookId, dest) ?: dest.path
-                        is ImportOutcome.Added -> dest.path
                     }
-                    // The claim lock keeps the import and status update ahead of a concurrent pause or cancel.
-                    val done = dao.complete(t.id, finalPath, 0, 0, System.currentTimeMillis())
-                    if (done == 0 && finalPath == dest.path) {
-                        dest.delete()
-                        if (outcome is ImportOutcome.Added) db.books().delete(listOf(outcome.bookId))
+                    dao.progress(t.id, done, total, 0, 0, System.currentTimeMillis())
+                }
+                if (total >= 0 && part.length() != total) {
+                    if (append) invalidRange()
+                    throw java.io.IOException("Incomplete download: ${part.length()} of $total bytes")
+                }
+                // Derive expectsText strictly from requested metadata/URL (never from a captive-portal response Content-Type).
+                val requestedExt = extensionFor(t.mimeType, t.url)
+                val expectsText = requestedExt == ".html" || requestedExt == ".txt" || requestedExt == ".fb2" || requestedExt == ".md" || "html" in t.mimeType.orEmpty()
+                if (!expectsText && contentType?.startsWith("text/html") == true && ImageSniffer.looksLikeText(ImageSniffer.head(part))) {
+                    part.delete()
+                    throw UnexpectedContentException("HTML instead of ${t.mimeType ?: ext}")
+                }
+                val name = Files.sanitize(disposition?.let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrNull() } ?: (t.title + ext))
+                claim.withLock {
+                    if (!stillRunning(t.id)) return@withLock
+                    withContext(NonCancellable) {
+                        // Always a fresh file: an existing library book may already point to a file with the same name.
+                        val dest = uniqueFile(booksDir, if (name.contains('.')) name else name + ext)
+                        validatorFile.delete()
+                        if (!part.renameTo(dest)) {
+                            part.copyTo(dest, overwrite = false)
+                            part.delete()
+                        }
+                        val outcome = importer.importLocalFile(dest, dest.name)
+                        val finalPath = when (outcome) {
+                            is ImportOutcome.Failed -> {
+                                dest.delete()
+                                throw outcome.error
+                            }
+                            // Same book already in the library: keep its file, or hand it this one if its file was lost.
+                            is ImportOutcome.Duplicate -> importer.adoptFileForDuplicate(outcome.bookId, dest) ?: dest.path
+                            is ImportOutcome.Added -> dest.path
+                        }
+                        // The claim lock keeps the import and status update ahead of a concurrent pause or cancel.
+                        val done = dao.complete(t.id, finalPath, 0, 0, System.currentTimeMillis())
+                        if (done == 0 && finalPath == dest.path) {
+                            dest.delete()
+                            if (outcome is ImportOutcome.Added) db.books().delete(listOf(outcome.bookId))
+                        }
                     }
                 }
             }
+        } finally {
+            cancelHandle?.dispose()
         }
     }
 
@@ -830,6 +857,7 @@ class DownloadRepository(
         var lastReportAt = 0L
         val files = arrayOfNulls<File>(pages.size)
         val existing = tmp.listFiles().orEmpty().groupBy { it.name.substringBefore('.') }
+        val onlineCacheDir = File(context.cacheDir, "pages/ch_$chapterId").takeIf { it.isDirectory }
         coroutineScope {
             pages.forEachIndexed { index, page ->
                 launch(start = CoroutineStart.UNDISPATCHED) {
@@ -837,7 +865,15 @@ class DownloadRepository(
                         val key = index.toString().padStart(width, '0')
                         val previous = existing[key].orEmpty().filter(::isPageFile)
                         val reusable = previous.singleOrNull()?.takeIf(ChapterDownloadFiles::isImage)
-                        files[index] = reusable ?: run {
+                        val onlineCopy = if (reusable == null && onlineCacheDir != null) {
+                            val cached = File(onlineCacheDir, "%05d.img".format(java.util.Locale.ROOT, index))
+                            if (cached.isFile && cached.length() > 0L && ChapterDownloadFiles.isImage(cached)) {
+                                val ext = ImageSniffer.extension(ImageSniffer.head(cached)) ?: "jpg"
+                                val dest = File(tmp, "$key.$ext")
+                                if (runCatching { cached.copyTo(dest, overwrite = true) }.isSuccess && ChapterDownloadFiles.isImage(dest)) dest else null
+                            } else null
+                        } else null
+                        files[index] = reusable ?: onlineCopy ?: run {
                             previous.forEach { it.delete() }
                             val raw = File(tmp, "$key.img")
                             val ext = ResumablePageFetcher.fetch(context, net.downloadClient, source, page, raw)

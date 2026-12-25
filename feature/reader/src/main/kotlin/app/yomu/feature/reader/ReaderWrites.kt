@@ -19,6 +19,12 @@ internal object ReaderWrites {
 
     fun next(bookId: Long): Long = latest.compute(bookId) { _, _ -> sequence.incrementAndGet() }!!
 
+    /** Reads book progress under the same per-book lock as [commit] so a fast close -> reopen sees the flushed page. */
+    suspend fun <T> read(bookId: Long, block: suspend () -> T): T {
+        if (bookId <= 0) return block()
+        return locks[bookId.hashCode().and(Int.MAX_VALUE) % locks.size].withLock { block() }
+    }
+
     // Edge, final page and TTS can all arrive for the same book. Recheck persisted
     // status under the same lock as progress writes, including across reopens.
     suspend fun finish(bookId: Long, shouldWrite: suspend () -> Boolean, write: suspend () -> Unit) {

@@ -40,6 +40,8 @@ interface PageSource : Closeable {
     suspend fun file(index: Int): File
     /** A preview may read local pages and cached network pages without fetching. */
     suspend fun previewFile(index: Int): File? = null
+    /** Non-suspending fast path returning an already-cached local page file for frame-0 rendering. */
+    fun peekFile(index: Int): File? = null
 
     /**
      * Pixel size of page [index] when it can be read without fetching the page; null when the page is not available
@@ -48,11 +50,26 @@ interface PageSource : Closeable {
     suspend fun size(index: Int): ImageSize? = null
 }
 
-/** Image bounds from a header, without decoding the pixels. */
+/** Image bounds from a header, without decoding the pixels (accounting for EXIF rotation when readable). */
 private fun bounds(input: java.io.InputStream): ImageSize? {
     val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeStream(input, null, options)
     return if (options.outWidth > 0 && options.outHeight > 0) ImageSize(options.outWidth, options.outHeight) else null
+}
+
+fun readImageSizeWithExif(file: File): ImageSize? {
+    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.path, options)
+    if (options.outWidth <= 0 || options.outHeight <= 0) return null
+    val orientation = runCatching {
+        androidx.exifinterface.media.ExifInterface(file.path)
+            .getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_ORIENTATION, androidx.exifinterface.media.ExifInterface.ORIENTATION_NORMAL)
+    }.getOrDefault(androidx.exifinterface.media.ExifInterface.ORIENTATION_NORMAL)
+    val swapped = orientation == androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_90 ||
+        orientation == androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_270 ||
+        orientation == androidx.exifinterface.media.ExifInterface.ORIENTATION_TRANSPOSE ||
+        orientation == androidx.exifinterface.media.ExifInterface.ORIENTATION_TRANSVERSE
+    return if (swapped) ImageSize(options.outHeight, options.outWidth) else ImageSize(options.outWidth, options.outHeight)
 }
 
 class ArchivePageSource(
@@ -67,14 +84,32 @@ class ArchivePageSource(
     override fun name(index: Int): String = pages[index]
     override suspend fun previewFile(index: Int): File = file(index)
 
+    private fun pageFile(index: Int): File {
+        val name = pages[index]
+        val ext = name.substringAfterLast('.', "img").lowercase().take(5)
+        return File(cacheDir, "%05d.%s".format(index, ext))
+    }
+
+    override fun peekFile(index: Int): File? =
+        if (index in pages.indices) pageFile(index).takeIf { it.isFile && it.length() > 0 } else null
+
     /**
      * Reads the image header straight from the archive, so the split decision does not have to unpack every page.
-     * The container is opened under the same lock as [file]: a RAR reader is not re-entrant.
+     * For solid/sequential RAR/7z archives (where reading already decompresses the whole entry), persists the
+     * unpacked bytes to [cacheDir] so the subsequent [file] call is an instant cache hit.
      */
     override suspend fun size(index: Int): ImageSize? = withContext(Dispatchers.IO) {
         sizes[index]?.let { return@withContext it }
-        val measured = lock.withLock {
-            runCatching { container.open(pages[index])?.use { input -> bounds(input) } }.getOrNull()
+        val existing = pageFile(index).takeIf { it.isFile && it.length() > 0 }
+        if (existing != null) {
+            return@withContext readImageSizeWithExif(existing)?.also { sizes[index] = it }
+        }
+        val measured = if (container is RarContainer || container is SevenZContainer) {
+            runCatching { readImageSizeWithExif(file(index)) }.getOrNull()
+        } else {
+            lock.withLock {
+                runCatching { container.open(pages[index])?.use { input -> bounds(input) } }.getOrNull()
+            }
         }
         if (measured != null) sizes[index] = measured
         measured
@@ -82,8 +117,7 @@ class ArchivePageSource(
 
     override suspend fun file(index: Int): File = withContext(Dispatchers.IO) {
         val name = pages[index]
-        val ext = name.substringAfterLast('.', "img").lowercase().take(5)
-        val out = File(cacheDir, "%05d.%s".format(index, ext))
+        val out = pageFile(index)
         if (out.exists() && out.length() > 0) return@withContext out
         lock.withLock {
             if (!(out.exists() && out.length() > 0)) {
@@ -108,6 +142,8 @@ class PdfPageSource(private val pdf: PdfSource, private val width: Int, private 
     private val sizes = java.util.concurrent.ConcurrentHashMap<Int, ImageSize>()
     override val count: Int get() = pdf.pageCount
     override fun name(index: Int): String = "${index + 1}"
+    override fun peekFile(index: Int): File? =
+        if (index in 0 until count) File(cacheDir, "p%05d_%d.jpg".format(index, width)).takeIf { it.isFile && it.length() > 0 } else null
 
     /** The page's aspect ratio at the width it is rendered with; pdfium knows it without rendering. */
     override suspend fun size(index: Int): ImageSize? = sizes[index] ?: runCatching {
@@ -138,11 +174,28 @@ class PdfPageSource(private val pdf: PdfSource, private val width: Int, private 
 }
 
 object PageSources {
+    private const val MAX_CACHE_BYTES = 250L * 1024 * 1024
+    private const val MIN_KEEP_DIRS = 6
+
+    private fun dirSize(dir: File): Long =
+        dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+
     fun cacheDirFor(context: Context, key: String): File = File(context.cacheDir, "pages/$key").also { dir ->
-        // keep the cache small: only the last few publications
-        dir.parentFile?.listFiles()?.filter { it != dir }?.sortedByDescending { it.lastModified() }?.drop(3)?.forEach { it.deleteRecursively() }
         dir.mkdirs()
         dir.setLastModified(System.currentTimeMillis())
+        // Size-bounded LRU (250 MiB) while keeping at least the most recent chapters/books so online windows
+        // (N-1, N, N+1) and recently opened local comics never evict each other mid-read.
+        val siblings = dir.parentFile?.listFiles()?.filter { it != dir && it.isDirectory }
+            ?.sortedByDescending { it.lastModified() }.orEmpty()
+        var totalBytes = dirSize(dir)
+        siblings.forEachIndexed { idx, other ->
+            val sz = dirSize(other)
+            if (idx >= MIN_KEEP_DIRS && totalBytes + sz > MAX_CACHE_BYTES) {
+                other.deleteRecursively()
+            } else {
+                totalBytes += sz
+            }
+        }
     }
 
     fun openOfflineChapter(context: Context, chapterId: Long, file: File): PageSource {
@@ -161,29 +214,44 @@ object PageSources {
 
     /** Opens any image based publication (comic archives, folders, image EPUBs and PDF rendered as images). */
     fun open(context: Context, book: Book, readingUri: Uri, pdfWidth: Int = 1600, folderProofs: List<FolderPageProof>? = null): PageSource {
-        val cacheKey = "book_${book.id}"
-        if (book.format == BookFormat.FOLDER) {
-            // Linked folders can change without their URI or book id changing. Cached pages are
-            // indexed by position, so retaining them would show the wrong image after edits.
-            val stale = File(context.cacheDir, "pages/$cacheKey")
-            if (stale.exists() && !stale.deleteRecursively()) throw java.io.IOException("Cannot clear the image folder cache")
-        }
+        val cacheKey = "book_${book.id}_${book.fileSize}"
         val dir = cacheDirFor(context, cacheKey)
         return when (book.format) {
             BookFormat.PDF -> PdfPageSource(PdfSource.open(context, readingUri), pdfWidth, dir)
             BookFormat.CBZ, BookFormat.CBR, BookFormat.CB7, BookFormat.CBT, BookFormat.FOLDER -> {
                 val c = Containers.open(context, readingUri, book.format)
-                val entries = Containers.imageEntries(c)
-                if (folderProofs != null && (book.format != BookFormat.FOLDER || entries != folderProofs.map { it.path })) {
-                    c.close()
-                    throw java.io.IOException("Image folder changed while opening; synchronize before reading")
+                try {
+                    val entries = Containers.imageEntries(c)
+                    if (folderProofs != null && (book.format != BookFormat.FOLDER || entries != folderProofs.map { it.path })) {
+                        throw java.io.IOException("Image folder changed while opening; synchronize before reading")
+                    }
+                    if (book.format == BookFormat.FOLDER) {
+                        val stamp = buildString {
+                            append(entries.size)
+                            entries.forEach { entry -> append('|').append(entry).append(':').append(c.size(entry)) }
+                        }
+                        val stampFile = File(dir, ".folder_stamp")
+                        if (!stampFile.isFile || runCatching { stampFile.readText() }.getOrNull() != stamp) {
+                            dir.listFiles()?.forEach { it.deleteRecursively() }
+                            dir.mkdirs()
+                            runCatching { stampFile.writeText(stamp) }
+                        }
+                    }
+                    ArchivePageSource(c, entries, dir, folderProofs)
+                } catch (t: Throwable) {
+                    runCatching { c.close() }
+                    throw t
                 }
-                ArchivePageSource(c, entries, dir, folderProofs)
             }
             else -> {
                 val c = Containers.open(context, readingUri, BookFormat.EPUB)
-                val pkg = EpubParser.parse(c)
-                ArchivePageSource(c, EpubParser.imagesInSpineOrder(c, pkg), dir)
+                try {
+                    val pkg = EpubParser.parse(c, needCover = false)
+                    ArchivePageSource(c, EpubParser.imagesInSpineOrder(c, pkg), dir)
+                } catch (t: Throwable) {
+                    runCatching { c.close() }
+                    throw t
+                }
             }
         }
     }

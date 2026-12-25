@@ -22,6 +22,10 @@ internal suspend fun mergeAndWrite(
     options: SyncMerger.Options,
 ): SyncMerger.Outcome {
     val result = db.withTransaction { SyncMerger(db).merge(remote, base, backend.id, now, options) }
+    // Skip redundant full-snapshot upload when remote already exists and semantic payload is unchanged.
+    if (previous != null && remote != null && result.state.copy(updatedAt = 0L, device = "") == remote.copy(updatedAt = 0L, device = "")) {
+        return result
+    }
     // Unknown categories from a newer client travel with the file untouched.
     backend.write(SyncCodec.encode(result.state).toByteArray(), previous)
     return result

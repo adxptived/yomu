@@ -24,6 +24,9 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -84,7 +87,27 @@ class PdfAnnotationStore(
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val locks = ConcurrentHashMap<Long, Mutex>()
+    private val activeReaders = ConcurrentHashMap<Long, java.util.concurrent.atomic.AtomicInteger>()
+    private val deferredWrites = ConcurrentHashMap.newKeySet<Long>()
     private val dir: File get() = File(context.filesDir, "pdf-annotations").also { it.mkdirs() }
+
+    /** Marks [bookId] as actively open in PdfSource so background annotation writes wait until close. */
+    fun beginReading(bookId: Long) {
+        activeReaders.computeIfAbsent(bookId) { java.util.concurrent.atomic.AtomicInteger(0) }.incrementAndGet()
+    }
+
+    /** Releases the active reader marker and enqueues any annotation write deferred during reading. */
+    fun endReading(bookId: Long) {
+        val count = activeReaders[bookId]?.decrementAndGet() ?: 0
+        if (count <= 0) {
+            activeReaders.remove(bookId)
+            if (deferredWrites.remove(bookId)) {
+                runCatching { PdfAnnotationWorker.enqueue(context, bookId) }
+            }
+        }
+    }
+
+    private fun isReading(bookId: Long): Boolean = (activeReaders[bookId]?.get() ?: 0) > 0
 
     private fun manifestFile(bookId: Long) = File(dir, "$bookId.json")
 
@@ -92,13 +115,17 @@ class PdfAnnotationStore(
         runCatching { json.decodeFromString(PdfAnnotationManifest.serializer(), manifestFile(bookId).readText()) }.getOrNull()
 
     /** Schedules a write for every PDF book whose highlights differ from what its file holds. */
-    @OptIn(FlowPreview::class)
+    @OptIn(FlowPreview::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     fun start(scope: CoroutineScope) {
         scope.launch(Dispatchers.IO) {
-            combine(settings.pdfWriteAnnotations.flow, db.annotations().observeAllHighlights()) { on, list -> on to list }
+            settings.pdfWriteAnnotations.flow
+                .distinctUntilChanged()
+                .flatMapLatest { on ->
+                    if (!on) kotlinx.coroutines.flow.emptyFlow()
+                    else db.annotations().observeAllHighlights()
+                }
                 .debounce(CHANGE_DELAY_MS)
-                .collect { (on, list) ->
-                    if (!on) return@collect
+                .collect { list ->
                     runCatching { schedule(list.map { it.toDomain() }) }.onFailure { Timber.w(it, "PDF annotations") }
                 }
         }
@@ -119,7 +146,9 @@ class PdfAnnotationStore(
             val highlights = byBook[id].orEmpty()
             val m = manifest(id)
             if (m == null && highlights.none { it.isPdfMarkup() }) return@forEach
-            if (m?.signature != signature(highlights, notesOf(id))) PdfAnnotationWorker.enqueue(context, id)
+            if (m?.signature != signature(highlights, notesOf(id))) {
+                if (isReading(id)) deferredWrites.add(id) else PdfAnnotationWorker.enqueue(context, id)
+            }
         }
     }
 
@@ -201,6 +230,10 @@ class PdfAnnotationStore(
     suspend fun write(bookId: Long): Boolean = withContext(Dispatchers.IO) {
         lock(bookId).withLock {
             if (!settings.pdfWriteAnnotations.get()) return@withLock false
+            if (isReading(bookId)) {
+                deferredWrites.add(bookId)
+                return@withLock false
+            }
             val book = db.books().get(bookId)
             if (book == null) {
                 manifestFile(bookId).delete()
@@ -211,6 +244,10 @@ class PdfAnnotationStore(
             val notes = notesOf(bookId)
             val signature = signature(highlights, notes)
             val uri = Uri.parse(book.uri)
+            val localFile = if (uri.scheme == "file" || uri.scheme == null) uri.path?.let(::File)?.takeIf { it.isFile } else null
+            if (localFile != null) {
+                return@withLock writeLocalAtomic(bookId, localFile, uri, highlights, notes, signature)
+            }
             val pfd = runCatching { open(uri, write = true) }.onFailure { Timber.w(it, "No write access to ${book.uri}") }.getOrNull()
                 ?: return@withLock false
             pfd.use {
@@ -221,9 +258,17 @@ class PdfAnnotationStore(
                 val replace = m != null && m.length == length && m.base < length && crc(input, m.base, m.length) == m.crc
                 if (replace && m.signature == signature) return@withLock true
                 val base = if (replace) m.base else length
+                val baseBytes = PdfBytesView(ChannelPdfBytes(input), base)
+                val encrypted = try {
+                    PdfFile(baseBytes).load().encrypted
+                } catch (e: PdfFormatException) {
+                    Timber.w(e, "Cannot inspect PDF ${book.uri}")
+                    return@withLock false
+                }
+                if (encrypted) return@withLock false
                 val markups = markups(uri, base, highlights, notes)
                 val inc = try {
-                    PdfAnnotationWriter.increment(PdfBytesView(ChannelPdfBytes(input), base), markups)
+                    PdfAnnotationWriter.increment(baseBytes, markups)
                 } catch (e: PdfFormatException) {
                     Timber.w(e, "Cannot add annotations to ${book.uri}")
                     return@withLock false
@@ -245,6 +290,94 @@ class PdfAnnotationStore(
                 }
             }
             true
+        }
+    }
+
+    private suspend fun writeLocalAtomic(
+        bookId: Long,
+        file: File,
+        uri: Uri,
+        highlights: List<Highlight>,
+        notes: Map<Long, List<String>>,
+        signature: String,
+    ): Boolean {
+        val length = file.length()
+        val m = manifest(bookId)
+        val replace = m != null && m.length == length && m.base < length && FileInputStream(file).use {
+            crc(it.channel, m.base, m.length) == m.crc
+        }
+        if (replace && m.signature == signature) return true
+        val base = if (replace) m.base else length
+        val (encrypted, inc, markups) = FileInputStream(file).use { fis ->
+            val baseBytes = PdfBytesView(ChannelPdfBytes(fis.channel), base)
+            val isEnc = try {
+                PdfFile(baseBytes).load().encrypted
+            } catch (e: PdfFormatException) {
+                Timber.w(e, "Cannot inspect PDF ${file.path}")
+                return false
+            }
+            if (isEnc) return false
+            val mk = markups(uri, base, highlights, notes)
+            val bytes = try {
+                PdfAnnotationWriter.increment(baseBytes, mk)
+            } catch (e: PdfFormatException) {
+                Timber.w(e, "Cannot add annotations to ${file.path}")
+                return false
+            }
+            Triple(false, bytes, mk)
+        }
+        if (encrypted) return false
+        if (inc == null && !replace) {
+            manifestFile(bookId).delete()
+            return true
+        }
+        val parent = file.parentFile ?: return false
+        val tmp = File.createTempFile(".yomu-pdf-", ".tmp", parent)
+        return withContext(NonCancellable) {
+            try {
+                FileInputStream(file).channel.use { src ->
+                    FileOutputStream(tmp).use { fos ->
+                        val dst = fos.channel
+                        var pos = 0L
+                        while (pos < base) {
+                            val n = src.transferTo(pos, base - pos, dst)
+                            if (n <= 0) break
+                            pos += n
+                        }
+                        if (inc != null) {
+                            var done = 0
+                            while (done < inc.size) done += dst.write(ByteBuffer.wrap(inc, done, inc.size - done), base + done)
+                        }
+                        dst.force(true)
+                    }
+                }
+                try {
+                    java.nio.file.Files.move(
+                        tmp.toPath(),
+                        file.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    )
+                } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                    java.nio.file.Files.move(
+                        tmp.toPath(),
+                        file.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                    )
+                }
+                if (inc == null) {
+                    manifestFile(bookId).delete()
+                } else {
+                    val crc = CRC32().apply { update(inc) }.value
+                    val manifest = PdfAnnotationManifest(base, base + inc.size, crc, signature, markups.map { it.id })
+                    manifestFile(bookId).writeText(json.encodeToString(PdfAnnotationManifest.serializer(), manifest))
+                }
+                true
+            } catch (t: Throwable) {
+                tmp.delete()
+                Timber.w(t, "Atomic PDF annotation write failed for ${file.path}")
+                false
+            }
         }
     }
 

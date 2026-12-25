@@ -24,13 +24,18 @@ private val parser = Json { ignoreUnknownKeys = true }
 
 /** Dropbox's App Folder root is implicit in the OAuth app type. Updates compare the exact Dropbox revision. */
 class DropboxSyncBackend(
-    private val client: OkHttpClient,
+    rawClient: OkHttpClient,
     private val accessToken: suspend () -> String,
     accountId: String,
     private val api: String = "https://api.dropboxapi.com/2",
     private val contentApi: String = "https://content.dropboxapi.com/2",
     private val chunkBytes: Int = DEFAULT_CHUNK_BYTES,
 ) : SyncBackend {
+    private val client: OkHttpClient = rawClient.newBuilder()
+        .cookieJar(CookieJar.NO_COOKIES)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
     override val id = "dropbox-app-folder:$accountId"
     private val path = "/${SyncManager.FILE_NAME}"
 

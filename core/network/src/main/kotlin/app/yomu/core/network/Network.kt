@@ -29,19 +29,34 @@ const val DEFAULT_USER_AGENT =
 
 /** Shares cookies between OkHttp and WebView so that a solved Cloudflare challenge is reused by HTTP requests. */
 class WebViewCookieJar(private val ledger: CookieLedger = CookieLedger()) : CookieJar {
-    private val manager: CookieManager? by lazy { runCatching { CookieManager.getInstance() }.getOrNull() }
-    private val store by lazy { WebViewCookieStore(manager) }
+    @Volatile private var cachedManager: CookieManager? = null
+    private val flushScheduled = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private fun manager(): CookieManager? = cachedManager ?: runCatching {
+        CookieManager.getInstance().also { cachedManager = it }
+    }.getOrNull()
+
+    private fun scheduleFlush() {
+        if (!flushScheduled.compareAndSet(false, true)) return
+        flushExecutor.schedule({
+            flushScheduled.set(false)
+            runCatching { manager()?.flush() }
+        }, 3_000L, TimeUnit.MILLISECONDS)
+    }
 
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+        if (cookies.isEmpty()) return
+        val mgr = manager()
         cookies.forEach { cookie ->
             // The ledger keeps host, path and name only: enough to expire the exact cookie later, never its value.
             ledger.record(cookie.domain, cookie.path, cookie.name)
-            manager?.setCookie(url.toString(), cookie.toString())
+            runCatching { mgr?.setCookie(url.toString(), cookie.toString()) }
         }
+        if (mgr != null) scheduleFlush()
     }
 
     override fun loadForRequest(url: HttpUrl): List<Cookie> {
-        val raw = manager?.getCookie(url.toString()) ?: return emptyList()
+        val raw = runCatching { manager()?.getCookie(url.toString()) }.getOrNull() ?: return emptyList()
         return raw.split(";").mapNotNull { Cookie.parse(url, it.trim()) }
     }
 
@@ -50,13 +65,21 @@ class WebViewCookieJar(private val ledger: CookieLedger = CookieLedger()) : Cook
         ledger.recordUrl(url)
     }
 
+    /** Records an extension cookie into the ledger so per-site clearing removes it too. */
+    fun recordExternal(domain: String, path: String, name: String) {
+        ledger.record(domain, path, name)
+    }
+
     /** Removes every cookie of [host], on every known path; other sites keep their sign-ins. */
-    fun clearHost(host: String): SiteClearResult = SiteDataClearer(store, ledger).clear(host)
+    fun clearHost(host: String): SiteClearResult = SiteDataClearer(WebViewCookieStore(manager()), ledger).clear(host)
 
     /** Removes every cookie the app holds and forgets the index. */
     fun clearAll() {
-        manager?.removeAllCookies(null)
-        manager?.flush()
+        runCatching {
+            val mgr = manager()
+            mgr?.removeAllCookies(null)
+            mgr?.flush()
+        }
         ledger.clear()
     }
 
@@ -66,11 +89,18 @@ class WebViewCookieJar(private val ledger: CookieLedger = CookieLedger()) : Cook
      * the first field.
      */
     fun names(url: String): List<Pair<String, String>> {
-        val raw = manager?.getCookie(url) ?: return emptyList()
+        val raw = runCatching { manager()?.getCookie(url) }.getOrNull() ?: return emptyList()
         val host = runCatching { java.net.URI(url).host }.getOrNull().orEmpty().removePrefix("www.")
         return raw.split(";").mapNotNull { part ->
             part.trim().substringBefore('=').takeIf { it.isNotBlank() }?.let { host to it }
         }
+    }
+
+    private companion object {
+        val flushExecutor: java.util.concurrent.ScheduledExecutorService =
+            java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r ->
+                Thread(r, "yomu-cookie-flush").apply { isDaemon = true }
+            }
     }
 }
 
@@ -91,6 +121,28 @@ class UncaughtErrorInterceptor : Interceptor {
     }
 }
 
+/** Shared host-level Retry-After deadlines so sibling requests respect server 429/503 backoffs too. */
+internal object HostBackoff {
+    private val untilMs = ConcurrentHashMap<String, Long>()
+
+    fun record(host: String, delayMs: Long) {
+        if (delayMs <= 0L) return
+        val target = System.nanoTime() / 1_000_000L + delayMs
+        untilMs.compute(host.lowercase()) { _, cur -> if (cur == null || target > cur) target else cur }
+    }
+
+    fun remainingMs(host: String): Long {
+        val key = host.lowercase()
+        val deadline = untilMs[key] ?: return 0L
+        val left = deadline - System.nanoTime() / 1_000_000L
+        if (left <= 0L) {
+            untilMs.remove(key, deadline)
+            return 0L
+        }
+        return left
+    }
+}
+
 /** Retries idempotent requests on IO errors and on 429/5xx with exponential backoff. */
 class RetryInterceptor(private val maxRetries: Int = 2, private val baseDelayMs: Long = 600) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
@@ -103,8 +155,8 @@ class RetryInterceptor(private val maxRetries: Int = 2, private val baseDelayMs:
                 val response = chain.proceed(request)
                 val retryable = response.code == 429 || response.code in 502..504
                 if (!retryable || attempt == maxRetries || chain.call().isCanceled()) return response
-                val retryAfterMs = response.header("Retry-After")?.trim()?.toLongOrNull()
-                    ?.takeIf { it >= 0L }?.times(1000L)?.coerceAtMost(10_000L)
+                val retryAfterMs = parseRetryAfterMs(response.header("Retry-After"))?.coerceAtMost(30_000L)
+                if (retryAfterMs != null) HostBackoff.record(request.url.host, retryAfterMs)
                 response.close()
                 sleepCancellable(chain, retryAfterMs ?: jitteredDelay(baseDelayMs shl attempt))
             } catch (e: java.net.UnknownHostException) {
@@ -119,6 +171,15 @@ class RetryInterceptor(private val maxRetries: Int = 2, private val baseDelayMs:
             attempt++
         }
         throw lastError ?: IOException("Retry failed")
+    }
+
+    private fun parseRetryAfterMs(header: String?): Long? {
+        val raw = header?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        raw.toLongOrNull()?.let { secs -> return (secs * 1000L).coerceAtLeast(0L) }
+        return runCatching {
+            val instant = java.time.ZonedDateTime.parse(raw, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME).toInstant()
+            (instant.toEpochMilli() - System.currentTimeMillis()).coerceAtLeast(0L)
+        }.getOrNull()
     }
 
     private fun jitteredDelay(base: Long): Long =
@@ -149,30 +210,39 @@ class RateLimitInterceptor(
     private val periodMs: Long,
     private val hosts: Set<String> = emptySet(),
     private val except: Set<String> = emptySet(),
+    private val pathPrefix: String? = null,
 ) : Interceptor {
     private val history = ConcurrentHashMap<String, ArrayDeque<Long>>()
 
     private fun Set<String>.matches(host: String) = any { host == it || host.endsWith(".$it") }
 
     override fun intercept(chain: Interceptor.Chain): Response {
-        val host = chain.request().url.host
+        val url = chain.request().url
+        val host = url.host
         if ((hosts.isNotEmpty() && !hosts.matches(host)) || except.matches(host)) return chain.proceed(chain.request())
-        val queue = history.getOrPut(host) { ArrayDeque() }
+        if (pathPrefix != null && !url.encodedPath.startsWith(pathPrefix)) return chain.proceed(chain.request())
+        val bucketKey = if (pathPrefix != null) "$host|$pathPrefix" else host
+        val queue = history.getOrPut(bucketKey) { ArrayDeque() }
         while (true) {
             if (chain.call().isCanceled()) throw IOException("Canceled")
-            val wait: Long = synchronized(queue) {
-                val now = System.nanoTime() / 1_000_000L
-                while (queue.isNotEmpty() && now - queue.first() > periodMs) queue.removeFirst()
-                if (queue.size < permits) {
-                    queue.addLast(now)
-                    0L
-                } else {
-                    periodMs - (now - queue.first())
+            val backoffWait = HostBackoff.remainingMs(host)
+            val permitWait: Long = if (backoffWait > 0L) {
+                backoffWait
+            } else {
+                synchronized(queue) {
+                    val now = System.nanoTime() / 1_000_000L
+                    while (queue.isNotEmpty() && now - queue.first() > periodMs) queue.removeFirst()
+                    if (queue.size < permits) {
+                        queue.addLast(now)
+                        0L
+                    } else {
+                        periodMs - (now - queue.first())
+                    }
                 }
             }
-            if (wait <= 0L) break
+            if (permitWait <= 0L) break
             try {
-                Thread.sleep(wait.coerceIn(10L, 100L))
+                Thread.sleep(permitWait.coerceIn(25L, 250L))
             } catch (e: InterruptedException) {
                 Thread.currentThread().interrupt()
                 throw IOException("Interrupted", e)
@@ -196,7 +266,12 @@ object HostHeaders {
         val normalized = host.trim().lowercase()
         if (normalized.isBlank() || headers.isEmpty()) return
         val clean = headers.filterKeys {
-            it.isNotBlank() && !it.equals("Host", true) && !it.equals("Content-Length", true) && !it.equals("Accept-Encoding", true)
+            it.isNotBlank() &&
+                !it.equals("Host", true) &&
+                !it.equals("Content-Length", true) &&
+                !it.equals("Accept-Encoding", true) &&
+                !it.equals("Authorization", true) &&
+                !it.equals("Cookie", true)
         }
         if (clean.isNotEmpty() && byHost.put(normalized, clean) != clean) {
             onUpdated?.invoke()
@@ -253,14 +328,19 @@ class NetworkClients(context: Context) {
     /** The chosen DNS-over-HTTPS resolver; read per lookup, so a settings change needs no new client. */
     @Volatile var dnsProvider: app.yomu.core.network.DohProvider = app.yomu.core.network.DohProvider.OFF
 
-    private val resolvingDns = ResolvingDns({ dnsProvider }, { dnsClient })
+    val resolvingDns = ResolvingDns({ dnsProvider }, { dnsClient })
 
     /**
-     * Used by [resolvingDns] only: a plain client with a short timeout, so a DNS answer cannot itself wait for the
-     * full request timeout.
+     * Used by [resolvingDns] only: a plain client with a short timeout and small RFC 8484 HTTP cache so DoH
+     * lookups reuse cached answers instead of making 2 HTTPS round-trips per connection.
      */
     private val dnsClient: OkHttpClient by lazy {
-        OkHttpClient.Builder().connectTimeout(5, TimeUnit.SECONDS).readTimeout(5, TimeUnit.SECONDS).build()
+        OkHttpClient.Builder()
+            .cache(Cache(File(context.cacheDir, "doh"), 2L * 1024 * 1024))
+            .connectionPool(okhttp3.ConnectionPool(2, 5, TimeUnit.MINUTES))
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .build()
     }
 
     val sharedPool = okhttp3.ConnectionPool(16, 5, TimeUnit.MINUTES)
@@ -272,25 +352,36 @@ class NetworkClients(context: Context) {
         .dns(resolvingDns)
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
+        .callTimeout(120, TimeUnit.SECONDS)
         // Covers of a grid load in parallel: OkHttp allows only 5 requests per host by default.
         .dispatcher(Dispatcher().apply { maxRequests = 64; maxRequestsPerHost = MAX_REQUESTS_PER_HOST })
         .addInterceptor(UncaughtErrorInterceptor())
-        .addInterceptor(HostHeadersInterceptor())
         .addInterceptor(UserAgentInterceptor { userAgent })
+        .addInterceptor(SaveDataInterceptor())
+        .addInterceptor(TrafficMeter.cacheHitInterceptor)
+        .addInterceptor(okhttp3.brotli.BrotliInterceptor)
+        // Retry BEFORE RateLimit so retries re-acquire permits and respect host Retry-After backoffs.
+        .addInterceptor(RetryInterceptor())
+        // MangaDex /at-home/server has a stricter 40 req/min limit than the 5 req/s general API limit.
+        .addInterceptor(RateLimitInterceptor(permits = 38, periodMs = 60_000, hosts = setOf("api.mangadex.org"), pathPrefix = "/at-home/server/"))
         // The MangaDex API allows about 5 requests per second; its image server (covers) is not held to that limit.
         .addInterceptor(RateLimitInterceptor(permits = 5, periodMs = 1000, hosts = setOf("mangadex.org"), except = setOf(MANGADEX_UPLOADS)))
         .addInterceptor(RateLimitInterceptor(permits = 25, periodMs = 1000, hosts = setOf(MANGADEX_UPLOADS)))
-        .addInterceptor(RetryInterceptor())
+        // HostHeaders runs as a network interceptor so cross-host redirects never leak Host A's Referer to Host B.
+        .addNetworkInterceptor(HostHeadersInterceptor())
         .addNetworkInterceptor(TrafficMeter.interceptor)
         .build()
         .also { created ->
             app.yomu.core.common.CacheHooks.registerHttpEvictor { created.cache?.evictAll() }
         }
 
-    /** Client without cache and without RetryInterceptor for large downloads (which manage their own retries). */
+    /** Client without cache, without callTimeout, and without RetryInterceptor for large downloads (which manage their own retries). */
     val downloadClient: OkHttpClient = client.newBuilder()
         .apply { interceptors().removeAll { it is RetryInterceptor } }
+        .addInterceptor(TrafficCategoryInterceptor(TrafficCategory.DOWNLOADS))
         .cache(null)
+        .callTimeout(0, TimeUnit.SECONDS)
         .readTimeout(90, TimeUnit.SECONDS)
         .build()
 
@@ -304,9 +395,18 @@ class NetworkClients(context: Context) {
 class NetworkMonitor(context: Context) {
     private val cm = context.getSystemService(ConnectivityManager::class.java)
     private val activeNetworks = ConcurrentHashMap.newKeySet<Network>()
-    private val _online =
-        MutableStateFlow(current()?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true)
+    private fun NetworkCapabilities?.isUsableOnline(): Boolean =
+        this != null &&
+            hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            !hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)
+
+    private val _online = MutableStateFlow(current().isUsableOnline())
     val online: StateFlow<Boolean> = _online.asStateFlow()
+
+    private val _metered = MutableStateFlow(readMetered())
+    val metered: StateFlow<Boolean> = _metered.asStateFlow()
+
+    @Volatile var onNetworkChanged: (() -> Unit)? = null
 
     init {
         runCatching {
@@ -314,32 +414,55 @@ class NetworkMonitor(context: Context) {
                 NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(),
                 object : ConnectivityManager.NetworkCallback() {
                     override fun onAvailable(network: Network) {
-                        activeNetworks.add(network)
-                        _online.value = true
+                        val caps = runCatching { cm.getNetworkCapabilities(network) }.getOrNull()
+                        if (caps.isUsableOnline()) activeNetworks.add(network)
+                        refreshState()
+                        onNetworkChanged?.invoke()
                     }
 
                     override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-                        if (networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                        if (networkCapabilities.isUsableOnline()) {
                             activeNetworks.add(network)
                         } else {
                             activeNetworks.remove(network)
                         }
-                        _online.value = activeNetworks.isNotEmpty() || current()?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+                        refreshState()
                     }
 
                     override fun onLost(network: Network) {
                         activeNetworks.remove(network)
-                        _online.value = activeNetworks.isNotEmpty() || current()?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+                        refreshState()
+                        onNetworkChanged?.invoke()
                     }
                 },
             )
         }.onFailure { Timber.w(it, "Network callback not registered") }
     }
 
+    private fun refreshState() {
+        meteredAt = Long.MIN_VALUE / 2
+        _online.value = activeNetworks.isNotEmpty() || current().isUsableOnline()
+        val m = readMetered()
+        meteredValue = m
+        meteredAt = android.os.SystemClock.elapsedRealtime()
+        _metered.value = m
+    }
+
+    private fun readMetered(): Boolean =
+        runCatching { current()?.let { !it.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) } }
+            .getOrNull() ?: false
+
     private fun current(): NetworkCapabilities? = cm?.activeNetwork?.let { cm.getNetworkCapabilities(it) }
 
-    val isOnline: Boolean get() = current()?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    val isOnline: Boolean get() = current().isUsableOnline()
     val isUnmetered: Boolean get() = current()?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true
+
+    /** True when Android's system-wide Data Saver restricts background data on the active metered network. */
+    val isSystemDataSaverActive: Boolean
+        get() = runCatching {
+            cm != null && cm.isActiveNetworkMetered &&
+                cm.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
+        }.getOrDefault(false)
 
     @Volatile private var meteredAt = Long.MIN_VALUE / 2
 
@@ -347,15 +470,15 @@ class NetworkMonitor(context: Context) {
 
     /**
      * True on mobile data or another metered network (false offline). Re-read from the system at most every
-     * [METERED_TTL_MS], so it is cheap enough to check for every request.
+     * [METERED_TTL_MS] and invalidated immediately on network callbacks.
      */
     val isMetered: Boolean
         get() {
             val now = android.os.SystemClock.elapsedRealtime()
             if (now - meteredAt >= METERED_TTL_MS) {
-                meteredValue = runCatching { current()?.let { !it.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) } }
-                    .getOrNull() ?: false
+                meteredValue = readMetered()
                 meteredAt = now
+                _metered.value = meteredValue
             }
             return meteredValue
         }

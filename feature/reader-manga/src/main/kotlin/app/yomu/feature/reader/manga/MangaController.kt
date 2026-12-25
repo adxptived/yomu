@@ -183,6 +183,7 @@ class MangaController(
 
     suspend fun file(index: Int): File = pages.file(index.coerceIn(0, (count - 1).coerceAtLeast(0)))
     suspend fun previewFile(index: Int): File? = if (index in 0 until count) pages.previewFile(index) else null
+    fun peekFile(index: Int): File? = if (index in 0 until count) pages.peekFile(index) else null
 
     fun goTo(index: Int) {
         requests.trySend(index)
@@ -227,6 +228,8 @@ object ImageFilters {
 /** Removes uniform white or black borders around a scanned page. */
 class CropBordersTransformation(private val threshold: Int = 28) : Transformation() {
     override val cacheKey: String = "crop-borders-$threshold"
+    override fun equals(other: Any?): Boolean = other is CropBordersTransformation && other.threshold == threshold
+    override fun hashCode(): Int = threshold
 
     override suspend fun transform(input: Bitmap, size: Size): Bitmap {
         val w = input.width
@@ -235,13 +238,26 @@ class CropBordersTransformation(private val threshold: Int = 28) : Transformatio
         val step = maxOf(1, minOf(w, h) / 300)
         val rowBuf = IntArray(w)
         val colBuf = IntArray(h)
-        input.getPixels(rowBuf, 0, w, 0, 0, w, 1)
-        val ref = rowBuf[0]
-        val rRef = (ref shr 16) and 0xFF
-        val gRef = (ref shr 8) and 0xFF
-        val bRef = ref and 0xFF
+        // Sample all 4 corners and take median channel values so a stray corner page number doesn't defeat border detection.
+        val corners = intArrayOf(
+            input.getPixel(0, 0),
+            input.getPixel(w - 1, 0),
+            input.getPixel(0, h - 1),
+            input.getPixel(w - 1, h - 1),
+        )
+        fun medianChannel(shift: Int): Int {
+            val vals = IntArray(4) { (corners[it] ushr shift) and 0xFF }
+            vals.sort()
+            return (vals[1] + vals[2]) / 2
+        }
+        val aRef = medianChannel(24)
+        val rRef = medianChannel(16)
+        val gRef = medianChannel(8)
+        val bRef = medianChannel(0)
         val limit = threshold * 3
         fun differs(c: Int): Boolean {
+            val da = kotlin.math.abs(((c ushr 24) and 0xFF) - aRef)
+            if (da > threshold) return true
             val dr = ((c shr 16) and 0xFF) - rRef
             val dg = ((c shr 8) and 0xFF) - gRef
             val db = (c and 0xFF) - bRef
@@ -282,6 +298,8 @@ class CropBordersTransformation(private val threshold: Int = 28) : Transformatio
  */
 class RotateWideTransformation(private val rotation: WidePageRotation) : Transformation() {
     override val cacheKey: String = "rotate-wide-${rotation.name.lowercase()}"
+    override fun equals(other: Any?): Boolean = other is RotateWideTransformation && other.rotation == rotation
+    override fun hashCode(): Int = rotation.hashCode()
 
     override suspend fun transform(input: Bitmap, size: Size): Bitmap {
         if (rotation == WidePageRotation.NONE) return input
@@ -298,6 +316,8 @@ class RotateWideTransformation(private val rotation: WidePageRotation) : Transfo
  */
 class SplitPageTransformation(private val secondHalf: Boolean) : Transformation() {
     override val cacheKey: String = if (secondHalf) "split-right" else "split-left"
+    override fun equals(other: Any?): Boolean = other is SplitPageTransformation && other.secondHalf == secondHalf
+    override fun hashCode(): Int = secondHalf.hashCode()
 
     override suspend fun transform(input: Bitmap, size: Size): Bitmap {
         val half = input.width / 2

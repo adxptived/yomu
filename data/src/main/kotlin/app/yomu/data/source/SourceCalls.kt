@@ -30,7 +30,8 @@ object SourceCalls {
         if (t is TimeoutCancellationException) return true
         if (t is CancellationException) return false
         return when (val e = AppError.from(t)) {
-            is AppError.Timeout, is AppError.NoNetwork -> true
+            is AppError.Timeout, is AppError.NoNetwork, is AppError.DnsFailure,
+            is AppError.ConnectionBlocked, is AppError.SslError -> true
             is AppError.Http -> e.code == 408 || e.code == 425 || e.code == 429 || (e.code in 500..599 && e.code != 501)
             is AppError.Unknown -> generateSequence(t) { it.cause }.take(5).any { it is IOException }
             else -> false

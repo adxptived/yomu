@@ -1,5 +1,7 @@
 package app.yomu.feature.reader.pdf
 
+import android.content.ComponentCallbacks2
+import android.content.res.Configuration
 import android.graphics.RectF
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationState
@@ -33,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -68,6 +71,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -89,8 +93,11 @@ import app.yomu.domain.model.PdfMode
 import app.yomu.domain.model.TextReaderSettings
 import app.yomu.domain.reader.ReaderInput
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import me.saket.telephoto.zoomable.DoubleClickToZoomListener
 import me.saket.telephoto.zoomable.ZoomLimit
 import me.saket.telephoto.zoomable.ZoomSpec
@@ -121,6 +128,18 @@ interface PdfListener {
  */
 @Composable
 fun PdfReaderView(controller: PdfController, listener: PdfListener, textSettings: TextReaderSettings, landscape: Boolean, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    DisposableEffect(controller, context) {
+        val app = context.applicationContext
+        val callbacks = object : ComponentCallbacks2 {
+            override fun onTrimMemory(level: Int) { controller.onTrimMemory(level) }
+            override fun onConfigurationChanged(newConfig: Configuration) = Unit
+            @Deprecated("Deprecated in Java")
+            override fun onLowMemory() { controller.clearCache() }
+        }
+        app.registerComponentCallbacks(callbacks)
+        onDispose { app.unregisterComponentCallbacks(callbacks) }
+    }
     val settings = controller.settings
     val dual = !settings.reflow && settings.mode == PdfMode.DUAL && landscape
     SideEffect { controller.dualPageLayout = dual }
@@ -384,6 +403,16 @@ private fun ScrollView(controller: PdfController, listener: PdfListener, onTap: 
         SideEffect {
             if (viewportSize != boxSize) viewportSize = boxSize
         }
+        LaunchedEffect(controller, state, boxSize.width) {
+            if (boxSize.width <= 0) return@LaunchedEffect
+            snapshotFlow { state.firstVisibleItemIndex }.collect { current ->
+                // Prefetch nearby pages in priority order (ahead first, then previous) so scrolling never stalls on blank tiles.
+                for (target in listOf(current + 1, current + 2, current - 1)) {
+                    yield()
+                    controller.prefetch(target, boxSize.width)
+                }
+            }
+        }
         LazyColumn(
             state = state,
             modifier = Modifier
@@ -406,6 +435,7 @@ private fun ScrollView(controller: PdfController, listener: PdfListener, onTap: 
                     onTap = onTap,
                     modifier = Modifier.fillMaxWidth(),
                     renderScale = 1f,
+                    initialWidthPx = boxSize.width,
                     onDoubleTap = if (!controller.settings.zoomLock) {
                         { root ->
                             scrollCoords?.takeIf { it.isAttached }?.let { box ->
@@ -474,9 +504,12 @@ private fun PagedView(controller: PdfController, listener: PdfListener, onTap: (
             LaunchedEffect(zoomState, p, pager.currentPage) {
                 val target = controller.lockedZoom
                 val current = zoomState.contentTransformation.scale.scaleX
-                if (target > 1.01f && current < target - 0.01f) zoomState.zoomBy(target / current)
+                if (target > 1.01f && current > 0.01f && current < target - 0.01f) zoomState.zoomBy(target / current)
+                else if (target <= 1.01f && current > 1.01f) zoomState.resetZoom()
             }
         }
+        val zoomedIn = zoomState.contentTransformation.scale.scaleX > 1.25f
+        val pageRenderScale = if (zoomedIn) 2f else 1f
         var boxCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
         val onPageDoubleTap: (Offset) -> Unit = { root ->
             boxCoords?.takeIf { it.isAttached }?.let { box ->
@@ -484,21 +517,29 @@ private fun PagedView(controller: PdfController, listener: PdfListener, onTap: (
                 scope.launch { doubleClick.onDoubleClick(zoomState, local) }
             }
         }
-        Box(Modifier.fillMaxSize().onGloballyPositioned { boxCoords = it }) {
-            Box(Modifier.fillMaxSize().zoomable(zoomState, onDoubleClick = doubleClick), contentAlignment = Alignment.Center) {
+        BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { boxCoords = it }) {
+            val pageViewportWidth = constraints.maxWidth
+            Box(
+                Modifier.fillMaxSize().zoomable(
+                    zoomState,
+                    onClick = { pos -> boxCoords?.takeIf { it.isAttached }?.localToRoot(pos)?.let(onTap) },
+                    onDoubleClick = doubleClick,
+                ),
+                contentAlignment = Alignment.Center,
+            ) {
                 if (dual) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                        PdfPage(controller, p * 2, listener, onTap, Modifier.weight(1f), renderScale = 1.5f, onDoubleTap = onPageDoubleTap)
+                    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                        PdfPage(controller, p * 2, listener, onTap, Modifier.weight(1f), renderScale = pageRenderScale, initialWidthPx = pageViewportWidth / 2, fitHeight = true, onDoubleTap = onPageDoubleTap)
                         if (p * 2 + 1 < controller.pageCount) {
-                            PdfPage(controller, p * 2 + 1, listener, onTap, Modifier.weight(1f), renderScale = 1.5f, onDoubleTap = onPageDoubleTap)
+                            PdfPage(controller, p * 2 + 1, listener, onTap, Modifier.weight(1f), renderScale = pageRenderScale, initialWidthPx = pageViewportWidth / 2, fitHeight = true, onDoubleTap = onPageDoubleTap)
                         }
                     }
                 } else if (controller.settings.fitWidth) {
                     Box(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
-                        PdfPage(controller, p, listener, onTap, Modifier.fillMaxWidth(), renderScale = 2f, onDoubleTap = onPageDoubleTap)
+                        PdfPage(controller, p, listener, onTap, Modifier.fillMaxWidth(), renderScale = pageRenderScale, initialWidthPx = pageViewportWidth, onDoubleTap = onPageDoubleTap)
                     }
                 } else {
-                    PdfPage(controller, p, listener, onTap, Modifier, renderScale = 2f, fitHeight = true, onDoubleTap = onPageDoubleTap)
+                    PdfPage(controller, p, listener, onTap, Modifier, renderScale = pageRenderScale, initialWidthPx = pageViewportWidth, fitHeight = true, onDoubleTap = onPageDoubleTap)
                 }
             }
         }
@@ -514,24 +555,44 @@ private fun PdfPage(
     onTap: (Offset) -> Unit,
     modifier: Modifier,
     renderScale: Float,
+    initialWidthPx: Int = 0,
     fitHeight: Boolean = false,
     onDoubleTap: ((Offset) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
-    var ratio by remember(index) { mutableFloatStateOf(1.414f) }
-    var bitmap by remember(index) { mutableStateOf<ImageBitmap?>(null) }
-    var widthPx by remember { mutableIntStateOf(0) }
-    var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var overlay by remember(index) { mutableStateOf<List<Pair<RectF, Color>>>(emptyList()) }
-    var hlRects by remember(index) { mutableStateOf<List<Pair<Highlight, List<RectF>>>>(emptyList()) }
+    var ratio by remember(controller, index) { mutableFloatStateOf(controller.peekRatio(index) ?: 1.414f) }
+    var widthPx by remember(controller, index) { mutableIntStateOf(initialWidthPx) }
+    var heightPx by remember(controller, index) { mutableIntStateOf(0) }
+    var bitmap by remember(controller, index) {
+        mutableStateOf(
+            if (initialWidthPx > 0) controller.peekBitmap(index, (initialWidthPx * renderScale).toInt())?.asImageBitmap() else null,
+        )
+    }
+    var coords by remember(controller, index) { mutableStateOf<LayoutCoordinates?>(null) }
+    var overlay by remember(controller, index) { mutableStateOf<List<Pair<RectF, Color>>>(emptyList()) }
+    var hlRects by remember(controller, index) { mutableStateOf<List<Pair<Highlight, List<RectF>>>>(emptyList()) }
     val settings = controller.settings
-    val imageFilter = remember(settings.contrast, settings.grayscale) {
-        if (settings.contrast == 1f && !settings.grayscale) {
+    val imageFilter = remember(settings.night, settings.contrast, settings.grayscale) {
+        if (!settings.night && settings.contrast == 1f && !settings.grayscale) {
             null
         } else {
             ColorFilter.colorMatrix(
                 ColorMatrix().apply {
                     if (settings.grayscale) setToSaturation(0f)
+                    if (settings.night) {
+                        // GPU night mode: soft dark paper (#121212) and readable off-white text (#DCDCDC) with 0ms CPU overhead.
+                        val invScale = -(220f - 18f) / 255f
+                        timesAssign(
+                            ColorMatrix(
+                                floatArrayOf(
+                                    invScale, 0f, 0f, 0f, 220f,
+                                    0f, invScale, 0f, 0f, 220f,
+                                    0f, 0f, invScale, 0f, 220f,
+                                    0f, 0f, 0f, 1f, 0f,
+                                ),
+                            ),
+                        )
+                    }
                     val c = settings.contrast
                     if (c != 1f) {
                         val t = (1f - c) * 127.5f
@@ -544,7 +605,15 @@ private fun PdfPage(
     val renderKey = settings.renderKey
     LaunchedEffect(controller, index, renderKey.crop) { ratio = controller.ratio(index) }
     LaunchedEffect(controller, index, widthPx, renderScale, renderKey) {
-        if (widthPx > 0) bitmap = runCatchingApp { controller.bitmap(index, (widthPx * renderScale).toInt()).asImageBitmap() }.getOrNull()
+        val targetW = widthPx.takeIf { it > 0 } ?: initialWidthPx
+        if (targetW > 0) {
+            val scaledW = (targetW * renderScale).toInt()
+            controller.peekBitmap(index, scaledW)?.let { cached ->
+                bitmap = cached.asImageBitmap()
+                return@LaunchedEffect
+            }
+            bitmap = runCatchingApp { controller.bitmap(index, scaledW).asImageBitmap() }.getOrNull()
+        }
     }
     val selection = controller.selection
     val hit = controller.currentHit
@@ -557,18 +626,25 @@ private fun PdfPage(
         overlay = list
     }
     val highlights = controller.highlights
-    LaunchedEffect(index, highlights) {
-        hlRects = highlights.filter { it.locator.chapter == index && it.locator.offset != null }.map { h ->
-            val start = h.locator.offset ?: 0
-            val end = h.locator.endOffset ?: (start + h.text.length)
-            h to runCatchingApp { controller.pdf.rects(index, start, end - start) }.getOrDefault(emptyList())
+    LaunchedEffect(controller, index, highlights) {
+        val pageHighlights = highlights.filter { it.locator.chapter == index && it.locator.offset != null }
+        if (pageHighlights.isEmpty()) {
+            hlRects = emptyList()
+        } else {
+            val ranges = pageHighlights.map { h ->
+                val start = h.locator.offset ?: 0
+                val end = h.locator.endOffset ?: (start + h.text.length)
+                start to (end - start).coerceAtLeast(0)
+            }
+            val batched = runCatchingApp { controller.pdf.rectsBatch(index, ranges) }.getOrNull()
+            hlRects = pageHighlights.mapIndexed { i, h -> h to batched?.getOrNull(i).orEmpty() }
         }
     }
-    var viewRects by remember(index) { mutableStateOf<List<Triple<RectF, Color, HighlightStyle?>>>(emptyList()) }
-    LaunchedEffect(controller, index, overlay, hlRects, widthPx, ratio, renderKey.crop) {
+    var viewRects by remember(controller, index) { mutableStateOf<List<Triple<RectF, Color, HighlightStyle?>>>(emptyList()) }
+    LaunchedEffect(controller, index, overlay, hlRects, widthPx, heightPx, ratio, renderKey.crop) {
         if (widthPx <= 0) return@LaunchedEffect
         val w = widthPx.toFloat()
-        val h = w * ratio
+        val h = if (heightPx > 0) heightPx.toFloat() else w * ratio
         val out = mutableListOf<Triple<RectF, Color, HighlightStyle?>>()
         hlRects.forEach { (hl, rects) -> rects.forEach { out += Triple(controller.toView(index, it, w, h), Color(hl.color.argb).copy(alpha = 0.4f), hl.style) } }
         overlay.forEach { (r, c) -> out += Triple(controller.toView(index, r, w, h), c, null) }
@@ -579,8 +655,8 @@ private fun PdfPage(
     val base = if (fitHeight) modifier.aspectRatio(1f / ratio, matchHeightConstraintsFirst = ratio > 1.3f) else modifier.aspectRatio(1f / ratio)
     Box(
         base
-            .background(if (settings.night) Color.Black else Color.White)
-            .onGloballyPositioned { coords = it; widthPx = it.size.width }
+            .background(if (settings.night) Color(0xFF121212) else Color.White)
+            .onGloballyPositioned { coords = it; widthPx = it.size.width; heightPx = it.size.height }
             .pointerInput(index, onDoubleTap != null) {
                 detectTapGestures(
                     onDoubleTap = if (onDoubleTap != null) {
@@ -754,10 +830,10 @@ private fun ReflowView(controller: PdfController, listener: PdfListener, s: Text
                     rawPageText = extracted
                     val pageLines = controller.pdf.lines(index)
                     paragraphs = if (pageLines.isEmpty()) {
-                        PdfReflowText.paragraphs(extracted)
+                        withContext(Dispatchers.Default) { PdfReflowText.paragraphs(extracted) }
                     } else {
                         val (width, _) = controller.pdf.pageSize(index)
-                        PdfReflow.paragraphs(pageLines, width.toFloat())
+                        withContext(Dispatchers.Default) { PdfReflow.paragraphs(pageLines, width.toFloat()) }
                     }
                 } catch (e: CancellationException) { throw e } catch (_: Exception) { textError = true; paragraphs = emptyList() }
             }

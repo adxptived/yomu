@@ -173,7 +173,30 @@ class AudioPlaybackService : MediaSessionService() {
     private var boundVideoView: WeakReference<TextureView>? = null
 
     // Stream servers of YouTube expect the user agent of the client that asked for the address.
+    // Keyed by exact stream URL (with a bounded map) so resolving track N+1 never clobbers track N's headers.
     private val streamHeaders = ConcurrentHashMap<String, Map<String, String>>()
+    @Volatile private var protectedKeys: Set<String> = emptySet()
+    @Volatile private var lastError: String? = null
+    @Volatile private var lastAbsPushAt: Long = 0L
+    private val settingsWriteLock = kotlinx.coroutines.sync.Mutex()
+    private val widgetGen = java.util.concurrent.atomic.AtomicLong(0L)
+
+    private fun refreshProtectedKeys() {
+        if (!::player.isInitialized) {
+            protectedKeys = emptySet()
+            return
+        }
+        val keys = HashSet<String>(4)
+        val currentIdx = player.currentMediaItemIndex
+        for (idx in listOf(currentIdx, currentIdx + 1)) {
+            if (idx in 0 until player.mediaItemCount) {
+                val cfg = player.getMediaItemAt(idx).localConfiguration ?: continue
+                cfg.customCacheKey?.let(keys::add)
+                keys.add(cfg.uri.toString())
+            }
+        }
+        protectedKeys = keys
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -183,12 +206,24 @@ class AudioPlaybackService : MediaSessionService() {
         setMediaNotificationProvider(
             PrivateMediaNotificationProvider(DefaultMediaNotificationProvider(this)) { hideOnLockScreen || incognito },
         )
-        val http = OkHttpDataSource.Factory(network.downloadClient)
+        // Strip cookies for YouTube media hosts (googlevideo.com) to avoid bot-check failures and cookie leakage.
+        val audioOkHttp = network.downloadClient.newBuilder()
+            .cookieJar(object : okhttp3.CookieJar {
+                override fun saveFromResponse(url: okhttp3.HttpUrl, cookies: List<okhttp3.Cookie>) {
+                    if (isYouTubeMediaHost(url.host)) return
+                    network.downloadClient.cookieJar.saveFromResponse(url, cookies)
+                }
+
+                override fun loadForRequest(url: okhttp3.HttpUrl): List<okhttp3.Cookie> =
+                    if (isYouTubeMediaHost(url.host)) emptyList() else network.downloadClient.cookieJar.loadForRequest(url)
+            })
+            .build()
+        val http = OkHttpDataSource.Factory(audioOkHttp)
         val upstream = androidx.media3.datasource.DefaultDataSource.Factory(this, http)
         val resolvingSource = ResolvingDataSource.Factory(upstream) { spec ->
-            val host = spec.uri.host.orEmpty()
-            val ytHeaders = streamHeaders.entries.firstOrNull { host == it.key || host.endsWith(".${it.key}") }?.value
-            val headers = ytHeaders ?: sourceManager.authHeadersForUrl(spec.uri.toString()).takeIf { it.isNotEmpty() }
+            val urlStr = spec.uri.toString()
+            val ytHeaders = streamHeaders[urlStr]
+            val headers = ytHeaders ?: sourceManager.authHeadersForUrl(urlStr).takeIf { it.isNotEmpty() }
             headers?.let { spec.withAdditionalHeaders(it) } ?: spec
         }
         // Progressive playback must start immediately, while already-read ranges survive a short network drop.
@@ -196,22 +231,68 @@ class AudioPlaybackService : MediaSessionService() {
         // Wrapped in a lazy DataSource.Factory so SimpleCache + SQLite are opened on ExoPlayer's IO thread, never on Main.
         val appCtx = applicationContext
         val cachedSource = androidx.media3.datasource.DataSource.Factory {
-            val cache = getOrCreateStreamCache(appCtx)
-            CacheDataSource.Factory()
-                .setCache(cache)
-                .setUpstreamDataSourceFactory(resolvingSource)
-                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
-                .createDataSource()
+            val cache = runCatching { getOrCreateStreamCache(appCtx) }
+                .onFailure { Timber.w(it, "Audio stream cache unavailable; falling back to direct stream") }
+                .getOrNull()
+            if (cache == null) {
+                resolvingSource.createDataSource()
+            } else {
+                CacheDataSource.Factory()
+                    .setCache(cache)
+                    .setUpstreamDataSourceFactory(resolvingSource)
+                    .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+                    .createDataSource()
+            }
         }
         app.yomu.core.common.CacheHooks.clearAudioStreamCache = {
-            clearInactiveStreamCache(activeService?.get()?.protectedCacheKeys().orEmpty())
+            clearInactiveStreamCache(appCtx, activeService?.get()?.protectedKeys.orEmpty())
         }
-        // Speech is a few kB per second: buffer minutes ahead to ride out mobile dead zones, and keep the last
-        // half minute so "back 10 s" does not download it again. The byte target (from the audio track) caps memory.
-        val loadControl = DefaultLoadControl.Builder()
+        // Adapt buffer sizes to metered / Data Saver connections so mobile data isn't burned on unused buffer.
+        val sharedAllocator = androidx.media3.exoplayer.upstream.DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE)
+        val normalLoadControl = DefaultLoadControl.Builder()
+            .setAllocator(sharedAllocator)
             .setBufferDurationsMs(MIN_BUFFER_MS, MAX_BUFFER_MS, DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS, DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS)
             .setBackBuffer(BACK_BUFFER_MS, true)
             .build()
+        val saverLoadControl = DefaultLoadControl.Builder()
+            .setAllocator(sharedAllocator)
+            .setBufferDurationsMs(SAVER_MIN_BUFFER_MS, SAVER_MAX_BUFFER_MS, DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS, DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS)
+            .setBackBuffer(SAVER_BACK_BUFFER_MS, true)
+            .build()
+        val loadControl = object : androidx.media3.exoplayer.LoadControl {
+            private fun active(): DefaultLoadControl = if (app.yomu.core.network.DataSaver.active) saverLoadControl else normalLoadControl
+            override fun onPrepared(playerId: androidx.media3.exoplayer.analytics.PlayerId) {
+                normalLoadControl.onPrepared(playerId)
+                saverLoadControl.onPrepared(playerId)
+            }
+            override fun onTracksSelected(
+                parameters: androidx.media3.exoplayer.LoadControl.Parameters,
+                trackGroups: androidx.media3.exoplayer.source.TrackGroupArray,
+                trackSelections: Array<out androidx.media3.exoplayer.trackselection.ExoTrackSelection?>,
+            ) {
+                normalLoadControl.onTracksSelected(parameters, trackGroups, trackSelections)
+                saverLoadControl.onTracksSelected(parameters, trackGroups, trackSelections)
+            }
+            override fun onStopped(playerId: androidx.media3.exoplayer.analytics.PlayerId) {
+                normalLoadControl.onStopped(playerId)
+                saverLoadControl.onStopped(playerId)
+            }
+            override fun onReleased(playerId: androidx.media3.exoplayer.analytics.PlayerId) {
+                normalLoadControl.onReleased(playerId)
+                saverLoadControl.onReleased(playerId)
+            }
+            override fun getAllocator(playerId: androidx.media3.exoplayer.analytics.PlayerId): androidx.media3.exoplayer.upstream.Allocator = sharedAllocator
+            override fun getBackBufferDurationUs(playerId: androidx.media3.exoplayer.analytics.PlayerId): Long = active().getBackBufferDurationUs(playerId)
+            override fun retainBackBufferFromKeyframe(playerId: androidx.media3.exoplayer.analytics.PlayerId): Boolean = active().retainBackBufferFromKeyframe(playerId)
+            override fun shouldContinueLoading(parameters: androidx.media3.exoplayer.LoadControl.Parameters): Boolean {
+                // While paused on mobile data saver, cap speculative pre-buffering at 10 seconds.
+                if (!parameters.playWhenReady && app.yomu.core.network.DataSaver.active && parameters.bufferedDurationUs >= 10_000_000L) {
+                    return false
+                }
+                return active().shouldContinueLoading(parameters)
+            }
+            override fun shouldStartPlayback(parameters: androidx.media3.exoplayer.LoadControl.Parameters): Boolean = active().shouldStartPlayback(parameters)
+        }
         player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(createMediaSourceFactory(resolvingSource, cachedSource))
             .setLoadControl(loadControl)
@@ -316,9 +397,10 @@ class AudioPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
-        savePosition(blocking = false)
+        savePosition(blocking = false, pushRemoteNow = true)
         endListening()
         scope.cancel()
+        protectedKeys = emptySet()
         if (activeService?.get() === this) {
             activeService = null
             pendingVideoView = null
@@ -332,8 +414,16 @@ class AudioPlaybackService : MediaSessionService() {
         session?.release()
         session = null
         if (::player.isInitialized) player.release()
-        AudioWidgetContract.clear(this)
-        sendBroadcast(AudioWidgetContract.updateIntent(this))
+        val appCtx = applicationContext
+        val gen = widgetGen.incrementAndGet()
+        persistScope.launch {
+            widgetLock.withLock {
+                if (widgetGen.get() == gen) {
+                    AudioWidgetContract.clear(appCtx)
+                    appCtx.sendBroadcast(AudioWidgetContract.updateIntent(appCtx))
+                }
+            }
+        }
         super.onDestroy()
     }
 
@@ -370,10 +460,18 @@ class AudioPlaybackService : MediaSessionService() {
                     val videoItem = mediaItem.buildUpon()
                         .setUri(videoUrl)
                         .setMimeType(MimeTypes.VIDEO_MP4)
+                        .setCustomCacheKey("video:$videoUrl")
                         .build()
+                    // Keep the audio child inside SimpleCache so seeking/replaying audio never re-downloads it.
+                    val audioCacheKey = extras.getString(EXTRA_AUDIO_CACHE_KEY)
+                    val audioItem = if (audioCacheKey != null) {
+                        mediaItem.buildUpon().setCustomCacheKey(audioCacheKey).build()
+                    } else {
+                        mediaItem
+                    }
                     return MergingMediaSource(
                         progressiveFactory.createMediaSource(videoItem),
-                        progressiveFactory.createMediaSource(mediaItem),
+                        defaultFactory.createMediaSource(audioItem),
                     )
                 }
                 if (extras?.getBoolean(EXTRA_IS_HLS, false) == true) {
@@ -498,14 +596,25 @@ class AudioPlaybackService : MediaSessionService() {
                 first?.let { accept(startIndex, it) }
                 val items = list.mapIndexed { i, t -> item(b, i, t, if (i == startIndex) first else null) }
                 player.setMediaItems(items, startIndex, position)
+                refreshProtectedKeys()
                 session?.setMediaButtonPreferences(skipButtons())
                 player.setPlaybackParameters(PlaybackParameters(settings.speed))
                 skipSilence = settings.skipSilence
                 player.skipSilenceEnabled = skipSilence
                 applyGain()
                 applyVideoTrackSelection()
-                player.prepare()
-                player.playWhenReady = play
+                if (startError != null) {
+                    // Do not prepare a raw unresolved "youtube:" URI (causes duplicate PlaybackException).
+                    publish(error = startError.message ?: "YouTube")
+                    return@launch
+                }
+                // Defer player.prepare() when opening paused so ExoPlayer does not eagerly download megabytes before Play.
+                if (play) {
+                    player.prepare()
+                    player.playWhenReady = true
+                } else {
+                    player.playWhenReady = false
+                }
                 if (b.status == ReadingStatus.NEW && !incognito) {
                     val stamp = privacyGeneration
                     withContext(Dispatchers.IO) {
@@ -513,7 +622,6 @@ class AudioPlaybackService : MediaSessionService() {
                     }
                 }
                 sessionActivity.intent(this@AudioPlaybackService, b.id)?.let { session?.setSessionActivity(it) }
-                startError?.let { e -> publish(error = e.message ?: "YouTube"); return@launch }
             }.onFailure {
                 if (it is kotlinx.coroutines.CancellationException) throw it
                 Timber.w(it, "Audiobook load failed")
@@ -564,9 +672,13 @@ class AudioPlaybackService : MediaSessionService() {
     private suspend fun resolve(track: AudioTrack, fresh: Boolean): Resolved? {
         if (AudiobookStore.playableUri(track) != track.uri) return null
         val id = AudiobookManifest.youtubeId(track.uri) ?: return null
-        val wantVideo = videoModeEnabled.value
+        val wantVideo = videoModeEnabled.value && !app.yomu.core.network.DataSaver.active
         val s = store.youtube.stream(id, progressive = false, fresh = fresh, preferVideo = wantVideo)
-        s.headers.takeIf { it.isNotEmpty() }?.let { streamHeaders["googlevideo.com"] = it; streamHeaders["youtube.com"] = it }
+        s.headers.takeIf { it.isNotEmpty() }?.let { hdrs ->
+            if (streamHeaders.size > 64) streamHeaders.clear()
+            streamHeaders[s.url] = hdrs
+            s.videoUrl?.let { vUrl -> streamHeaders[vUrl] = hdrs }
+        }
         return Resolved(
             url = s.url,
             mimeType = if (s.isHls) MimeTypes.APPLICATION_M3U8 else s.mimeType,
@@ -629,6 +741,7 @@ class AudioPlaybackService : MediaSessionService() {
         val extras = stream?.let { s ->
             Bundle().apply {
                 s.videoUrl?.let { putString(EXTRA_VIDEO_URL, it) }
+                AudiobookManifest.youtubeId(t.uri)?.let { putString(EXTRA_AUDIO_CACHE_KEY, "yt-audio:$it") }
                 putBoolean(EXTRA_IS_HLS, s.isHls)
                 putBoolean(EXTRA_IS_VIDEO, s.isVideo)
                 s.videoHeight?.let { putInt(EXTRA_VIDEO_HEIGHT, it) }
@@ -665,28 +778,39 @@ class AudioPlaybackService : MediaSessionService() {
     private fun applyMetadata() {
         val b = book ?: return
         if (tracks.isEmpty()) return
+        val count = minOf(player.mediaItemCount, tracks.size)
+        if (count <= 0) return
         val current = player.currentMediaItemIndex
         val position = player.currentPosition
-        for (i in 0 until minOf(player.mediaItemCount, tracks.size)) {
+        val updatedItems = ArrayList<MediaItem>(count)
+        for (i in 0 until count) {
             val resolvedStream = resolvedStreams[i]
-            val updated = if (resolvedStream != null) {
+            updatedItems += if (resolvedStream != null) {
                 item(b, i, tracks[i], resolvedStream)
             } else {
                 player.getMediaItemAt(i).buildUpon().setMediaMetadata(metadata(b, i, tracks[i])).build()
             }
-            player.replaceMediaItem(i, updated)
         }
+        player.replaceMediaItems(0, count, updatedItems)
         if (current in 0 until player.mediaItemCount) player.seekTo(current, position)
+        refreshProtectedKeys()
     }
 
-    /** Resolves the current YouTube track (when the user jumped to it or its address expired) and the next one before it is needed. */
+    /** Resolves the current YouTube track (when the user jumped to it or its address expired) and optionally the next one. */
     private fun resolveAhead(fresh: Boolean = false) {
         val current = player.currentMediaItemIndex
-        listOf(current, current + 1).filter {
+        val preloadNext = player.playWhenReady && (!app.yomu.core.network.DataSaver.active || nearTrackEnd())
+        val targets = if (preloadNext) listOf(current, current + 1) else listOf(current)
+        targets.filter {
             it !in resolvingVersion && (needsStream(it) || fresh && it == current && isYouTube(it))
         }.forEach { i ->
             resolveTrack(index = i, fresh = fresh && i == current)
         }
+    }
+
+    private fun nearTrackEnd(): Boolean {
+        val d = player.duration
+        return d > 0 && d - player.currentPosition <= 60_000L
     }
 
     private fun resolveTrack(
@@ -718,10 +842,13 @@ class AudioPlaybackService : MediaSessionService() {
                     val position = player.currentPosition.coerceAtLeast(0L)
                     val wasPlaying = player.playWhenReady
                     player.replaceMediaItem(index, item(b, index, track, stream))
+                    refreshProtectedKeys()
                     if (isCurrent) {
                         player.seekTo(index, position)
-                        player.prepare()
-                        player.playWhenReady = wasPlaying
+                        if (wasPlaying) {
+                            player.prepare()
+                            player.playWhenReady = true
+                        }
                     }
                 }
                 onApplied?.invoke()
@@ -811,9 +938,19 @@ class AudioPlaybackService : MediaSessionService() {
 
     private fun saveSettings() {
         val b = book ?: return
-        val json = settings.copy(speed = player.playbackParameters.speed, skipSilence = skipSilence).merge(b.readerSettingsJson)
-        book = b.copy(readerSettingsJson = json)
-        scope.launch(Dispatchers.IO) { books.saveReaderSettings(b.id, json) }
+        val snapshot = settings.copy(speed = player.playbackParameters.speed, skipSilence = skipSilence)
+        val bookId = b.id
+        scope.launch(Dispatchers.IO) {
+            settingsWriteLock.withLock {
+                // Re-read the latest readerSettingsJson from Room so linkedEdition & offlinePlan saved by the UI are preserved.
+                val latestJson = books.getBook(bookId)?.readerSettingsJson ?: b.readerSettingsJson
+                val merged = snapshot.merge(latestJson)
+                books.saveReaderSettings(bookId, merged)
+                withContext(Dispatchers.Main) {
+                    if (book?.id == bookId) book = book?.copy(readerSettingsJson = merged)
+                }
+            }
+        }
     }
 
     // ---------------------------------------------------------------- state
@@ -825,13 +962,15 @@ class AudioPlaybackService : MediaSessionService() {
                 startSaving()
             } else {
                 endListening()
-                savePosition(blocking = false)
+                savePosition(blocking = false, pushRemoteNow = true)
             }
         }
 
         override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
-            // "Stop" clears the playlist: the book is no longer loaded.
+            refreshProtectedKeys()
+            // "Stop" clears the playlist: save any paused seek before dropping the book state.
             if (timeline.isEmpty && book != null && loadJob?.isActive != true) {
+                savePosition(blocking = false, pushRemoteNow = true)
                 endListening()
                 generation++
                 streamVersion++
@@ -842,6 +981,7 @@ class AudioPlaybackService : MediaSessionService() {
                 resolved.clear()
                 resolvedStreams.clear()
                 resolvingVersion.clear()
+                protectedKeys = emptySet()
                 currentTrackIsYouTube.value = false
                 firstFrameRendered.value = false
                 videoSize.value = 0 to 0
@@ -851,10 +991,11 @@ class AudioPlaybackService : MediaSessionService() {
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            refreshProtectedKeys()
             firstFrameRendered.value = false
             availableVideoHeights.value = emptyList()
             currentTrackIsYouTube.value = isYouTube(player.currentMediaItemIndex)
-            savePosition(blocking = false)
+            savePosition(blocking = false, pushRemoteNow = true)
             applyGain()
             resolveAhead()
         }
@@ -910,6 +1051,9 @@ class AudioPlaybackService : MediaSessionService() {
                     seekReason = AudioHistory.SEEK
                 }
             }
+            if (player.playbackState == Player.STATE_IDLE) {
+                player.prepare()
+            }
             // Addresses expire after a few hours: a book paused overnight asks for a fresh one before it plays.
             resolveAhead()
         }
@@ -937,7 +1081,7 @@ class AudioPlaybackService : MediaSessionService() {
                     if (canPersistAudio(stamp)) repo.setStatus(listOf(b.id), ReadingStatus.FINISHED)
                     if (canPersistAudio(stamp)) {
                         runCatching {
-                            sync.syncBook(b.id, totalDurationMs, totalDurationMs, System.currentTimeMillis(), isFinished = true)
+                            sync.pushProgress(b.id, totalDurationMs, totalDurationMs, isFinished = true)
                         }
                     }
                 }
@@ -948,6 +1092,7 @@ class AudioPlaybackService : MediaSessionService() {
 
         override fun onPlayerError(error: PlaybackException) {
             val index = player.currentMediaItemIndex
+            if (index in resolvingVersion) return
             // No connection (a tunnel, a lift): prepare again from the same position once the network may be back.
             if (error.errorCode in NETWORK_ERRORS && book != null) {
                 Timber.d(error, "Audiobook network error, retrying")
@@ -976,7 +1121,7 @@ class AudioPlaybackService : MediaSessionService() {
         }
     }
 
-    private fun savePosition(blocking: Boolean) {
+    private fun savePosition(blocking: Boolean, pushRemoteNow: Boolean = false) {
         val b = book ?: return
         // Incognito: the listening position is kept only for this session (the player still remembers it in memory).
         if (incognito) return
@@ -993,11 +1138,17 @@ class AudioPlaybackService : MediaSessionService() {
         val sync = absSync
         val bookPositionMs = cumulativePositionMs(tracks, durations, index, position)
         val bookDurationMs = tracks.indices.sumOf { (durations[it] ?: tracks[it].durationMs).coerceAtLeast(0L) }
+        val now = System.currentTimeMillis()
+        val absInterval = if (app.yomu.core.network.DataSaver.active) ABS_PUSH_SAVER_MS else ABS_PUSH_EVERY_MS
+        val shouldPushAbs = pushRemoteNow || (now - lastAbsPushAt >= absInterval)
+        if (shouldPushAbs) lastAbsPushAt = now
         enqueuePosition(b.id) {
             if (canPersistAudio(stamp)) {
                 booksRepo.saveProgress(b.id, locator)
-                runCatching {
-                    sync.syncBook(b.id, bookPositionMs, bookDurationMs, System.currentTimeMillis(), isFinished = false)
+                if (shouldPushAbs) {
+                    runCatching {
+                        sync.pushProgress(b.id, bookPositionMs, bookDurationMs, isFinished = false)
+                    }
                 }
             }
         }
@@ -1013,12 +1164,14 @@ class AudioPlaybackService : MediaSessionService() {
         val localTotalMs = (0 until localTrack).sumOf { list[it].durationMs.coerceAtLeast(0L) } + localOffsetMs
         val totalDurMs = list.sumOf { it.durationMs.coerceAtLeast(0L) }
         val outcome = runCatching {
-            absSync.syncBook(
-                bookId = book.id,
-                localPositionMs = localTotalMs,
-                localDurationMs = totalDurMs,
-                localUpdatedAtMs = book.lastReadAt ?: 0L,
-            )
+            kotlinx.coroutines.withTimeoutOrNull(ABS_OPEN_SYNC_TIMEOUT_MS) {
+                absSync.syncBook(
+                    bookId = book.id,
+                    localPositionMs = localTotalMs,
+                    localDurationMs = totalDurMs,
+                    localUpdatedAtMs = book.lastReadAt ?: 0L,
+                )
+            }
         }.getOrNull()
         val pulled = outcome as? AbsSyncOutcome.Pulled ?: return localTrack to localOffsetMs
         var remaining = pulled.positionMs.coerceAtLeast(0L)
@@ -1093,26 +1246,32 @@ class AudioPlaybackService : MediaSessionService() {
     private fun sleep(minutes: Int) {
         sleepJob?.cancel()
         sleepVolume = 1f
-        player.volume = gainFactor
+        player.volume = gainFactor.coerceIn(0f, 1f)
         sleepAt = 0
         sleepDurationMs = 0L
         sleepChapter = false
         when {
             minutes > 0 -> {
                 sleepDurationMs = minutes * 60_000L
+                val deadlineRealtime = android.os.SystemClock.elapsedRealtime() + sleepDurationMs
                 sleepAt = System.currentTimeMillis() + sleepDurationMs
                 sleepJob = scope.launch {
-                    delay(minutes * 60_000L - SLEEP_FADE_MS)
-                    // Fade out instead of cutting off mid-sentence.
+                    val fadeStartRealtime = deadlineRealtime - SLEEP_FADE_MS
+                    while (isActive) {
+                        val remaining = fadeStartRealtime - android.os.SystemClock.elapsedRealtime()
+                        if (remaining <= 0L) break
+                        delay(minOf(remaining, 1_000L))
+                    }
+                    // Fade out instead of cutting off mid-sentence (clamp base volume so ReplayGain > 1 never stalls fade).
                     val steps = 20
                     for (i in 1..steps) {
                         sleepVolume = 1f - i.toFloat() / steps
-                        player.volume = sleepVolume * gainFactor
+                        player.volume = (sleepVolume * gainFactor.coerceIn(0f, 1f)).coerceIn(0f, 1f)
                         delay(SLEEP_FADE_MS / steps)
                     }
                     player.pause()
                     sleepVolume = 1f
-                    player.volume = gainFactor
+                    player.volume = gainFactor.coerceIn(0f, 1f)
                     sleepAt = 0
                     sleepDurationMs = 0L
                     publish()
@@ -1123,8 +1282,8 @@ class AudioPlaybackService : MediaSessionService() {
                 val start = currentNav()
                 sleepJob = scope.launch {
                     while (isActive) {
-                        delay(500)
-                        if (currentNav() != start || player.playbackState == Player.STATE_ENDED) {
+                        delay(250)
+                        if (currentNav() > start || player.playbackState == Player.STATE_ENDED) {
                             player.pause()
                             sleepChapter = false
                             publish()
@@ -1140,6 +1299,7 @@ class AudioPlaybackService : MediaSessionService() {
     private fun currentNav() = AudioPositions.current(nav, player.currentMediaItemIndex, player.currentPosition)
 
     private fun publish(error: String? = null, loading: Long? = null) {
+        lastError = error
         val syncSource = playbackSource(loading)
         session?.setSessionExtras(
             Bundle().apply {
@@ -1195,6 +1355,7 @@ class AudioPlaybackService : MediaSessionService() {
                             putBoolean(KEY_SKIP_SILENCE, skipSilence)
                             putString(KEY_SOURCE, resolved.name)
                             if (!incognito) putString(KEY_HISTORY, AudioHistory.encode(recent.takeLast(HISTORY_IN_EXTRAS)))
+                            lastError?.let { putString(KEY_ERROR, it) }
                         },
                     )
                 }
@@ -1238,9 +1399,13 @@ class AudioPlaybackService : MediaSessionService() {
             null
         }
         val appCtx = applicationContext
+        val gen = widgetGen.incrementAndGet()
         persistScope.launch {
-            if (snapshot == null) AudioWidgetContract.clear(appCtx) else AudioWidgetContract.save(appCtx, snapshot)
-            appCtx.sendBroadcast(AudioWidgetContract.updateIntent(appCtx))
+            widgetLock.withLock {
+                if (widgetGen.get() != gen) return@withLock
+                if (snapshot == null) AudioWidgetContract.clear(appCtx) else AudioWidgetContract.save(appCtx, snapshot)
+                appCtx.sendBroadcast(AudioWidgetContract.updateIntent(appCtx))
+            }
         }
     }
 
@@ -1386,6 +1551,7 @@ class AudioPlaybackService : MediaSessionService() {
         const val SLEEP_END_OF_CHAPTER = -1
 
         private const val EXTRA_VIDEO_URL = "videoUrl"
+        private const val EXTRA_AUDIO_CACHE_KEY = "audioCacheKey"
         private const val EXTRA_IS_HLS = "isHls"
         private const val EXTRA_IS_VIDEO = "isVideo"
         private const val EXTRA_VIDEO_HEIGHT = "videoHeight"
@@ -1396,7 +1562,7 @@ class AudioPlaybackService : MediaSessionService() {
 
         val videoSize = MutableStateFlow(0 to 0)
         val firstFrameRendered = MutableStateFlow(false)
-        val videoModeEnabled = MutableStateFlow(true)
+        val videoModeEnabled = MutableStateFlow(false)
         val videoMaxHeight = MutableStateFlow(0)
         val availableVideoHeights = MutableStateFlow<List<Int>>(emptyList())
         val currentTrackIsYouTube = MutableStateFlow(false)
@@ -1417,6 +1583,10 @@ class AudioPlaybackService : MediaSessionService() {
 
         private val pendingPositions = mutableMapOf<Long, Job>()
         private val historyWrites = Mutex()
+        private val widgetLock = Mutex()
+
+        private fun isYouTubeMediaHost(host: String): Boolean =
+            host == "googlevideo.com" || host.endsWith(".googlevideo.com")
 
         private fun enqueuePosition(bookId: Long, write: suspend () -> Unit) {
             synchronized(pendingPositions) {
@@ -1451,8 +1621,18 @@ class AudioPlaybackService : MediaSessionService() {
             }
         }
 
-        private fun clearInactiveStreamCache(protectedKeys: Set<String>): Long {
-            val cache = sharedStreamCache ?: return 0L
+        fun clearInactiveStreamCache(appContext: Context, protectedKeys: Set<String> = emptySet()): Long {
+            val cache = sharedStreamCache
+            if (cache == null) {
+                return synchronized(streamCacheLock) {
+                    if (sharedStreamCache != null) return@synchronized 0L
+                    val dir = File(appContext.cacheDir, STREAM_CACHE_DIR)
+                    if (!dir.exists()) return@synchronized 0L
+                    val freed = dir.walkBottomUp().filter { it.isFile }.sumOf { it.length() }
+                    runCatching { dir.deleteRecursively() }
+                    freed
+                }
+            }
             var freed = 0L
             runCatching {
                 val keys = cache.keys.toList()
@@ -1471,6 +1651,8 @@ class AudioPlaybackService : MediaSessionService() {
             else mainHandler.post(block)
         }
         private const val SAVE_EVERY_MS = 10_000L
+        private const val ABS_PUSH_EVERY_MS = 60_000L
+        private const val ABS_PUSH_SAVER_MS = 120_000L
         private const val MIN_JOURNAL_MS = 700L
 
         /** How many recent jumps travel in the session extras (the sheet reads the newest first). */
@@ -1484,6 +1666,9 @@ class AudioPlaybackService : MediaSessionService() {
         private const val MIN_BUFFER_MS = 60_000
         private const val MAX_BUFFER_MS = 180_000
         private const val BACK_BUFFER_MS = 30_000
+        private const val SAVER_MIN_BUFFER_MS = 15_000
+        private const val SAVER_MAX_BUFFER_MS = 45_000
+        private const val SAVER_BACK_BUFFER_MS = 15_000
         private const val LOAD_RETRIES = 6
         private const val STREAM_CACHE_DIR = "audio-streams"
         private const val STREAM_CACHE_BYTES = 256L * 1024L * 1024L
@@ -1521,6 +1706,7 @@ class AudioPlaybackService : MediaSessionService() {
         }
 
         private const val PAUSE_BLIP_MS = 3_000L
+        private const val ABS_OPEN_SYNC_TIMEOUT_MS = 3_000L
     }
 }
 

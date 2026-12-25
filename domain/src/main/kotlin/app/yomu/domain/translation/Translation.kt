@@ -10,6 +10,11 @@ interface TranslationEngine {
 
     /** [from] null means auto-detect. */
     suspend fun translate(text: String, from: String?, to: String): String
+
+    /** Translates a batch of paragraphs; engines that support native multi-text requests override this. */
+    suspend fun translateBatch(texts: List<String>, from: String?, to: String): List<String> =
+        texts.map { translate(it, from, to) }
+
     suspend fun detectLanguage(text: String): String?
     suspend fun supportedLanguages(): List<String>
 

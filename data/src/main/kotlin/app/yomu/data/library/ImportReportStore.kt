@@ -86,7 +86,7 @@ fun Throwable.toImportFailure(): ImportFailure = when (val error = AppError.from
     is AppError.FileMissing -> ImportFailure.MISSING
     is AppError.NoSpace -> ImportFailure.NO_SPACE
     is AppError.Timeout -> ImportFailure.TIMEOUT
-    is AppError.NoNetwork -> ImportFailure.NETWORK
+    is AppError.NoNetwork, is AppError.DnsFailure, is AppError.ConnectionBlocked, is AppError.SslError -> ImportFailure.NETWORK
     is AppError.CorruptedFile, is AppError.BadData, is AppError.Incompatible -> ImportFailure.CORRUPT
     else -> ImportFailure.UNKNOWN
 }

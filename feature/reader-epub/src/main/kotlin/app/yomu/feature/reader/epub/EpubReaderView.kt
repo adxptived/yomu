@@ -16,11 +16,13 @@ fun EpubReaderView(
     onAttached: () -> Unit,
 ) {
     RequireWebView(modifier) {
-        AndroidView(
-            factory = { ctx -> WebViewLocaleFix.guardLocale(ctx) { EpubWebView(ctx) }.also { controller.attach(it); onAttached() } },
-            onRelease = { controller.detach(it) },
-            modifier = modifier.fillMaxSize(),
-        )
+        androidx.compose.runtime.key(controller.webViewGeneration) {
+            AndroidView(
+                factory = { ctx -> WebViewLocaleFix.guardLocale(ctx) { EpubWebView(ctx) }.also { controller.attach(it); onAttached() } },
+                onRelease = { controller.detach(it) },
+                modifier = modifier.fillMaxSize(),
+            )
+        }
         overlay()
     }
 }

@@ -48,7 +48,24 @@ interface ResourceContainer : Closeable {
 }
 
 class ZipContainer private constructor(private val zip: ZipFile, private val extra: Closeable?) : ResourceContainer {
-    private val map: Map<String, ZipArchiveEntry> = zip.entries.toList().filter { !it.isDirectory }.associateBy { it.name }
+    private val map: Map<String, ZipArchiveEntry> = buildMap {
+        for (e in zip.entries) {
+            if (e.isDirectory) continue
+            val normalized = e.name.replace('\\', '/')
+            var key = normalized
+            var dup = 1
+            while (containsKey(key)) {
+                val dot = normalized.lastIndexOf('.')
+                key = if (dot > normalized.lastIndexOf('/')) {
+                    "${normalized.substring(0, dot)}_$dup${normalized.substring(dot)}"
+                } else {
+                    "${normalized}_$dup"
+                }
+                dup++
+            }
+            put(key, e)
+        }
+    }
     private val lowerMap: Map<String, ZipArchiveEntry> = map.mapKeys { it.key.lowercase() }
     override val entries: List<String> = map.keys.toList()
     override val entrySet: Set<String> = map.keys
@@ -69,8 +86,14 @@ class ZipContainer private constructor(private val zip: ZipFile, private val ext
 
         fun open(pfd: ParcelFileDescriptor): ZipContainer {
             val stream = FileInputStream(pfd.fileDescriptor)
-            val zip = ZipFile.builder().setSeekableByteChannel(stream.channel).get()
-            return ZipContainer(zip) { stream.close(); pfd.close() }
+            return try {
+                val zip = ZipFile.builder().setSeekableByteChannel(stream.channel).get()
+                ZipContainer(zip) { stream.close(); pfd.close() }
+            } catch (t: Throwable) {
+                runCatching { stream.close() }
+                runCatching { pfd.close() }
+                throw t
+            }
         }
     }
 }
@@ -126,7 +149,7 @@ class RarContainer(file: File, private val deleteOnClose: Boolean) : ResourceCon
 }
 
 class SevenZContainer private constructor(private val sevenZ: SevenZFile, private val extra: Closeable?) : ResourceContainer {
-    private val map: Map<String, SevenZArchiveEntry> = sevenZ.entries.filter { !it.isDirectory }.associateBy { it.name }
+    private val map: Map<String, SevenZArchiveEntry> = sevenZ.entries.filter { !it.isDirectory }.associateBy { it.name.replace('\\', '/') }
     override val entries: List<String> = map.keys.toList()
     override val entrySet: Set<String> = map.keys
 
@@ -156,7 +179,13 @@ class SevenZContainer private constructor(private val sevenZ: SevenZFile, privat
     companion object {
         fun open(pfd: ParcelFileDescriptor): SevenZContainer {
             val stream = FileInputStream(pfd.fileDescriptor)
-            return SevenZContainer(SevenZFile.builder().setSeekableByteChannel(stream.channel).get()) { stream.close(); pfd.close() }
+            return try {
+                SevenZContainer(SevenZFile.builder().setSeekableByteChannel(stream.channel).get()) { stream.close(); pfd.close() }
+            } catch (t: Throwable) {
+                runCatching { stream.close() }
+                runCatching { pfd.close() }
+                throw t
+            }
         }
 
         fun open(file: File): SevenZContainer = SevenZContainer(SevenZFile.builder().setFile(file).get(), null)
@@ -237,9 +266,15 @@ class DocumentTreeContainer(private val context: Context, treeUri: Uri) : Resour
  */
 fun missingOrDenied(context: Context, uri: Uri, e: Exception): AppError {
     if (uri.scheme == "file" || uri.scheme == null) return AppError.FileMissing(uri.path)
-    val exists = runCatching { DocumentFile.fromSingleUri(context, uri)?.exists() == true }.getOrDefault(false)
-    val granted = context.contentResolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }
-    return if (granted && !exists) AppError.FileMissing(uri.toString()) else AppError.NoPermission(e.message)
+    val uriStr = uri.toString()
+    val exists = runCatching {
+        DocumentFile.fromSingleUri(context, uri)?.exists() == true ||
+            DocumentFile.fromTreeUri(context, uri)?.exists() == true
+    }.getOrDefault(false)
+    val granted = context.contentResolver.persistedUriPermissions.any {
+        it.isReadPermission && (it.uri == uri || uriStr.startsWith(it.uri.toString()))
+    }
+    return if (granted && !exists) AppError.FileMissing(uriStr) else AppError.NoPermission(e.message)
 }
 
 object Containers {
@@ -254,6 +289,7 @@ object Containers {
             if (file != null && !file.exists()) throw AppError.FileMissing(file.path)
             return when (format) {
                 BookFormat.CBR -> if (file != null) {
+                    checkRarSupported(file)
                     RarContainer(file, deleteOnClose = false)
                 } else {
                     openRarDocument(context, uri)
@@ -264,6 +300,12 @@ object Containers {
             }
         } catch (e: AppError) {
             throw e
+        } catch (e: com.github.junrar.exception.UnsupportedRarV5Exception) {
+            throw AppError.CorruptedFile("RAR5 archives are not supported", e)
+        } catch (e: com.github.junrar.exception.UnsupportedRarEncryptedException) {
+            throw AppError.CorruptedFile("Encrypted RAR archives are not supported", e)
+        } catch (e: org.apache.commons.compress.PasswordRequiredException) {
+            throw AppError.CorruptedFile("Encrypted 7z archives are not supported", e)
         } catch (e: SecurityException) {
             throw AppError.NoPermission(e.message)
         } catch (e: java.io.FileNotFoundException) {
@@ -275,9 +317,54 @@ object Containers {
         }
     }
 
+    private fun checkRarSupported(file: File) {
+        val header = ByteArray(8)
+        val n = runCatching { file.inputStream().use { it.read(header) } }.getOrDefault(0)
+        // RAR5 signature: 52 61 72 21 1A 07 01 00
+        if (n >= 8 && header[0] == 0x52.toByte() && header[1] == 0x61.toByte() && header[2] == 0x72.toByte() &&
+            header[3] == 0x21.toByte() && header[4] == 0x1A.toByte() && header[5] == 0x07.toByte() &&
+            header[6] == 0x01.toByte() && header[7] == 0x00.toByte()
+        ) {
+            throw AppError.CorruptedFile("RAR5 archives are not supported")
+        }
+    }
+
     internal fun openRarDocument(context: Context, uri: Uri, maxStagedBytes: Long = ImportLimits().maxTotalBytes): RarContainer {
         val dir = File(context.cacheDir, "rar")
         if (!dir.mkdirs() && !dir.isDirectory) throw IOException("Cannot create RAR staging directory")
+        val docFile = runCatching { DocumentFile.fromSingleUri(context, uri) }.getOrNull()
+        val metaSize = docFile?.length()?.takeIf { it > 0 } ?: -1L
+        val metaMtime = docFile?.lastModified()?.takeIf { it > 0 } ?: 0L
+        if (metaSize > 0L && metaSize <= maxStagedBytes) {
+            val key = java.security.MessageDigest.getInstance("SHA-1")
+                .digest("${uri}|$metaSize|$metaMtime".toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+            val cached = File(dir, "cached-$key.rar")
+            if (cached.isFile && cached.length() == metaSize) {
+                cached.setLastModified(System.currentTimeMillis())
+                checkRarSupported(cached)
+                return RarContainer(cached, deleteOnClose = false)
+            }
+            val tmp = File.createTempFile("comic-", ".rar.tmp", dir)
+            try {
+                val budget = ImportBudget(ImportLimits(maxTotalBytes = maxStagedBytes, maxEntryBytes = maxStagedBytes))
+                budget.nextEntry()
+                Files.open(context, uri).use { input ->
+                    tmp.outputStream().use { output -> input.copyToBudgeted(output, budget) }
+                }
+                checkRarSupported(tmp)
+                if (!tmp.renameTo(cached)) {
+                    return RarContainer(tmp, deleteOnClose = true)
+                }
+                // Keep at most 3 cached SAF RAR files to avoid bloating cacheDir.
+                dir.listFiles()?.filter { it.name.startsWith("cached-") && it != cached }
+                    ?.sortedByDescending { it.lastModified() }?.drop(2)?.forEach { it.delete() }
+                return RarContainer(cached, deleteOnClose = false)
+            } catch (error: Throwable) {
+                tmp.delete()
+                throw error
+            }
+        }
         val temp = File.createTempFile("comic-", ".rar", dir)
         try {
             val budget = ImportBudget(ImportLimits(maxTotalBytes = maxStagedBytes, maxEntryBytes = maxStagedBytes))
@@ -285,6 +372,7 @@ object Containers {
             Files.open(context, uri).use { input ->
                 temp.outputStream().use { output -> input.copyToBudgeted(output, budget) }
             }
+            checkRarSupported(temp)
             return RarContainer(temp, deleteOnClose = true)
         } catch (error: Throwable) {
             temp.delete()
@@ -295,9 +383,12 @@ object Containers {
     fun pfd(context: Context, uri: Uri): ParcelFileDescriptor =
         context.contentResolver.openFileDescriptor(uri, "r") ?: throw AppError.NoPermission(uri.toString())
 
-    /** Image entries in natural order (used by comics). */
+    /** Image entries in natural order (used by comics), skipping hidden/macOS metadata paths at any depth. */
     fun imageEntries(container: ResourceContainer): List<String> =
-        container.entries.filter { FormatDetector.isImage(it) && !it.startsWith("__MACOSX") }.sortedWith(NaturalOrder)
+        container.entries.filter { path ->
+            FormatDetector.isImage(path) &&
+                path.replace('\\', '/').split('/').none { seg -> seg == "__MACOSX" || seg.startsWith('.') }
+        }.sortedWith(NaturalOrder)
 }
 
 /** An entry of a RAR/7z/EPUB container is materialized in memory by its library; a larger one is refused. */

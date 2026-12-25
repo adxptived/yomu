@@ -41,6 +41,7 @@ data class MigrationPlan(
     val matches: List<MigrationChapterMatch>,
     val categories: Set<MigrationCategory>,
     val targetChapterCount: Int? = null,
+    val targetChapters: List<app.yomu.source.SChapter> = emptyList(),
 ) {
     val exact: List<MigrationChapterMatch> get() = matches.filter { it.confidence == MigrationConfidence.EXACT }
     val likely: List<MigrationChapterMatch> get() = matches.filter { it.confidence == MigrationConfidence.LIKELY }

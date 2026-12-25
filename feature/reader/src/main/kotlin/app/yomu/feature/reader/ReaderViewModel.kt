@@ -117,6 +117,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -408,7 +409,12 @@ class ReaderViewModel(
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val bookmarks: StateFlow<List<Bookmark>> = (if (args.bookId > 0) annotations.observeBookmarks(args.bookId) else flowOf(emptyList()))
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-    private val savedWords: StateFlow<Set<String>> = words.observeSavedNormalized().stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val savedWords: StateFlow<Set<String>> = _content
+        .map { (it as? UiState.Data)?.value is ReaderContent.Text }
+        .distinctUntilChanged()
+        .flatMapLatest { isText -> if (isText) words.observeSavedNormalized() else flowOf(emptySet()) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
     // ------------------------------------------------------------------ online chapters
     private var chapters: List<ChapterInfo> = emptyList()
@@ -497,11 +503,14 @@ class ReaderViewModel(
     /** The position waiting for [scheduleSave]'s debounce; written right away when the reader is left. */
     private val pendingProgress = PendingReaderProgress(args.bookId)
     private val progressWriteMutex = Mutex()
+    private val statsMutex = Mutex()
     private val openBookMutex = Mutex()
 
     /** One OCR at a time: two large pages decoded together would peak far beyond what one page needs. */
     private val ocrMutex = Mutex()
     private val chapterOpenMutex = Mutex()
+    private var pdfReadingBookId: Long? = null
+    private lateinit var ttsControls: TtsBus.Controls
 
     // Q01 owners: input routing, chapter navigation/window and page actions each own their cancellation.
     private val inputRouter = ReaderInputRouter(Dispatchers.Main.immediate) { intent -> executeInputIntent(intent) }
@@ -526,6 +535,8 @@ class ReaderViewModel(
                         onlineProgress.discard()
                     } else if (lastChapterId > 0 && lastChapterCount > 0) {
                         queueOnlineProgress(lastChapterId, lastChapterPage, finished = lastChapterPage >= lastChapterCount - 1)
+                    } else if (textAnchor != null) {
+                        scheduleTextSave()
                     } else if (args.bookId > 0) {
                         hereLocator?.let(::scheduleSave)
                     }
@@ -543,11 +554,12 @@ class ReaderViewModel(
             stopTts()
         }
         viewModelScope.launch(ScreenErrors) { settings.dictionaryApp.flow.collect { dictionaryAppCache = it } }
-        TtsBus.controls = object : TtsBus.Controls {
+        ttsControls = object : TtsBus.Controls {
             override fun play() = resumeTts()
             override fun pause() = pauseTts()
             override fun stop() = stopTts()
         }
+        TtsBus.controls = ttsControls
         viewModelScope.launch(ScreenErrors) { tts.playing.collect { playing -> TtsBus.update { it.copy(playing = playing) } } }
         viewModelScope.launch(ScreenErrors) {
             while (true) {
@@ -577,10 +589,16 @@ class ReaderViewModel(
         }
         viewModelScope.launch(ScreenErrors) { effectiveText.collect { s -> (current() as? ReaderContent.Text)?.controller?.updateSettings(s) } }
         viewModelScope.launch(ScreenErrors) { mangaSettings.collect { s -> (current() as? ReaderContent.Manga)?.controller?.settings = s } }
+        viewModelScope.launch(ScreenErrors) {
+            DataSaver.state.collect { ds ->
+                (current() as? ReaderContent.Manga)?.controller?.preloadLimit =
+                    SourceConnectionResolver.preloadLimit(ds.active, online = isOnline)
+            }
+        }
         viewModelScope.launch(ScreenErrors) { pdfSettings.collect { s -> (current() as? ReaderContent.Pdf)?.controller?.settings = s } }
         viewModelScope.launch(ScreenErrors) { highlights.collect { pushHighlights() } }
         viewModelScope.launch(ScreenErrors) { savedWords.collect { w -> (current() as? ReaderContent.Text)?.controller?.setSavedWords(w.toList()) } }
-        viewModelScope.launch(ScreenErrors) { settings.wordTap.flow.collect { g -> (current() as? ReaderContent.Text)?.controller?.let { it.wordTap = g; it.refreshConfig() } } }
+        viewModelScope.launch(ScreenErrors) { settings.wordTap.flow.collect { g -> (current() as? ReaderContent.Text)?.controller?.updateWordTap(g) } }
         viewModelScope.launch(ScreenErrors) {
             var previous: app.yomu.domain.model.CommonReaderSettings? = null
             common.collect { c ->
@@ -683,6 +701,8 @@ class ReaderViewModel(
     fun canRelink(error: Throwable): Boolean =
         !isOnline && args.bookId > 0 && (error is AppError.FileMissing || error is AppError.NoPermission)
 
+    fun isFolderBook(): Boolean = book?.format == BookFormat.FOLDER
+
     fun relink(uri: android.net.Uri) {
         _content.value = UiState.Loading
         viewModelScope.launch(ScreenErrors) {
@@ -742,84 +762,143 @@ class ReaderViewModel(
             bookOverride.value = b.readerSettingsJson?.let { runCatching { SettingsJson.decodeFromString(BookReaderSettings.serializer(), it) }.getOrNull() } ?: BookReaderSettings()
             if (lease != null && args.locatorJson != null && args.positionReference == null)
                 throw java.io.IOException("This saved position may be outdated; reopen it from the current list")
-            val saved = if (args.positionReference != null) {
-                books.resolveSavedPosition(id, args.positionReference) ?: books.getProgress(id)
-            } else {
-                args.locatorJson?.let { runCatching { SettingsJson.decodeFromString(Locator.serializer(), it) }.getOrNull() } ?: books.getProgress(id)
+            val saved = ReaderWrites.read(id) {
+                if (args.positionReference != null) {
+                    books.resolveSavedPosition(id, args.positionReference) ?: books.getProgress(id)
+                } else {
+                    args.locatorJson?.let { runCatching { SettingsJson.decodeFromString(Locator.serializer(), it) }.getOrNull() } ?: books.getProgress(id)
+                }
             }
             // Incognito: opening a book must not change its status (the same rule as for progress and sessions).
-            if (b.status == ReadingStatus.NEW && recordsReading()) books.setStatus(listOf(id), ReadingStatus.READING)
+            if (b.status == ReadingStatus.NEW && recordsReading()) {
+                viewModelScope.launch(ScreenErrors + Dispatchers.IO) { books.setStatus(listOf(id), ReadingStatus.READING) }
+            }
             when (b.engine) {
                 // Navigation opens audiobooks in the player; the reader never gets one.
                 EngineType.AUDIO -> throw AppError.UnsupportedFormat(b.format.name)
                 EngineType.TEXT -> {
                     val uri = BookFiles.readingUri(context, b)
-                    val doc =
-                        withContext(Dispatchers.IO) { EpubTextDocument.open(Containers.open(context, uri, BookFormat.EPUB)) }
-                    // An empty or unreadable book would show a blank page with no explanation.
-                    if (doc.chapterCount < 1) throw AppError.CorruptedFile("The book has no readable chapters")
-                    // Keep the whole-book layout available when the user switches into pages or the long strip.
-                    // Vertical text pages along the other axis and never uses that document, so it is not built.
-                    val text = bookOverride.value.text ?: runCatching { settings.textSettings.get() }.getOrDefault(TextReaderSettings())
-                    val sourceKey = BookHtml.sourceKey(context, uri)
-                    _preparing.value = 0f
-                    val wholeBook = if (text.verticalText) {
-                        null
-                    } else {
-                        runCatching {
-                            withContext(Dispatchers.IO) {
-                                BookHtml.prepare(context, b.id, sourceKey, doc, text.removeHeaderRedundancy) { p -> _preparing.value = p }
-                            }
-                        }.onFailure { Timber.w(it, "Whole-book document failed") }.getOrNull()
-                    }
-                    _preparing.value = null
-                    val c = newTextController(doc, wholeBook)
-                    _toc.value = doc.toc
-                    initialTarget = if (saved != null) {
-                        if (saved.chapter !in 0 until doc.chapterCount) {
-                            // The file was re-converted (a Word document is one chapter now): the old chapter number
-                            // means nothing, so the whole-book progression is the closest place.
-                            val (ch, p) = doc.locate(saved.totalProgression)
-                            ch to EpubTarget.Progression(p)
-                        } else if (saved.offset == null && saved.progression == 0f && saved.totalProgression > 0f) {
-                            val (ch, p) = doc.locate(saved.totalProgression)
-                            ch to EpubTarget.Progression(p)
-                        } else {
-                            saved.chapter to (saved.offset?.let { EpubTarget.Offset(it) } ?: EpubTarget.Progression(saved.progression))
+                    val doc = withContext(Dispatchers.IO) {
+                        val opened = EpubTextDocument.open(Containers.open(context, uri, BookFormat.EPUB))
+                        if (!isActive) {
+                            runCatching { opened.close() }
+                            throw CancellationException()
                         }
-                    } else {
-                        0 to null
+                        opened
                     }
-                    _position.value = ReaderPosition(chapterCount = doc.chapterCount)
-                    _content.value = UiState.Data(ReaderContent.Text(c))
+                    try {
+                        // An empty or unreadable book would show a blank page with no explanation.
+                        if (doc.chapterCount < 1) throw AppError.CorruptedFile("The book has no readable chapters")
+                        // Keep the whole-book layout available when the user switches into pages or the long strip.
+                        // Vertical text pages along the other axis and never uses that document, so it is not built.
+                        val rawText = bookOverride.value.text ?: runCatching { settings.textSettings.get() }.getOrDefault(TextReaderSettings())
+                        val resolvedText = resolveEffectiveText(rawText, appDark.value)
+                        val resolvedCommon = runCatching { settings.commonReader.get() }.getOrDefault(common.value)
+                        val resolvedWordTap = runCatching { settings.wordTap.get() }.getOrDefault(settings.wordTap.default)
+                        val resolvedReduceMotion = runCatching { settings.reduceMotion.get() }.getOrDefault(false)
+                        val sourceKey = withContext(Dispatchers.IO) { BookHtml.sourceKey(context, uri) }
+                        _preparing.value = 0f
+                        val wholeBook = if (resolvedText.verticalText) {
+                            null
+                        } else {
+                            try {
+                                withContext(Dispatchers.IO) {
+                                    BookHtml.prepare(context, b.id, sourceKey, doc, resolvedText.removeHeaderRedundancy) { p -> _preparing.value = p }
+                                }
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (t: Throwable) {
+                                Timber.w(t, "Whole-book document failed")
+                                null
+                            }
+                        }
+                        _preparing.value = null
+                        val c = newTextController(doc, wholeBook, resolvedText, resolvedCommon, resolvedWordTap, resolvedReduceMotion)
+                        _toc.value = doc.toc
+                        initialTarget = if (saved != null) {
+                            if (saved.chapter !in 0 until doc.chapterCount) {
+                                // The file was re-converted (a Word document is one chapter now): the old chapter number
+                                // means nothing, so the whole-book progression is the closest place.
+                                val (ch, p) = doc.locate(saved.totalProgression)
+                                ch to EpubTarget.Progression(p)
+                            } else if (saved.offset == null && saved.progression == 0f && saved.totalProgression > 0f) {
+                                val (ch, p) = doc.locate(saved.totalProgression)
+                                ch to EpubTarget.Progression(p)
+                            } else {
+                                saved.chapter to (saved.offset?.let { EpubTarget.Offset(it) } ?: EpubTarget.Progression(saved.progression))
+                            }
+                        } else {
+                            0 to null
+                        }
+                        currentCoroutineContext().ensureActive()
+                        _position.value = ReaderPosition(chapterCount = doc.chapterCount)
+                        _content.value = UiState.Data(ReaderContent.Text(c))
+                    } catch (t: Throwable) {
+                        _preparing.value = null
+                        runCatching { doc.close() }
+                        throw t
+                    }
                 }
                 EngineType.PDF -> {
                     val uri = Uri.parse(b.uri)
-                    val src = withContext(Dispatchers.IO) {
-                        // Highlights another device wrote into the file come in first; the reader draws them itself, so it
-                        // opens the file without Yomu's own annotations.
-                        runCatching { pdfAnnotations.importFromFile(b.id) }.onFailure { Timber.w(it, "PDF annotations") }
-                        PdfSource.open(context, uri, password, limit = pdfAnnotations.renderLimit(b.id, uri))
+                    pdfReadingBookId?.let { prev -> pdfAnnotations.endReading(prev) }
+                    pdfAnnotations.beginReading(b.id)
+                    pdfReadingBookId = b.id
+                    val src = try {
+                        withContext(Dispatchers.IO) {
+                            val opened = PdfSource.open(context, uri, password, limit = pdfAnnotations.renderLimit(b.id, uri))
+                            if (!isActive) {
+                                runCatching { opened.close() }
+                                throw CancellationException()
+                            }
+                            opened
+                        }
+                    } catch (t: Throwable) {
+                        pdfAnnotations.endReading(b.id)
+                        if (pdfReadingBookId == b.id) pdfReadingBookId = null
+                        throw t
                     }
-                    if (src.pageCount < 1) {
-                        src.close()
-                        throw AppError.CorruptedFile("The PDF has no pages")
+                    try {
+                        if (src.pageCount < 1) throw AppError.CorruptedFile("The PDF has no pages")
+                        val c = PdfController(src)
+                        c.settings = pdfSettings.value
+                        c.page = (saved?.chapter ?: 0).coerceIn(0, (src.pageCount - 1).coerceAtLeast(0))
+                        c.highlights = highlights.value
+                        currentCoroutineContext().ensureActive()
+                        _position.value = ReaderPosition(chapter = c.page, chapterCount = src.pageCount, page = c.page, pages = src.pageCount)
+                        _content.value = UiState.Data(ReaderContent.Pdf(c))
+                        onPageChanged(c.page)
+                        // Load TOC and cross-device PDF annotations asynchronously so first page displays immediately.
+                        viewModelScope.launch(ScreenErrors + Dispatchers.IO) {
+                            val toc = runCatching { src.toc() }.getOrDefault(emptyList())
+                            if ((current() as? ReaderContent.Pdf)?.controller === c) _toc.value = toc
+                            runCatching { pdfAnnotations.importFromFile(b.id) }.onFailure { Timber.w(it, "PDF annotations") }
+                        }
+                    } catch (t: Throwable) {
+                        runCatching { src.close() }
+                        pdfAnnotations.endReading(b.id)
+                        if (pdfReadingBookId == b.id) pdfReadingBookId = null
+                        throw t
                     }
-                    val c = PdfController(src)
-                    c.settings = pdfSettings.value
-                    c.page = (saved?.chapter ?: 0).coerceIn(0, (src.pageCount - 1).coerceAtLeast(0))
-                    c.highlights = highlights.value
-                    _toc.value = runCatching { src.toc() }.getOrDefault(emptyList())
-                    _position.value = ReaderPosition(chapter = c.page, chapterCount = src.pageCount, page = c.page, pages = src.pageCount)
-                    _content.value = UiState.Data(ReaderContent.Pdf(c))
-                    onPageChanged(c.page)
                 }
                 EngineType.MANGA -> {
                     val uri = BookFiles.readingUri(context, b)
-                    val pages =
-                        withContext(Dispatchers.IO) { PageSources.open(context, b, uri, folderProofs = lease?.pages) }
-                    if (pages.count == 0) throw AppError.CorruptedFile("No pages")
-                    openManga(pages, (saved?.chapter ?: 0))
+                    val pages = withContext(Dispatchers.IO) {
+                        val opened = PageSources.open(context, b, uri, folderProofs = lease?.pages)
+                        if (!isActive) {
+                            runCatching { (opened as? java.io.Closeable)?.close() }
+                            throw CancellationException()
+                        }
+                        opened
+                    }
+                    try {
+                        if (pages.count == 0) throw AppError.CorruptedFile("No pages")
+                        currentCoroutineContext().ensureActive()
+                        openManga(pages, (saved?.chapter ?: 0))
+                    } catch (t: Throwable) {
+                        runCatching { (pages as? java.io.Closeable)?.close() }
+                        throw t
+                    }
                 }
             }
             sessionStart = System.currentTimeMillis()
@@ -829,24 +908,49 @@ class ReaderViewModel(
         } finally { lease?.close() }
     }
 
-    private fun newTextController(doc: app.yomu.feature.reader.epub.TextDocument, wholeBook: File? = null): EpubController {
+    private fun resolveEffectiveText(s: TextReaderSettings, dark: Boolean): TextReaderSettings {
+        val night = when (s.autoNightMode) {
+            app.yomu.domain.model.AutoNightMode.SYSTEM -> dark
+            app.yomu.domain.model.AutoNightMode.SCHEDULE -> {
+                val hour = java.time.LocalTime.now().hour
+                if (s.nightFromHour == s.nightToHour) false
+                else if (s.nightFromHour < s.nightToHour) hour in s.nightFromHour until s.nightToHour
+                else hour >= s.nightFromHour || hour < s.nightToHour
+            }
+        }
+        return if (s.autoNight && night) s.copy(theme = s.nightTheme) else s
+    }
+
+    private fun newTextController(
+        doc: app.yomu.feature.reader.epub.TextDocument,
+        wholeBook: File? = null,
+        initialText: TextReaderSettings = effectiveText.value,
+        initialCommon: CommonReaderSettings = common.value,
+        initialWordTap: app.yomu.domain.model.WordTapGesture? = null,
+        initialReduceMotion: Boolean? = null,
+    ): EpubController {
         val c = EpubController(context, doc, File(context.filesDir, "fonts").apply { mkdirs() }, wholeBook)
         c.listener = this
         _textReady.value = false
         _chapterStartPages.value = emptyList()
-        c.columns = textColumns(effectiveText.value, landscape.value)
-        c.updateSettings(effectiveText.value, relayout = false)
-        c.footerSpace = common.value.footer
-        c.updateAnimationSpeed(common.value.animationSpeed)
+        c.columns = textColumns(initialText, landscape.value)
+        c.updateSettings(initialText, relayout = false)
+        c.footerSpace = initialCommon.footer
+        c.updateAnimationSpeed(initialCommon.animationSpeed)
         c.prevLabel = context.getString(R.string.reader_prev_chapter)
         c.nextLabel = context.getString(R.string.reader_next_chapter)
         if (isOnline) {
             c.hasPrevChapter = hasPrevChapter.value
             c.hasNextChapter = hasNextChapter.value
         }
-        viewModelScope.launch(ScreenErrors) {
-            c.wordTap = settings.wordTap.get()
-            c.reduceMotion = settings.reduceMotion.get()
+        if (initialWordTap != null && initialReduceMotion != null) {
+            c.wordTap = initialWordTap
+            c.reduceMotion = initialReduceMotion
+        } else {
+            viewModelScope.launch(ScreenErrors) {
+                c.wordTap = settings.wordTap.get()
+                c.reduceMotion = settings.reduceMotion.get()
+            }
         }
         attachedOnce = false
         return c
@@ -898,6 +1002,7 @@ class ReaderViewModel(
         }.onFailure { Timber.w(it, "Whole-book rebuild after header mode change failed") }.getOrNull()
         val next = newTextController(controller.document, rebuilt)
         initialTarget = savedChapter to EpubTarget.Offset(savedOffset)
+        controller.close()
         _content.value = UiState.Data(ReaderContent.Text(next))
     }
 
@@ -921,19 +1026,27 @@ class ReaderViewModel(
         onlineEntryId = entry.id
         onlineEntry = entry
         onlineType = entry.type
-        chapterNavigationPolicy = ChapterNavigationPolicy(
-            skipFractionalChapters = entry.type == ContentType.MANGA && settings.skipFractionalChapters.get(),
-        )
+        // Load all per-title metadata, chapters and reader settings in parallel instead of 4 sequential DB/DataStore hops.
+        val (skipFractional, excluded, allChapters, rawReaderSettings) = coroutineScope {
+            val skipDef = async(Dispatchers.IO) { entry.type == ContentType.MANGA && settings.skipFractionalChapters.get() }
+            val dispDef = async(Dispatchers.IO) { catalog.chapterDisplay(entry.id).excludedScanlators }
+            val chsDef = async(Dispatchers.IO) { catalog.chapters(entry.id) }
+            val rsDef = async(Dispatchers.IO) { catalog.readerSettings(entry.id) }
+            listOf(skipDef.await(), dispDef.await(), chsDef.await(), rsDef.await())
+        }.let { r ->
+            @Suppress("UNCHECKED_CAST")
+            Quadruple(r[0] as Boolean, r[1] as Set<String>, r[2] as List<ChapterInfo>, r[3] as String?)
+        }
+        chapterNavigationPolicy = ChapterNavigationPolicy(skipFractionalChapters = skipFractional)
         // Reading order shared with the title page; groups hidden there are skipped (except the chapter being opened).
-        val excluded = catalog.chapterDisplay(entry.id).excludedScanlators
-        chapters = ChapterOrder.reading(catalog.chapters(entry.id).filter { it.id == chapterId || it.scanlator.isNullOrBlank() || it.scanlator !in excluded })
+        chapters = ChapterOrder.reading(allChapters.filter { it.id == chapterId || it.scanlator.isNullOrBlank() || it.scanlator !in excluded })
         applyChapterHeader(ch)
         // "Download ahead": keep the next chapters of library titles downloaded while reading.
         if (!_preview.value) {
             viewModelScope.launch(ScreenErrors) { runCatching { downloads.ensureAhead(entry.id, chapterId) }.onFailure { Timber.w(it, "Download ahead failed") } }
         }
         _imageCanvas.value = SourceConnectionResolver.showImageCanvas(entry.type)
-        bookOverride.value = catalog.readerSettings(entry.id)?.let { runCatching { SettingsJson.decodeFromString(BookReaderSettings.serializer(), it) }.getOrNull() } ?: BookReaderSettings()
+        bookOverride.value = rawReaderSettings?.let { runCatching { SettingsJson.decodeFromString(BookReaderSettings.serializer(), it) }.getOrNull() } ?: BookReaderSettings()
         when (sourceResolver.windowMode(entry.type)) {
             // A bounded document of the current chapter and its neighbours; not one page for a whole series.
             SourceConnectionResolver.WindowMode.TEXT -> check(openTextWindow(chapterId, ch.lastPageRead.takeIf { !ch.read && !_preview.value && it > 0 })) { "The chapter has no text" }
@@ -998,7 +1111,7 @@ class ReaderViewModel(
         val desired = window.ids.toSet()
         val old = (current() as? ReaderContent.Manga)?.controller?.pages as? SessionPageSource
         val reused = old?.chapters?.filter { it.id in desired }.orEmpty()
-        val opened = ArrayList<MangaChapter>()
+        val opened = java.util.Collections.synchronizedList(ArrayList<MangaChapter>())
         var neighbourFailure: Throwable? = null
         try {
             val toFetch = window.ids.filter { candidate -> reused.none { it.id == candidate } }
@@ -1011,7 +1124,8 @@ class ReaderViewModel(
                 }
             }
             val results = coroutineScope {
-                orderedToFetch.map { id ->
+                val completed = java.util.concurrent.ConcurrentHashMap<Long, Result<MangaChapter?>>()
+                val deferreds = orderedToFetch.map { id ->
                     id to async {
                         val info = chapters.firstOrNull { it.id == id } ?: return@async Result.success(null)
                         runCatching {
@@ -1020,16 +1134,27 @@ class ReaderViewModel(
                                 runCatching { pages.close() }
                                 throw AppError.CorruptedFile("No pages")
                             }
-                            MangaChapter(id, info.name, pages)
+                            MangaChapter(id, info.name, pages).also { opened.add(it) }
                         }.onFailure { if (it is CancellationException) throw it }
+                            .also { completed[id] = it }
                     }
-                }.map { (id, deferred) -> id to deferred.await() }
+                }
+                if (shifting == null) {
+                    // Initial open: wait for the target chapter immediately; allow only an instant 15ms window
+                    // for already-cached/local neighbours so remote N-1/N+1 never stall first-page display.
+                    deferreds.firstOrNull { it.first == chapterId }?.second?.await()
+                    val neighbourDeferreds = deferreds.filter { it.first != chapterId }.map { it.second }
+                    if (neighbourDeferreds.isNotEmpty()) {
+                        kotlinx.coroutines.withTimeoutOrNull(15L) { neighbourDeferreds.forEach { it.await() } }
+                        neighbourDeferreds.forEach { if (!it.isCompleted) it.cancel() }
+                    }
+                    completed.entries.map { it.key to it.value }
+                } else {
+                    deferreds.map { (id, d) -> id to d.await() }
+                }
             }
             for ((id, attempt) in results) {
-                val chapter = attempt.getOrNull()
-                if (chapter != null) {
-                    opened += chapter
-                } else if (attempt.isFailure) {
+                if (attempt.isFailure) {
                     if (id == chapterId) {
                         throw attempt.exceptionOrNull() ?: AppError.CorruptedFile("No pages")
                     } else {
@@ -1068,6 +1193,9 @@ class ReaderViewModel(
         val lastIndex = order.indexOf(lastLoaded)
         controller.hasNextAfterWindow = lastIndex >= 0 && lastIndex < order.lastIndex
         loadedWindow = loaded.map { it.id }
+        if (shifting == null && loadedWindow != window.ids) {
+            scheduleWindowShift(chapterId)
+        }
         // The header follows the content: a window that failed to open must not rename the chapter still on screen.
         applyChapterHeader(ch)
         _toc.value = emptyList()
@@ -1155,35 +1283,41 @@ class ReaderViewModel(
         windowJob?.cancel()
         val finishPrevious = if (finished && !_preview.value) pendingProgress.activeGeneration() else null
         chapterNavigator.navigate {
+            windowJob?.let { job ->
+                job.cancel()
+                runCatching { job.join() }
+            }
             chapterOpenMutex.withLock {
-                flushStats()
-                // Incognito: chapters read online are not marked read.
-                if (finishPrevious != null) {
-                    val end = if (current() is ReaderContent.Text) ChapterAnchor.Text(0) else ChapterAnchor.Page(0)
-                    onlineProgress.schedule(_chapterId.value, end, true, finishPrevious)
-                }
-                onlineProgress.flush()?.join()
-                val target = chapters.firstOrNull { it.id == targetId }
-                val mode = sourceResolver.windowMode(onlineType)
-                val windowed = target != null && onlineEntry != null &&
-                    SourceConnectionResolver.isWindowed(mode, current() is ReaderContent.Text, current() is ReaderContent.Manga)
-                if (!windowed) _content.value = UiState.Loading
-                runCatching {
-                    when {
-                        mode == SourceConnectionResolver.WindowMode.PAGES && windowed ->
-                            if (!openMangaWindow(targetId, mangaPage ?: target!!.lastPageRead.takeIf { !target.read } ?: 0)) {
-                                throw AppError.CorruptedFile("No pages")
-                            }
-                        mode == SourceConnectionResolver.WindowMode.TEXT && windowed ->
-                            if (!openTextWindow(targetId, null)) {
-                                throw AppError.CorruptedFile("The chapter has no text")
-                            }
-                        else -> openOnline(targetId, mangaPage)
+                windowMutex.withLock {
+                    flushStats()
+                    // Incognito: chapters read online are not marked read.
+                    if (finishPrevious != null) {
+                        val end = if (current() is ReaderContent.Text) ChapterAnchor.Text(0) else ChapterAnchor.Page(0)
+                        onlineProgress.schedule(_chapterId.value, end, true, finishPrevious)
                     }
-                }.onFailure { e ->
-                    if (e is CancellationException) throw e
-                    if (windowed && e !is AppError.OfflineChapter) events.send(ReaderEvent.Error(e))
-                    else _content.value = UiState.Error(AppError.from(e))
+                    onlineProgress.flush()?.join()
+                    val target = chapters.firstOrNull { it.id == targetId }
+                    val mode = sourceResolver.windowMode(onlineType)
+                    val windowed = target != null && onlineEntry != null &&
+                        SourceConnectionResolver.isWindowed(mode, current() is ReaderContent.Text, current() is ReaderContent.Manga)
+                    if (!windowed) _content.value = UiState.Loading
+                    runCatching {
+                        when {
+                            mode == SourceConnectionResolver.WindowMode.PAGES && windowed ->
+                                if (!openMangaWindow(targetId, mangaPage ?: target!!.lastPageRead.takeIf { !target.read } ?: 0)) {
+                                    throw AppError.CorruptedFile("No pages")
+                                }
+                            mode == SourceConnectionResolver.WindowMode.TEXT && windowed ->
+                                if (!openTextWindow(targetId, null)) {
+                                    throw AppError.CorruptedFile("The chapter has no text")
+                                }
+                            else -> openOnline(targetId, mangaPage)
+                        }
+                    }.onFailure { e ->
+                        if (e is CancellationException) throw e
+                        if (windowed && e !is AppError.OfflineChapter) events.send(ReaderEvent.Error(e))
+                        else _content.value = UiState.Error(AppError.from(e))
+                    }
                 }
             }
         }
@@ -1233,15 +1367,32 @@ class ReaderViewModel(
                 else -> 2
             }
         }
+        // Fetch the requested chapter immediately and allow neighbours a short grace window if already cached/fast,
+        // so opening an online novel is never blocked waiting on N-1 / N+1 over mobile networks.
+        val targetInfo = chapters.firstOrNull { it.id == chapterId } ?: return false
         val fetched = coroutineScope {
-            orderedToFetch.mapNotNull { id ->
+            val completedNeighbours = java.util.concurrent.ConcurrentHashMap<Long, Triple<Long, ChapterInfo, Result<String>>>()
+            val deferredById = orderedToFetch.mapNotNull { id ->
                 val info = chapters.firstOrNull { it.id == id } ?: return@mapNotNull null
-                async {
+                id to async {
                     val attempt = runCatching { catalog.novelContent(id) }
                         .onFailure { if (it is CancellationException) throw it }
-                    Triple(id, info, attempt)
+                    val res = Triple(id, info, attempt)
+                    if (id != chapterId) completedNeighbours[id] = res
+                    res
                 }
-            }.map { it.await() }
+            }
+            val primaryDeferred = deferredById.firstOrNull { it.first == chapterId }?.second
+            val primaryResult = primaryDeferred?.await() ?: Triple(chapterId, targetInfo, Result.failure(AppError.CorruptedFile("The chapter has no text")))
+            val neighbourDeferreds = deferredById.filter { it.first != chapterId }.map { it.second }
+            if (neighbourDeferreds.isNotEmpty()) {
+                // Allow only an instant 15ms window for already-cached/local neighbours so remote fetches never block reading.
+                kotlinx.coroutines.withTimeoutOrNull(15L) {
+                    neighbourDeferreds.forEach { d -> d.await() }
+                }
+                neighbourDeferreds.forEach { d -> if (!d.isCompleted) d.cancel() }
+            }
+            listOf(primaryResult) + completedNeighbours.values
         }
         for ((id, info, attempt) in fetched) {
             val html = attempt.getOrNull()
@@ -1260,13 +1411,23 @@ class ReaderViewModel(
         }
         loaded.sortBy { window.ids.indexOf(it.id) }
         if (loaded.none { it.id == chapterId }) return false
+        val sourceHeaders = onlineEntry?.sourceId?.let { runCatching { catalog.bookDownloadHeaders(it, onlineEntry?.url.orEmpty()) }.getOrNull() }.orEmpty()
+        val imgCacheDir = File(context.cacheDir, "novel-images").apply { mkdirs() }
         val doc = WindowHtmlDocument(
             onlineEntry?.title ?: ch.name,
             loaded,
             headerRedundancy = textSettings.value.removeHeaderRedundancy,
             imageLoader = { imgUrl ->
                 runCatching {
-                    val req = okhttp3.Request.Builder().url(imgUrl).build()
+                    val key = java.security.MessageDigest.getInstance("SHA-1").digest(imgUrl.toByteArray(Charsets.UTF_8))
+                        .joinToString("") { "%02x".format(it) }
+                    val cachedFile = File(imgCacheDir, key)
+                    if (cachedFile.isFile && cachedFile.length() > 0L) {
+                        return@runCatching cachedFile.readBytes()
+                    }
+                    val req = okhttp3.Request.Builder().url(imgUrl).apply {
+                        sourceHeaders.forEach { (k, v) -> header(k, v) }
+                    }.build()
                     app.yomu.source.SourceNetwork.client.newCall(req).execute().use { resp ->
                         if (!resp.isSuccessful) null
                         else resp.body.byteStream().use { stream ->
@@ -1280,12 +1441,15 @@ class ReaderViewModel(
                                 if (total > 10 * 1024 * 1024) return@use null
                                 out.write(buf, 0, n)
                             }
-                            out.toByteArray()
+                            out.toByteArray().also { bytes ->
+                                if (bytes.isNotEmpty()) runCatching { cachedFile.writeBytes(bytes) }
+                            }
                         }
                     }
                 }.getOrNull()
             },
         )
+        val previousText = (current() as? ReaderContent.Text)?.controller
         val local = doc.indexOfChapterId(chapterId).coerceAtLeast(0)
         val controller = newTextController(doc)
         // The contents of an online title are global: a jump still names the library chapter, not a window section.
@@ -1300,10 +1464,23 @@ class ReaderViewModel(
         lastTextGlobal = chapterId
         textAnchor = validOffset?.let { chapterId to it }
         _position.value = ReaderPosition(chapter = local, chapterCount = doc.chapterCount, chapterTitle = ch.name)
+        previousText?.let { prev ->
+            runCatching { prev.close() }
+            runCatching { prev.document.close() }
+        }
         _content.value = UiState.Data(ReaderContent.Text(controller))
         neighbourFailure?.let {
             Timber.w(it, "A neighbouring novel chapter could not be loaded")
             events.trySend(ReaderEvent.Message(R.string.reader_chapter_neighbour_failed))
+        }
+        if (loaded.size < window.ids.size) {
+            // Prefetch deferred neighbours in background so the next chapter turn is instant.
+            val missingIds = window.ids.filterNot { id -> loaded.any { it.id == id } }
+            if (missingIds.isNotEmpty()) {
+                viewModelScope.launch(ScreenErrors + Dispatchers.IO) {
+                    missingIds.forEach { id -> runCatching { catalog.novelContent(id) } }
+                }
+            }
         }
         return true
     }
@@ -1362,9 +1539,10 @@ class ReaderViewModel(
     fun onWebViewAttached(c: EpubController) {
         // The old page must not flash before the new WebView has laid the text out and jumped to the position.
         _textReady.value = false
-        if (!attachedOnce) {
+        val pendingInitial = initialTarget
+        if (!attachedOnce || (c.loading && pendingInitial != null)) {
             attachedOnce = true
-            val (ch, target) = initialTarget ?: (0 to null)
+            val (ch, target) = pendingInitial ?: (0 to null)
             c.open(ch, target)
         } else {
             c.open(c.chapter, EpubTarget.Offset(c.progress.offset))
@@ -1389,8 +1567,9 @@ class ReaderViewModel(
                     val controller = (current() as? ReaderContent.Text)?.controller
                     if (controller != null) {
                         val document = controller.document
-                        // chapterHtml already runs on IO; parsing it here keeps the WebView's rendering thread free.
-                        val text = ChapterText.of(document.chapterHtml(chapter))
+                        // Run Jsoup parsing on Default so Main stays free during initial paint.
+                        val rawHtml = document.chapterHtml(chapter)
+                        val text = withContext(Dispatchers.Default) { ChapterText.of(rawHtml) }
                         fulltextIndex.indexText(args.bookId, "chapter:${document.chapterPath(chapter)}", text)
                     }
                 }
@@ -1400,12 +1579,12 @@ class ReaderViewModel(
 
     // ================================================================== text listener
     override fun onReady(chapter: Int) {
+        initialTarget = null
         _textReady.value = true
         syncTextChapter(chapter)
         indexChapterText(chapter)
-        pushHighlights()
+        // EpubController.Bridge.onReady already pushed highlights and saved words; avoid redundant JS eval + drawAll().
         val c = (current() as? ReaderContent.Text)?.controller ?: return
-        c.setSavedWords(savedWords.value.toList())
         if (textSettings.value.bilingual) startBilingual()
         if (_ttsActive.value && ttsChapter != chapter) viewModelScope.launch(ScreenErrors) { delay(300); speakTextFrom(c, 0) }
     }
@@ -2149,12 +2328,12 @@ class ReaderViewModel(
                         val file = pageFile(context) ?: return@runCatching
                         ocrMutex.withLock {
                             val bmp = withContext(Dispatchers.IO) { decodeForOcr(file) } ?: error("Cannot decode page")
-                            try {
-                                ocr.recognize(bmp, settings.ocrLanguage.get(), cacheKey = "${args.bookId}_${_chapterId.value}_${context.page}")
-                                    .joinToString("\n\n") { it.text.trim() }.trim()
-                            } finally {
-                                bmp.recycle()
-                            }
+                            ocr.recognize(
+                                bmp,
+                                settings.ocrLanguage.get(),
+                                cacheKey = "${args.bookId}_${_chapterId.value}_${context.page}",
+                                recycleAfter = true,
+                            ).joinToString("\n\n") { it.text.trim() }.trim()
                         }
                     }
                     PageEngine.TEXT -> return@runCatching
@@ -2289,8 +2468,10 @@ class ReaderViewModel(
         // In a pocket the auto scroll would keep turning pages and the position would drift while the app is away.
         if (autoScroll.value) stopAutoScroll()
         // Home or the recents screen may be followed by the process being killed: save before that can happen.
-        ReaderWrites.scope.launch { runCatching { flushProgress() } }
-        viewModelScope.launch(ScreenErrors) { flushStats() }
+        ReaderWrites.scope.launch {
+            runCatching { flushProgress() }
+            runCatching { flushStats() }
+        }
     }
 
     fun onResume() {
@@ -2310,24 +2491,23 @@ class ReaderViewModel(
         lastActivity = now
     }
 
-    private suspend fun flushStats(endAt: Long? = null) {
-        val stamp = pendingProgress.activeGeneration() ?: return
-        val start = sessionStart
-        if (start == 0L) return
-        val now = System.currentTimeMillis()
-        // Without page turns for a long time the reader was probably left open: stop counting shortly after the last one.
-        val end = endAt ?: if (lastActivity > start) minOf(now, lastActivity + IDLE_MS) else now
-        val duration = (end - start).coerceAtLeast(0)
-        val pages = sessionPages
-        val chars = sessionChars
-        sessionStart = now
-        sessionPages = 0
-        sessionChars = 0
-        if (duration < 5_000) return
-        // Incognito: no reading history or statistics.
-        if (!recordsReading() || !pendingProgress.isCurrent(stamp)) return
-        withContext(NonCancellable) {
-            if (!pendingProgress.isCurrent(stamp)) return@withContext
+    private suspend fun flushStats(endAt: Long? = null) = withContext(NonCancellable) {
+        statsMutex.withLock {
+            val stamp = pendingProgress.activeGeneration() ?: return@withLock
+            val start = sessionStart
+            if (start == 0L) return@withLock
+            val now = System.currentTimeMillis()
+            // Without page turns for a long time the reader was probably left open: stop counting shortly after the last one.
+            val end = endAt ?: if (lastActivity > start) minOf(now, lastActivity + IDLE_MS) else now
+            val duration = (end - start).coerceAtLeast(0)
+            val pages = sessionPages
+            val chars = sessionChars
+            sessionStart = now
+            sessionPages = 0
+            sessionChars = 0
+            if (duration < 5_000) return@withLock
+            // Incognito: no reading history or statistics.
+            if (!recordsReading() || !pendingProgress.isCurrent(stamp)) return@withLock
             stats.recordSession(args.bookId.takeIf { it > 0 }, start, duration, pages, chars, onlineEntryId.takeIf { isOnline })
             if (chars > 500 && duration > 60_000) {
                 val cpm = chars * 60_000f / duration
@@ -3180,13 +3360,17 @@ class ReaderViewModel(
         when (val c = current()) {
             is ReaderContent.Text -> pageActionExecutor.execute {
                 val doc = c.controller.document
-                val text = ChapterText.of(doc.chapterHtml(hit.chapter))
-                var from = 0
-                var at = -1
-                repeat(hit.occurrence + 1) {
-                    at = text.indexOf(searchState.value.query.trim(), from, ignoreCase = true)
-                    if (at < 0) return@repeat
-                    from = at + hit.matchLength
+                val query = searchState.value.query.trim()
+                val at = withContext(Dispatchers.Default) {
+                    val text = ChapterText.of(doc.chapterHtml(hit.chapter))
+                    var from = 0
+                    var found = -1
+                    repeat(hit.occurrence + 1) {
+                        found = text.indexOf(query, from, ignoreCase = true)
+                        if (found < 0) return@repeat
+                        from = found + hit.matchLength
+                    }
+                    found
                 }
                 if (at < 0) return@execute
                 c.controller.goTo(hit.chapter, EpubTarget.Offset(at))
@@ -3319,9 +3503,9 @@ class ReaderViewModel(
                 if (c.controller.chapter < c.controller.document.chapterCount - 1) {
                     ttsChapter = -1
                     c.controller.nextChapter()
-                    // A long strip scrolls into the next chapter instead of loading it, so no onReady arrives: read on
-                    // from its first sentence once the runtime has reported the new position.
-                    if (textSettings.value.longStrip) {
+                    // Whole-book mode and long-strip scroll into the next chapter instead of reloading the WebView,
+                    // so no onReady arrives: continue TTS from the new chapter's first sentence after the jump settles.
+                    if (c.controller.wholeBook || textSettings.value.longStrip) {
                         viewModelScope.launch(ScreenErrors) {
                             delay(500)
                             if (_ttsActive.value) speakTextFrom(c.controller, 0)
@@ -3544,11 +3728,8 @@ class ReaderViewModel(
             runCatching {
                 ocrMutex.withLock {
                     val bmp = pdf.render(page, 1600, annotations = false)
-                    try {
-                        ocr.recognize(bmp, settings.ocrLanguage.get(), cacheKey = "pdf_${args.bookId}_$page").joinToString("\n") { it.text }.trim()
-                    } finally {
-                        bmp.recycle()
-                    }
+                    ocr.recognize(bmp, settings.ocrLanguage.get(), cacheKey = "pdf_${args.bookId}_$page", recycleAfter = true)
+                        .joinToString("\n") { it.text }.trim()
                 }
             }.getOrDefault("")
         } finally {
@@ -3573,14 +3754,14 @@ class ReaderViewModel(
                     val file = c.file(flat)
                     val (blocks, w, h) = ocrMutex.withLock {
                         val bmp = withContext(Dispatchers.IO) { decodeForOcr(file) } ?: error("Cannot decode page")
-                        try {
-                            val width = bmp.width.toFloat()
-                            val height = bmp.height.toFloat()
-                            val lang = settings.ocrLanguage.get()
-                            Triple(ocr.recognize(bmp, lang, cacheKey = "${args.bookId}_${chapterId}_$page"), width, height)
-                        } finally {
-                            bmp.recycle()
-                        }
+                        val width = bmp.width.toFloat()
+                        val height = bmp.height.toFloat()
+                        val lang = settings.ocrLanguage.get()
+                        Triple(
+                            ocr.recognize(bmp, lang, cacheKey = "${args.bookId}_${chapterId}_$page", recycleAfter = true),
+                            width,
+                            height,
+                        )
                     }
                     if (blocks.isEmpty()) {
                         events.send(ReaderEvent.Message(R.string.reader_ocr_nothing))
@@ -3645,28 +3826,33 @@ class ReaderViewModel(
         pageActionExecutor.dispose()
         val folderLease = folderReadSession
         folderReadSession = null
-        TtsBus.controls = null
-        TtsBus.update { TtsStatus() }
-        ReaderTtsService.stop(context)
+        val activePdfBook = pdfReadingBookId
+        pdfReadingBookId = null
+        if (::ttsControls.isInitialized && TtsBus.controls === ttsControls) {
+            TtsBus.controls = null
+            TtsBus.update { TtsStatus() }
+            ReaderTtsService.stop(context)
+        }
         tts.shutdown()
         autoScrollJob?.cancel()
         val c = current()
         saveJob?.cancel()
+        if (c is ReaderContent.Text) runCatching { c.controller.close() }
         ReaderWrites.scope.launch {
             try {
                 runCatching { flushProgress() }
                 runCatching { flushStatsBlocking() }
                 when (c) {
                     is ReaderContent.Text -> {
-                        runCatching { c.controller.close() }
                         runCatching { c.controller.document.close() }
                     }
                     is ReaderContent.Pdf -> {
                         runCatching { c.controller.close() }
-                        runCatching { PdfAnnotationWorker.enqueue(context, bookId) }
+                        if (activePdfBook != null) runCatching { pdfAnnotations.endReading(activePdfBook) }
+                        if (bookId > 0) runCatching { PdfAnnotationWorker.enqueue(context, bookId) }
                     }
                     is ReaderContent.Manga -> runCatching { (c.controller.pages as? java.io.Closeable)?.close() }
-                    null -> Unit
+                    null -> if (activePdfBook != null) runCatching { pdfAnnotations.endReading(activePdfBook) }
                 }
             } finally { folderLease?.close() }
         }
@@ -3687,6 +3873,8 @@ private const val MAX_OCR_PIXELS = 8_000_000L
 
 /** Width used to render one PDF page for export, sharing and OCR; the budget in `PdfSource` caps the height. */
 private const val PDF_EXPORT_WIDTH = 1600
+
+private data class Quadruple<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
 /** Reading time credited after the last activity when a session is closed for being idle. */
 private const val IDLE_TAIL_MS = 60_000L

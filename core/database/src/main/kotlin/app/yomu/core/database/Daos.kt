@@ -1297,7 +1297,22 @@ interface IndexedTextDao {
 
     @Query("SELECT COUNT(*) FROM indexed_text")
     fun observeCount(): Flow<Int>
+
+    @Query(
+        "SELECT COUNT(DISTINCT bookId) AS books, COUNT(*) AS sections, " +
+            "COALESCE(SUM(LENGTH(text)), 0) AS chars, " +
+            "COALESCE(SUM(CASE WHEN source = 'OCR' THEN 1 ELSE 0 END), 0) AS ocrSections " +
+            "FROM indexed_text WHERE `key` LIKE 'O:%' OR `key` LIKE 'T:%'",
+    )
+    suspend fun externalStats(): IndexedTextStatsRow
 }
+
+data class IndexedTextStatsRow(
+    val books: Int,
+    val sections: Int,
+    val chars: Long,
+    val ocrSections: Int,
+)
 
 data class BookRatingRow(
     val id: Long,

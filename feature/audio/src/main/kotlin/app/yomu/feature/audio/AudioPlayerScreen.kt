@@ -1180,15 +1180,19 @@ private fun PlayerCover(
             ),
     ) {
         if (model != null && !hideCovers) {
+            val coverCtx = LocalContext.current
+            val lowResBackdrop = remember(coverCtx, model) {
+                coil3.request.ImageRequest.Builder(coverCtx).data(model).size(96, 96).build()
+            }
             AsyncImage(
-                model = model,
+                model = lowResBackdrop,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(28.dp) else Modifier.alpha(0.45f)),
+                    .alpha(0.45f),
             )
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.22f)))
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.28f)))
             AsyncImage(
                 model = model,
                 contentDescription = title,

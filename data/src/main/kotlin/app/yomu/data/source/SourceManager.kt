@@ -152,7 +152,7 @@ class SourceManager(
     val local = LocalSource(context)
     private val builtIn: List<CatalogSource> = buildList {
         add(local)
-        MangaDexFactory().createSources().filterIsInstance<CatalogSource>().forEach { add(it) }
+        MangaDexFactory(preferDataSaver = { app.yomu.core.network.DataSaver.allowLowQuality }).createSources().filterIsInstance<CatalogSource>().forEach { add(it) }
         BuiltInSourceProviders.createSources().filterIsInstance<CatalogSource>().forEach { add(it) }
         add(YouTubeSource(youtube))
         // Online novels (2.0.0): Mihon extensions are manga only.
@@ -296,13 +296,23 @@ class SourceManager(
 
     init {
         scope.launch {
-            // Each step on its own: one broken OPDS row or extension must not leave the catalog "not ready" forever.
+            // Run DB source loading and APK extension scanning in parallel so built-in/personal sources are ready faster.
             try {
-                runCatching { reloadOpds() }.onFailure { Timber.e(it, "Loading OPDS catalogs failed") }
-                runCatching { reloadAudiobookshelf() }.onFailure { Timber.e(it, "Loading Audiobookshelf servers failed") }
-                runCatching { db.sources().get(LocalSource.ID)?.configJson?.let { local.configure(decode(it)) } }
-                    .onFailure { Timber.e(it, "Configuring the local source failed") }
-                runCatching { extensions.reload() }.onFailure { Timber.e(it, "Loading extensions failed") }
+                kotlinx.coroutines.coroutineScope {
+                    launch {
+                        val allRows = runCatching { db.sources().all() }.getOrElse {
+                            Timber.e(it, "Loading saved sources failed")
+                            emptyList()
+                        }
+                        runCatching { reloadOpds(allRows) }.onFailure { Timber.e(it, "Loading OPDS catalogs failed") }
+                        runCatching { reloadAudiobookshelf(allRows) }.onFailure { Timber.e(it, "Loading Audiobookshelf servers failed") }
+                        runCatching { allRows.firstOrNull { it.id == LocalSource.ID }?.configJson?.let { local.configure(decode(it)) } }
+                            .onFailure { Timber.e(it, "Configuring the local source failed") }
+                    }
+                    launch {
+                        runCatching { extensions.reload() }.onFailure { Timber.e(it, "Loading extensions failed") }
+                    }
+                }
             } finally {
                 scanComplete.value = true
             }
@@ -320,8 +330,8 @@ class SourceManager(
 
     private fun decode(s: String): Map<String, String> = runCatching { json.decodeFromString(configSerializer, s) }.getOrDefault(emptyMap())
 
-    private suspend fun reloadOpds() {
-        val rows = db.sources().all().filter { it.kind == KIND_OPDS }
+    private suspend fun reloadOpds(allRows: List<SourceEntity>? = null) {
+        val rows = (allRows ?: db.sources().all()).filter { it.kind == KIND_OPDS }
         opds.value = rows.mapNotNull { row ->
             val cfg = row.configJson?.let(::decode) ?: return@mapNotNull null
             val url = cfg["url"] ?: return@mapNotNull null
@@ -341,8 +351,8 @@ class SourceManager(
         }
     }
 
-    private suspend fun reloadAudiobookshelf() {
-        val rows = db.sources().all().filter { it.kind == KIND_AUDIOBOOKSHELF }
+    private suspend fun reloadAudiobookshelf(allRows: List<SourceEntity>? = null) {
+        val rows = (allRows ?: db.sources().all()).filter { it.kind == KIND_AUDIOBOOKSHELF }
         absServers.value = rows.mapNotNull { row ->
             val cfg = row.configJson?.let(::decode) ?: return@mapNotNull null
             val url = cfg["url"] ?: return@mapNotNull null

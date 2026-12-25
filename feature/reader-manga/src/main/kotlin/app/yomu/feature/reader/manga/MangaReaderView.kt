@@ -65,6 +65,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -115,6 +116,7 @@ import app.yomu.domain.reader.WidePageRotation
 import coil3.compose.AsyncImage
 import coil3.imageLoader
 import coil3.request.ImageRequest
+import coil3.request.allowRgb565
 import coil3.request.crossfade
 import coil3.request.transformations
 import coil3.size.Size
@@ -221,14 +223,20 @@ internal class Layout(
         return offset + target + breakByPresentation.keys.count { it < target }
     }
 
-    /** Late header reads may insert halves on either side of the visible slot. */
+    /** Late header reads or rotation (single <-> dual spreads) may shift slots; anchor on [fallback] on mode switch. */
     fun remapSlot(previous: Layout, slot: Int, fallback: Int): Int {
         if (previous.hasPrev && slot == 0 && hasPrev) return 0
+        // When rotating portrait <-> landscape dual-page, HorizontalPager may already clamp `slot` to `total - 1`
+        // (an end Break slot) before this effect runs. Anchor directly on the controller's physical page (`fallback`).
+        if ((previous.spreads == null) != (spreads == null)) {
+            return slotOf(fallback)
+        }
         previous.breakOf(slot)?.let { boundary ->
             val index = slots.indexOfFirst { it is MangaSlot.Break && it.after == boundary.after && it.last == boundary.last }
             if (index >= 0) return offset + index
         }
-        val first = slotOf(previous.pageOf(slot) ?: fallback)
+        val page = previous.pageOf(slot) ?: fallback
+        val first = slotOf(page)
         val half = previous.halfOf(slot)
         return if (half != null && halfOf(first + 1) == half) first + 1 else first
     }
@@ -324,30 +332,57 @@ fun MangaReaderView(
         val loader = context.imageLoader
         val gate = Semaphore(PRELOAD_PARALLEL)
         val started = HashSet<Int>()
+        val jobs = HashMap<Int, Job>()
         snapshotFlow { controller.page to controller.preloadAhead }.collect { (page, ahead) ->
             // Wi-Fi only: skip the speculative work entirely while metered; turning a page re-evaluates the network.
             if (!preloadAllowed()) return@collect
-            for (i in page + 1..(page + ahead).coerceAtMost(controller.count - 1)) {
+            // Give the visible page first dibs on sockets and bitmap decode before launching speculative prefetches.
+            if (controller.pageSizes[page] == null) {
+                kotlinx.coroutines.withTimeoutOrNull(180L) {
+                    snapshotFlow { controller.pageSizes[page] != null }.first { it }
+                }
+            }
+            val minKeep = (page - 1).coerceAtLeast(0)
+            val maxKeep = (page + ahead).coerceAtMost(controller.count - 1)
+            // Cancel out-of-range preload jobs when the user scrubs or jumps far away.
+            val staleKeys = jobs.keys.filter { it < minKeep || it > maxKeep + PRELOAD_SLACK }
+            for (stale in staleKeys) {
+                jobs.remove(stale)?.cancel()
+                started.remove(stale)
+            }
+            val targets = buildList {
+                for (i in page + 1..maxKeep) add(i)
+                if (page - 1 >= 0 && ahead > 0) add(page - 1)
+            }
+            for (i in targets) {
                 if (!started.add(i)) continue
-                launch {
+                jobs[i] = launch {
                     val ok = gate.withPermit {
                         val now = controller.page
-                        if (i <= now || i > now + controller.preloadAhead + PRELOAD_SLACK) return@withPermit false
+                        if (i < now - 1 || i > now + controller.preloadAhead + PRELOAD_SLACK) return@withPermit false
                         try {
                             val file = controller.file(i)
                             val size = controller.pageSizes[i] ?: readPageSize(file)
                             controller.noteSize(i, size)
                             val settings = controller.settings
+                            val rtl = settings.direction == MangaDirection.RTL
+                            val rotation = if (settings.direction == MangaDirection.WEBTOON) {
+                                WidePageRotation.NONE
+                            } else {
+                                MangaFit.widePageRotation(size?.width ?: 0, size?.height ?: 0, settings.rotateWidePages, rtl)
+                            }
                             val target = size?.let {
                                 if (settings.direction == MangaDirection.WEBTOON) {
                                     val width = metrics.widthPixels * (1f - settings.webtoonSidePadding.coerceIn(0, 30) / 50f)
                                     stripDecodeSize(it, width.roundToInt())
                                 } else {
-                                    MangaFit.decodeSize(it.width, it.height, metrics.widthPixels, metrics.heightPixels, settings.scale)
+                                    val vw = if (rotation == WidePageRotation.NONE) metrics.widthPixels else metrics.heightPixels
+                                    val vh = if (rotation == WidePageRotation.NONE) metrics.heightPixels else metrics.widthPixels
+                                    MangaFit.decodeSize(it.width, it.height, vw, vh, settings.scale)
                                 }
                             }
                             // Wait for the decoder too, so the semaphore bounds in-flight bitmaps.
-                            loader.execute(request(context, file, settings.cropBorders, target = target)) is coil3.request.SuccessResult
+                            loader.execute(request(context, file, settings.cropBorders, rotation = rotation, target = target)) is coil3.request.SuccessResult
                         } catch (cancelled: kotlinx.coroutines.CancellationException) {
                             throw cancelled
                         } catch (_: Exception) {
@@ -356,22 +391,22 @@ fun MangaReaderView(
                         }
                     }
                     if (!ok) started.remove(i)
+                    jobs.remove(i)
                 }
             }
         }
     }
-    // Split mode cuts only wide scans. A local archive answers from an image header without unpacking every page; a
-    // page of an online chapter is measured once it is already on the device, which the preloader above fills in.
+    // Split mode cuts only wide scans. Probe only a sliding window around the current page instead of unpacking
+    // hundreds of entries in solid CBR/CB7 archives at book open.
     LaunchedEffect(controller, s.splitPages, s.direction) {
         if (s.direction == MangaDirection.WEBTOON) return@LaunchedEffect
         if (s.splitPages == app.yomu.domain.reader.PageSplit.OFF) return@LaunchedEffect
-        // Bound job creation even for an archive with thousands of entries.
-        repeat(PRELOAD_PARALLEL) { worker ->
-            launch {
-                for (i in worker until controller.count step PRELOAD_PARALLEL) {
-                    kotlinx.coroutines.yield()
-                    if (!controller.pageSizes.containsKey(i)) runCatching { controller.size(i) }
-                }
+        snapshotFlow { controller.page }.distinctUntilChanged().collect { current ->
+            val from = (current - 3).coerceAtLeast(0)
+            val to = (current + 10).coerceAtMost(controller.count - 1)
+            for (i in from..to) {
+                kotlinx.coroutines.yield()
+                if (!controller.pageSizes.containsKey(i)) runCatching { controller.size(i) }
             }
         }
     }
@@ -499,16 +534,26 @@ internal fun request(
     half: MangaPage? = null,
     rotation: WidePageRotation = WidePageRotation.NONE,
     target: ImageSize? = null,
+    onError: ((Throwable) -> Unit)? = null,
 ): ImageRequest =
     ImageRequest.Builder(context).data(file).apply {
+        // Pages are already stored as local files on disk; skip copying them a second time into Coil's cover disk cache.
+        diskCachePolicy(coil3.request.CachePolicy.DISABLED)
+        allowRgb565(true)
         val transforms = buildList {
             if (crop) add(CropBordersTransformation())
             if (half != null) add(SplitPageTransformation(secondHalf = half.isSecondHalf))
             if (half == null && rotation != WidePageRotation.NONE) add(RotateWideTransformation(rotation))
         }
         if (transforms.isNotEmpty()) transformations(transforms)
-        // A very tall strip is subsampled to the budget; without a known image size Coil keeps its own sizing.
-        if (target != null) size(Size(target.width, target.height))
+        // For split spreads, decode at 2x target width so SplitPageTransformation produces a full-resolution half.
+        if (target != null) {
+            val decodeW = if (half != null) (target.width * 2).coerceAtMost(4096) else target.width
+            size(Size(decodeW, target.height))
+        }
+        if (onError != null) {
+            listener(onError = { _, result -> onError(result.throwable) })
+        }
         crossfade(false)
     }.build()
 
@@ -530,12 +575,18 @@ private fun Paged(controller: MangaController, listener: MangaListener, layout: 
     val layoutNow by rememberUpdatedState(layout)
     suspend fun go(slot: Int) = if (animate) pager.animateScrollToPage(slot, animationSpec = tween) else pager.scrollToPage(slot)
     var previousLayout by remember { mutableStateOf(layout) }
+    var remapping by remember { mutableStateOf(false) }
     LaunchedEffect(layout.spreads?.map { it.toList() }, layout.virtual, layout.hasPrev, layout.breaks) {
         // A new slot can appear while a page is being preloaded; only a slot that actually moved needs a correction,
         // otherwise a page turn in flight would be snapped back to the page being left.
-        val target = layoutNow.remapSlot(previousLayout, pager.currentPage, controller.page)
-        previousLayout = layoutNow
-        if (target != pager.currentPage) pager.scrollToPage(target)
+        remapping = true
+        try {
+            val target = layoutNow.remapSlot(previousLayout, pager.currentPage, controller.page)
+            previousLayout = layoutNow
+            if (target != pager.currentPage) pager.scrollToPage(target)
+        } finally {
+            remapping = false
+        }
     }
     LaunchedEffect(Unit) {
         controller.pageRequests.collectLatest { target ->
@@ -549,10 +600,11 @@ private fun Paged(controller: MangaController, listener: MangaListener, layout: 
     var endReported by remember { mutableStateOf(false) }
     LaunchedEffect(pager) {
         snapshotFlow { pager.currentPage }.distinctUntilChanged().collect { slot ->
+            if (remapping) return@collect
             // A chapter boundary is not a page: the position stays on the page that was shown before it.
             val boundary = layoutNow.breakOf(slot)
             if (boundary != null) {
-                if (boundary.last && !hasNext && !endReported) {
+                if (boundary.last && !hasNext && !endReported && controller.page >= controller.count - 2) {
                     endReported = true
                     listener.onFinished()
                 }
@@ -635,12 +687,22 @@ private fun PageImage(
 ) {
     val s = controller.settings
     val context = LocalContext.current
-    var file by remember(index) { mutableStateOf<File?>(null) }
-    var pageSize by remember(index) { mutableStateOf<ImageSize?>(null) }
-    var error by remember(index) { mutableStateOf<Throwable?>(null) }
-    var attempt by remember(index) { mutableIntStateOf(0) }
-    LaunchedEffect(index, attempt) {
+    var file by remember(controller, index) { mutableStateOf(controller.peekFile(index)) }
+    var pageSize by remember(controller, index) { mutableStateOf(controller.pageSizes[index]) }
+    var error by remember(controller, index) { mutableStateOf<Throwable?>(null) }
+    var attempt by remember(controller, index) { mutableIntStateOf(0) }
+    LaunchedEffect(controller, index, attempt) {
         error = null
+        val peeked = if (attempt == 0) controller.peekFile(index) else null
+        if (peeked != null) {
+            file = peeked
+            if (pageSize == null) {
+                val measured = controller.pageSizes[index] ?: readPageSize(peeked)
+                pageSize = measured
+                controller.noteSize(index, measured)
+            }
+            return@LaunchedEffect
+        }
         loadPage(controller, index, onFile = {
             val size = controller.pageSizes[index] ?: readPageSize(it)
             pageSize = size
@@ -684,7 +746,7 @@ private fun PageImage(
                     LaunchedEffect(zoomable, index) {
                         val target = controller.lockedZoom
                         val current = zoomable.contentTransformation.scale.scaleX
-                        if (target > 1.01f && current < target - 0.01f) zoomable.zoomBy(target / current)
+                        if (target > 1.01f && current > 0.01f && current < target - 0.01f) zoomable.zoomBy(target / current)
                     }
                 } else {
                     // The start zoom is applied once when the page appears. A pinch, a pan or turning the page and
@@ -713,9 +775,14 @@ private fun PageImage(
                         opened = true
                     }
                 }
-                val filter = ImageFilters.matrix(s)?.let { ColorFilter.colorMatrix(it) }
+                val filter = remember(s.brightness, s.contrast, s.grayscale, s.invert) {
+                    ImageFilters.matrix(s)?.let { ColorFilter.colorMatrix(it) }
+                }
+                val imageModel = remember(context, f, s.cropBorders, half, rotation, target) {
+                    request(context, f, s.cropBorders, half, rotation, target, onError = { error = it })
+                }
                 ZoomableAsyncImage(
-                    model = request(context, f, s.cropBorders, half, rotation, target),
+                    model = imageModel,
                     contentDescription = null,
                     modifier = Modifier.fillMaxSize(),
                     state = zoomState,
@@ -781,11 +848,9 @@ private fun fitFont(text: String, w: Float, h: Float, density: Float): Float {
     return size.coerceIn(7f, 18f)
 }
 
-/** Real pixel size of a page, read from its header without decoding the bitmap. */
+/** Real pixel size of a page, read from its header without decoding the bitmap (accounting for EXIF rotation). */
 private suspend fun readPageSize(file: File): ImageSize? = withContext(Dispatchers.IO) {
-    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(file.path, options)
-    if (options.outWidth > 0 && options.outHeight > 0) ImageSize(options.outWidth, options.outHeight) else null
+    app.yomu.data.book.readImageSizeWithExif(file)
 }
 
 /** Loads the file of page [index]; leaving the page (cancellation) is not reported as a page error. */
@@ -1243,11 +1308,17 @@ private fun Webtoon(controller: MangaController, listener: MangaListener, hasPre
                         )
                     }
                     index != null -> {
-                        var file by remember(index) { mutableStateOf<File?>(null) }
-                        var error by remember(index) { mutableStateOf<Throwable?>(null) }
-                        var attempt by remember(index) { mutableIntStateOf(0) }
-                        LaunchedEffect(index, attempt) {
+                        var file by remember(controller, index) { mutableStateOf(controller.peekFile(index)) }
+                        var error by remember(controller, index) { mutableStateOf<Throwable?>(null) }
+                        var attempt by remember(controller, index) { mutableIntStateOf(0) }
+                        LaunchedEffect(controller, index, attempt) {
                             error = null
+                            val peeked = if (attempt == 0) controller.peekFile(index) else null
+                            if (peeked != null) {
+                                file = peeked
+                                if (controller.pageSizes[index] == null) controller.noteSize(index, readPageSize(peeked))
+                                return@LaunchedEffect
+                            }
                             loadPage(controller, index, onFile = {
                                 if (controller.pageSizes[index] == null) controller.noteSize(index, readPageSize(it))
                                 file = it
@@ -1273,7 +1344,7 @@ private fun Webtoon(controller: MangaController, listener: MangaListener, hasPre
                             }
                         } else {
                             val model = remember(context, f, pageSize, widthPx, s.cropBorders) {
-                                val target = pageSize?.let { stripDecodeSize(it, widthPx) }
+                                val target = pageSize?.let { stripDecodeSize(it, widthPx) } ?: ImageSize(widthPx.coerceIn(1, 2048), 4096)
                                 request(context, f, s.cropBorders, target = target)
                             }
                             var loaded by remember(model) { mutableStateOf(false) }

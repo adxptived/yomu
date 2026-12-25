@@ -166,10 +166,13 @@ class AudioSubscriptionRepository(
      * A conditional GET. Headers are only sent back to the origin that issued them: a feed whose address redirects to
      * another host gets a plain request there, so a token or a cookie for one server never travels to another.
      */
-    private fun fetch(url: String, etag: String?, lastModified: String?): FeedResponse {
-        val http = client().newBuilder()
+    private val feedClient: OkHttpClient by lazy {
+        client().newBuilder()
             .callTimeout(30, TimeUnit.SECONDS)
             .build()
+    }
+
+    private fun fetch(url: String, etag: String?, lastModified: String?): FeedResponse {
         val request = Request.Builder()
             .url(url)
             .header("Accept", "application/rss+xml, application/atom+xml, application/xml;q=0.9, */*;q=0.8")
@@ -178,9 +181,23 @@ class AudioSubscriptionRepository(
                 lastModified?.takeIf { it.isNotBlank() }?.let { header("If-Modified-Since", it) }
             }
             .build()
-        http.newCall(request).execute().use { response ->
+        feedClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful && response.code != 304) throw IOException("status ${response.code}")
-            val body = if (response.code == 304) null else runCatching { response.peekBody(PodcastFeed.MAX_FEED_BYTES).string() }.getOrNull()
+            val body = if (response.code == 304) null else runCatching {
+                response.body.byteStream().use { input ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(16 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        total += n
+                        if (total > PodcastFeed.MAX_FEED_BYTES) throw IOException("Feed too large")
+                        out.write(buf, 0, n)
+                    }
+                    out.toString(Charsets.UTF_8.name())
+                }
+            }.getOrNull()
             return FeedResponse(response.code, body, response.headers)
         }
     }

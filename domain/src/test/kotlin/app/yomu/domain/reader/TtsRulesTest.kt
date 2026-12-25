@@ -23,4 +23,14 @@ class TtsRulesTest {
         assertTrue(result.skipped)
         assertEquals("", result.text)
     }
+
+    @Test fun catastrophicRegexIsBoundedWithoutHanging() {
+        val evil = TtsRule("/(a+)+b/", "x")
+        val input = "a".repeat(32) + "c"
+        val start = System.nanoTime()
+        val result = TtsRules.apply(input, listOf(evil))
+        val elapsedMs = (System.nanoTime() - start) / 1_000_000L
+        assertEquals(input, result.text)
+        assertTrue(elapsedMs < 2_000L, "ReDoS budget took ${elapsedMs}ms")
+    }
 }

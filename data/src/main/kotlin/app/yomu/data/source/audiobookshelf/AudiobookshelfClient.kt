@@ -97,9 +97,13 @@ class AudiobookshelfClient(
 ) {
     val baseUrl: String = serverUrl.trim().trimEnd('/')
 
-    private fun http(): OkHttpClient = client().newBuilder()
-        .callTimeout(20, TimeUnit.SECONDS)
-        .build()
+    private val httpClient: OkHttpClient by lazy {
+        client().newBuilder()
+            .callTimeout(20, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private fun http(): OkHttpClient = httpClient
 
     private fun request(path: String): Request.Builder {
         val url = "$baseUrl$path"
@@ -244,7 +248,9 @@ class AudiobookshelfClient(
 
     fun fileUrl(itemId: String, ino: String): String = "$baseUrl/api/items/${enc(itemId)}/file/${enc(ino)}"
 
-    fun coverUrl(itemId: String): String = "$baseUrl/api/items/${enc(itemId)}/cover"
+    fun coverUrl(itemId: String, width: Int = 400): String =
+        if (width > 0) "$baseUrl/api/items/${enc(itemId)}/cover?width=$width&format=webp"
+        else "$baseUrl/api/items/${enc(itemId)}/cover"
 
     fun authHeaders(): Map<String, String> =
         if (token.isNotBlank()) mapOf("Authorization" to "Bearer $token") else emptyMap()

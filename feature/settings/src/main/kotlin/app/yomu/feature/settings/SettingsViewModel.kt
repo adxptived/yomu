@@ -189,8 +189,22 @@ class SettingsViewModel(
 
     fun <T> update(pref: Pref<*, T>, transform: (T) -> T) = viewModelScope.launch(ScreenErrors) { pref.update(transform) }
 
+    fun setDataSaverMode(mode: String) = viewModelScope.launch(ScreenErrors) { settings.setDataSaverMode(mode) }
+    fun applyDataSaverPreset(preset: String) = viewModelScope.launch(ScreenErrors) { settings.applyDataSaverPreset(preset) }
+    fun setDataSaverCovers(policy: String) = viewModelScope.launch(ScreenErrors) { settings.setDataSaverCovers(policy) }
+    fun setDataSaverPreload(policy: String) = viewModelScope.launch(ScreenErrors) { settings.setDataSaverPreload(policy) }
+    fun setDataSaverLowQuality(enabled: Boolean) = viewModelScope.launch(ScreenErrors) { settings.setDataSaverLowQuality(enabled) }
+    fun setDataSaverPauseBackground(enabled: Boolean) = viewModelScope.launch(ScreenErrors) { settings.setDataSaverPauseBackground(enabled) }
+
     fun rescheduleScan() = viewModelScope.launch(ScreenErrors) { scheduler.scheduleScan() }
-    fun rescheduleUpdates() = viewModelScope.launch(ScreenErrors) { scheduler.scheduleUpdates() }
+    fun rescheduleUpdates() = viewModelScope.launch(ScreenErrors) {
+        scheduler.scheduleUpdates()
+        scheduler.scheduleSubscriptions()
+    }
+    fun rescheduleDownloads() = viewModelScope.launch(ScreenErrors) {
+        val wifiOnly = settings.downloadWifiOnly.get()
+        if (downloads.activeCount() > 0) app.yomu.data.work.DownloadWorker.reschedule(context, wifiOnly)
+    }
     fun rescheduleBackup() = viewModelScope.launch(ScreenErrors) { scheduler.scheduleBackup() }
     fun rescheduleSync() = viewModelScope.launch(ScreenErrors) { scheduler.rescheduleSyncAfterChange() }
     fun rescheduleReminder() = viewModelScope.launch(ScreenErrors) { scheduler.scheduleReminder() }
@@ -576,8 +590,11 @@ class SettingsViewModel(
     }
 
     fun checkLibraryUpdates() {
-        app.yomu.data.work.UpdateWorker.runNow(context)
-        _events.trySend(SettingsEvent.Message(R.string.set_mihon_updating))
+        viewModelScope.launch(ScreenErrors) {
+            val wifiOnly = settings.updateWifiOnly.get()
+            app.yomu.data.work.UpdateWorker.runNow(context, wifiOnly = wifiOnly, autoDownload = false)
+            _events.trySend(SettingsEvent.Message(R.string.set_mihon_updating))
+        }
     }
 
     // Kotatsu import / export

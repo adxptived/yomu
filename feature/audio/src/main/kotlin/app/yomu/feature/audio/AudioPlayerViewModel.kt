@@ -90,10 +90,10 @@ class AudioPlayerViewModel(
     val linkedEditionId: StateFlow<Long?> = book.map { LinkedEditions.linkedId(it?.readerSettingsJson) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    /** Text and PDF books that can be linked to this audiobook. */
+    /** Text and PDF books that can be linked to this audiobook. Lazy so it does not re-query the library every 10s. */
     val linkCandidates: StateFlow<List<Book>> = books.observeBooks(LibraryQuery(sort = LibrarySort.TITLE))
         .map { list -> list.filter { it.id != bookId && (it.format == BookFormat.PDF || it.format.isText) } }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Length of each entry of [chapters]; 0 where unknown. */
     private val _chapterLengths = MutableStateFlow<List<Long>>(emptyList())
@@ -115,6 +115,11 @@ class AudioPlayerViewModel(
         viewModelScope.launch {
             runCatching {
                 val b = withContext(Dispatchers.IO) { books.getBook(bookId) } ?: return@launch
+                // Connect and open the audiobook in parallel with track/offline metadata preparation.
+                val openJob = launch {
+                    runCatching { audio.open(bookId, play = false) }
+                        .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it else _loadError.value = it }
+                }
                 val detectedOrigin = withContext(Dispatchers.IO) { store.origin(b) }
                 _origin.value = detectedOrigin
                 val tracks = store.tracks(b)
@@ -124,10 +129,7 @@ class AudioPlayerViewModel(
                 _chapters.value = AudioPositions.navigation(tracks)
                 _chapterLengths.value = PlayerMath.lengths(_chapters.value, trackDurations)
                 refreshOffline()
-                if (yt && audio.state.value?.bookId != bookId) {
-                    audio.setVideoMode(true)
-                }
-                audio.open(bookId, play = false)
+                openJob.join()
             }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it else _loadError.value = it }
         }
         // Each finished track changes what is on the device.
@@ -156,7 +158,15 @@ class AudioPlayerViewModel(
         _offlineFree.value = withContext(Dispatchers.IO) { downloader.freeBytes(b) }
     }
 
-    fun playPause() = audio.togglePlay()
+    private fun activePlayer() = audio.player()?.takeIf { audio.state.value?.bookId == bookId }
+
+    fun playPause() {
+        if (audio.state.value?.bookId == bookId) {
+            audio.togglePlay()
+        } else {
+            viewModelScope.launch { runCatching { audio.open(bookId, play = true) } }
+        }
+    }
 
     /** A fresh stream after a sign-in: the old one was refused and cached. */
     fun retryPlayback() = viewModelScope.launch {
@@ -176,11 +186,11 @@ class AudioPlayerViewModel(
         p.play()
     }
 
-    fun seekTo(positionMs: Long) { audio.player()?.seekTo(positionMs) }
+    fun seekTo(positionMs: Long) { activePlayer()?.seekTo(positionMs) }
 
-    fun back() = audio.skipBack()
+    fun back() { if (audio.state.value?.bookId == bookId) audio.skipBack() }
 
-    fun forward() = audio.skipForward()
+    fun forward() { if (audio.state.value?.bookId == bookId) audio.skipForward() }
 
     fun setSkipIntervals(backSec: Int, forwardSec: Int) = audio.setSkipIntervals(backSec, forwardSec)
 
@@ -239,11 +249,11 @@ class AudioPlayerViewModel(
 
     /** Moves to a bookmark or a journal entry without starting playback: a jump from a pause stays paused. */
     fun jump(mark: Bookmark) {
-        audio.player()?.seekTo(mark.track, mark.positionMs)
+        activePlayer()?.seekTo(mark.track, mark.positionMs)
     }
 
     fun jumpTo(track: Int, positionMs: Long) {
-        audio.player()?.seekTo(track, positionMs)
+        activePlayer()?.seekTo(track, positionMs)
     }
 
     fun clearHistory() = audio.clearHistory()
@@ -258,8 +268,9 @@ class AudioPlayerViewModel(
     fun bookProgress(s: PlayerSnapshot): Float? = durationsFor(s)?.let { PlayerMath.bookProgress(it, s.track, s.positionMs) }
 
     fun jump(entry: AudioNavEntry) {
-        val p = audio.player() ?: return
+        val p = activePlayer() ?: return
         p.seekTo(entry.track, entry.startMs)
+        if (p.playbackState == androidx.media3.common.Player.STATE_IDLE) p.prepare()
         if (!p.playWhenReady) p.play()
     }
 
@@ -270,19 +281,19 @@ class AudioPlayerViewModel(
         val i = AudioPositions.current(list, s.track, s.positionMs)
         val entry = list.getOrNull(i) ?: return
         val target = if (s.positionMs - entry.startMs > RESTART_WINDOW_MS || i == 0) entry else list[i - 1]
-        audio.player()?.seekTo(target.track, target.startMs)
+        activePlayer()?.seekTo(target.track, target.startMs)
     }
 
     fun next() {
         val s = player.value ?: return
         val list = chapters.value
-        list.getOrNull(AudioPositions.current(list, s.track, s.positionMs) + 1)?.let { audio.player()?.seekTo(it.track, it.startMs) }
+        list.getOrNull(AudioPositions.current(list, s.track, s.positionMs) + 1)?.let { activePlayer()?.seekTo(it.track, it.startMs) }
     }
 
     fun setSpeed(speed: Float) {
         // Steps of ±0.05 add float error; keep two decimals.
         val v = Math.round(speed.coerceIn(AudioSettings.MIN_SPEED, AudioSettings.MAX_SPEED) * 100) / 100f
-        audio.player()?.setPlaybackSpeed(v)
+        activePlayer()?.setPlaybackSpeed(v)
     }
 
     /** Time left in the book at the current speed, or null while some track length is unknown. */

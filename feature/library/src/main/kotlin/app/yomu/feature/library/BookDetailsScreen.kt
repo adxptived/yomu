@@ -436,8 +436,12 @@ private fun BookDetailsContent(
                 val cover = current.coverPath?.takeIf { !app.yomu.core.ui.components.LocalHideCovers.current }?.let { File(it) }
                 val tint = app.yomu.core.ui.components.rememberCoverColor(cover, app.yomu.core.ui.components.coverPlaceholderColor(current.title))
                 if (cover != null) {
+                    val ctx = LocalContext.current
+                    val backdropModel = remember(ctx, cover) {
+                        coil3.request.ImageRequest.Builder(ctx).data(cover).size(160, 240).build()
+                    }
                     AsyncImage(
-                        model = cover, contentDescription = null, contentScale = ContentScale.Crop,
+                        model = backdropModel, contentDescription = null, contentScale = ContentScale.Crop,
                         modifier = Modifier.matchParentSize().then(if (Build.VERSION.SDK_INT >= 31) Modifier.blur(24.dp) else Modifier.alpha(0.35f)),
                     )
                 }

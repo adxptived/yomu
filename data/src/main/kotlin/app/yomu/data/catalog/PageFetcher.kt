@@ -25,7 +25,6 @@ object ImageSniffer {
             ascii(0, "RIFF") && ascii(8, "WEBP") -> "webp"
             ascii(4, "ftyp") && (ascii(8, "avif") || ascii(8, "avis")) -> "avif"
             ascii(4, "ftyp") && (ascii(8, "heic") || ascii(8, "heix") || ascii(8, "mif1") || ascii(8, "msf1")) -> "heic"
-            (at(0) == 0xFF && at(1) == 0x0A) || (ascii(4, "JXL ")) -> "jxl"
             ascii(0, "BM") -> "bmp"
             else -> null
         }

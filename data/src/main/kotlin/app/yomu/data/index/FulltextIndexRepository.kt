@@ -101,7 +101,9 @@ class FulltextIndexRepository(
             val existing = db.indexedText().stamps().associate { it.key to it.updatedAt }
             val freshKeys = all.map { it.key }.toSet()
             val stale = existing.keys - freshKeys
-            if (stale.isNotEmpty()) db.indexedText().deleteKeys(stale)
+            if (stale.isNotEmpty()) {
+                stale.chunked(500).forEach { chunk -> db.indexedText().deleteKeys(chunk) }
+            }
 
             val changed = all.filter { existing[it.key] == null || (existing[it.key] ?: 0L) < it.updatedAt }
             val total = changed.size.coerceAtLeast(1)
@@ -185,14 +187,20 @@ class FulltextIndexRepository(
     }
 
     private suspend fun computeEstimate(): IndexEstimate {
-        val external = db.indexedText().all().filter { isExternalKey(it.key) }
-        val ocr = external.filter { it.source == SOURCE_OCR }
-        val all = collectSources() + external
+        val extStats = db.indexedText().externalStats()
+        val sources = collectSources()
+        val sourceBooks = sources.mapTo(HashSet()) { it.bookId }
+        val extBookIds = if (extStats.books > 0) {
+            db.indexedText().stamps().mapNotNullTo(HashSet()) { stamp ->
+                if (!isExternalKey(stamp.key)) null
+                else stamp.key.substringAfter(':').substringBefore(':').toLongOrNull()
+            }
+        } else emptySet()
         return IndexEstimate(
-            books = all.map { it.bookId }.toSet().size,
-            sections = all.size,
-            chars = all.sumOf { it.text.length.toLong() },
-            ocrSections = ocr.size,
+            books = (sourceBooks + extBookIds).size,
+            sections = sources.size + extStats.sections,
+            chars = sources.sumOf { it.text.length.toLong() } + extStats.chars,
+            ocrSections = extStats.ocrSections,
         )
     }
 

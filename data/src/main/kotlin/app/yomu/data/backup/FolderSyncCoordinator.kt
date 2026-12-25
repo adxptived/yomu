@@ -116,7 +116,11 @@ internal class FolderSyncCoordinator(
         for ((id, pair) in local) {
             if (id in pending) continue // the publication decision is on the conflicts screen
             if (FolderMerge.decide(bases[id], pair.second, remote[id]) == FolderMerge.Decision.UPLOAD) {
-                FolderFileTransfer.upload(context, Uri.parse(pair.first.uri), pair.second, transport)
+                val alreadyRemote = HashSet<String>().apply {
+                    remote[id]?.pages?.forEach { add(it.sha256) }
+                    bases[id]?.pages?.forEach { add(it.sha256) }
+                }
+                FolderFileTransfer.upload(context, Uri.parse(pair.first.uri), pair.second, transport, skipHashes = alreadyRemote)
                 remote[id] = pair.second
                 dirty = true
             }

@@ -1666,8 +1666,12 @@ private fun TitleHeader(
     val tint = app.yomu.core.ui.components.rememberCoverColor(coverUrl, app.yomu.core.ui.components.coverPlaceholderColor(e.title))
     Box(Modifier.fillMaxWidth()) {
         if (coverUrl != null && !app.yomu.core.ui.components.LocalHideCovers.current) {
+            val ctx = LocalContext.current
+            val backdropModel = remember(ctx, coverUrl) {
+                coil3.request.ImageRequest.Builder(ctx).data(coverUrl).size(160, 240).build()
+            }
             AsyncImage(
-                model = coverUrl,
+                model = backdropModel,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.matchParentSize().blur(24.dp).alpha(0.35f),

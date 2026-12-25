@@ -232,7 +232,14 @@ class CatalogPackManager(
         rebuildAvailable()
     }
 
-    suspend fun refreshAll() = withContext(Dispatchers.IO) {
+    @Volatile
+    private var lastRefreshedAtMs = 0L
+
+    suspend fun refreshAll(force: Boolean = false) = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        if (!force && lastRefreshedAtMs > 0L && now - lastRefreshedAtMs < PACK_CACHE_TTL_MS && _packs.value.isNotEmpty()) {
+            return@withContext
+        }
         val saved = db.sources().repos().filter { it.kind == KIND_CATALOG_PACK }
         val nextPacks = _packs.value.toMutableMap()
         val nextErrors = mutableMapOf<String, String>()
@@ -254,6 +261,7 @@ class CatalogPackManager(
         nextPacks.keys.retainAll(activeUrls)
         _packs.value = nextPacks
         _errors.value = nextErrors
+        if (nextErrors.isEmpty()) lastRefreshedAtMs = now
         rebuildAvailable()
     }
 
@@ -296,5 +304,6 @@ class CatalogPackManager(
 
     companion object {
         const val KIND_CATALOG_PACK = "CATALOG_PACK"
+        private const val PACK_CACHE_TTL_MS = 15L * 60_000L
     }
 }

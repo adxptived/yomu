@@ -208,20 +208,52 @@ class TrackerManager(
 
     /**
      * Reads every linked entry from the services again (the profile's Tracking tab): one service failing does not stop the
-     * others. Returns the number of entries that could not be read and the first error.
+     * others. Uses bulk [Tracker.fetchUserLibrary] when multiple entries share a service instead of N individual calls.
+     * Returns the number of entries that could not be read and the first error.
      */
     suspend fun refreshAll(): Pair<Int, Exception?> {
         var failed = 0
         var first: Exception? = null
-        db.tracks().all().forEach { track ->
-            try {
-                refreshEntry(track)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Timber.w(e, "Tracking refresh")
-                failed++
-                if (first == null) first = e
+        val allTracks = db.tracks().all()
+        val byService = allTracks.groupBy { TrackService.of(it.service) }
+        for ((service, tracks) in byService) {
+            if (service == null) continue
+            val t = tracker(service)
+            val bulkEligible = tracks.filter { it.accountId != null && !it.pending && canSend(it, service) }
+            val bulkMap: Map<Long, TrackEntry>? = if (bulkEligible.size >= 2 && accountId(service) != null) {
+                try {
+                    t.fetchUserLibrary().takeIf { it.isNotEmpty() }?.associateBy { it.remoteId }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.w(e, "Bulk tracking refresh failed for %s; falling back to per-entry", service)
+                    null
+                }
+            } else {
+                null
+            }
+            for (track in tracks) {
+                try {
+                    val bulkRemote = if (bulkMap != null && track.accountId != null && !track.pending) bulkMap[track.remoteId] else null
+                    if (bulkRemote != null) {
+                        mutex.withLock {
+                            val current = db.tracks().byId(track.id) ?: return@withLock
+                            if (current.pending || current.accountId == null || !canSend(current, service)) return@withLock
+                            val fresh = bulkRemote.withLocal(current.toEntry())
+                                .toEntity(current.itemId, current.id, current.updatedAt, current.bookId)
+                                .copy(accountId = current.accountId)
+                            if (fresh != current) db.tracks().update(fresh.copy(updatedAt = System.currentTimeMillis()))
+                        }
+                    } else {
+                        refreshEntry(track)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.w(e, "Tracking refresh")
+                    failed++
+                    if (first == null) first = e
+                }
             }
         }
         return failed to first

@@ -160,4 +160,17 @@ class MangaSlotMoveTest {
         assertEquals(3..4, layout.rangeOf(3))
         assertNull(layout.rangeOf(4))
     }
+
+    @Test
+    fun `rotating to landscape dual page anchors on physical page instead of end break`() {
+        val portrait = Layout(count = 10, hasPrev = false, spreads = null)
+        val spreads = listOf(intArrayOf(0), intArrayOf(1, 2), intArrayOf(3, 4), intArrayOf(5, 6), intArrayOf(7, 8), intArrayOf(9))
+        val landscape = Layout(count = 10, hasPrev = false, spreads = spreads)
+        // Portrait slot 8 (page 8) is beyond landscape.total - 1 (slot 6 = end Break).
+        // Remapping must anchor on physical page 8 (spread slot 4), never land on the end Break.
+        val remapped = landscape.remapSlot(portrait, slot = 8, fallback = 8)
+        assertEquals(4, remapped)
+        assertNull(landscape.breakOf(remapped))
+        assertEquals(7..8, landscape.rangeOf(remapped))
+    }
 }

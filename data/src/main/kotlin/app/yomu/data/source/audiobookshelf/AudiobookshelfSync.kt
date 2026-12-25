@@ -79,4 +79,36 @@ class AudiobookshelfSync(
             AbsSyncOutcome.Failed(e)
         }
     }
+
+    /**
+     * Pushes local playback progress to Audiobookshelf without issuing a redundant `GET /api/me/progress`.
+     * Used during periodic in-session saves and pause/stop flushes; full reconciliation runs on book open.
+     */
+    suspend fun pushProgress(
+        bookId: Long,
+        localPositionMs: Long,
+        localDurationMs: Long,
+        isFinished: Boolean = false,
+    ): AbsSyncOutcome = withContext(Dispatchers.IO) {
+        val binding = db.remoteBookBindings().get(bookId) ?: return@withContext AbsSyncOutcome.Unbound
+        val source = sources.get(binding.sourceId) as? AudiobookshelfSource ?: return@withContext AbsSyncOutcome.Unbound
+        if (!isFinished && localPositionMs == binding.lastSyncedPosMs) return@withContext AbsSyncOutcome.UpToDate
+        try {
+            val ok = source.api.updateProgress(
+                itemId = binding.remoteItemId,
+                currentTimeSec = localPositionMs / 1000.0,
+                durationSec = localDurationMs / 1000.0,
+                isFinished = isFinished,
+            )
+            if (ok) {
+                db.remoteBookBindings().recordSync(bookId, localPositionMs, System.currentTimeMillis())
+                AbsSyncOutcome.Pushed(localPositionMs)
+            } else {
+                AbsSyncOutcome.UpToDate
+            }
+        } catch (e: Exception) {
+            Timber.w(e, "Audiobookshelf progress push failed for book $bookId")
+            AbsSyncOutcome.Failed(e)
+        }
+    }
 }

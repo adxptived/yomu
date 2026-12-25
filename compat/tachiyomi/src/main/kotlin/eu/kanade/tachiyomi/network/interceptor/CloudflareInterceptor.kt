@@ -2,12 +2,14 @@ package eu.kanade.tachiyomi.network.interceptor
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import java.io.ByteArrayInputStream
 import androidx.core.content.ContextCompat
 import app.yomu.compat.tachiyomi.R
 import app.yomu.compat.tachiyomi.internal.isOutdated
@@ -162,6 +164,10 @@ class CloudflareInterceptor(
         executor.execute {
             try {
                 val view = createWebView(originalRequest)
+                // Only scripts and Cloudflare challenge resources are needed to earn cf_clearance; blocking images
+                // prevents downloading megabytes of target-page media on mobile data.
+                view.settings.loadsImagesAutomatically = false
+                view.settings.blockNetworkImage = true
                 webview = view
 
                 fun onChallengeEvent(event: String) {
@@ -184,10 +190,45 @@ class CloudflareInterceptor(
                     "yomuCf",
                 )
 
+                val targetHost = originalRequest.url.host
                 view.webViewClient = object : WebViewClient() {
+                    override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                        if (!challengeFailed.get() && isCleared(originalRequest.url, originalClearance)) {
+                            cloudflareBypassed.set(true)
+                            view.stopLoading()
+                            latch.countDown()
+                        }
+                    }
+
+                    override fun shouldInterceptRequest(
+                        view: WebView?,
+                        request: WebResourceRequest?,
+                    ): WebResourceResponse? {
+                        val req = request ?: return null
+                        if (req.isForMainFrame) return null
+                        val uri = req.url ?: return null
+                        val host = uri.host.orEmpty().lowercase()
+                        val path = uri.path.orEmpty().lowercase()
+                        // Always allow Cloudflare challenge endpoints and scripts.
+                        if (path.startsWith("/cdn-cgi/") ||
+                            host == "challenges.cloudflare.com" ||
+                            host.endsWith(".cloudflare.com") ||
+                            host.endsWith(".cloudflareinsights.com")
+                        ) {
+                            return null
+                        }
+                        // Block target-page images, styles, fonts, media, and third-party trackers/ads.
+                        val isTargetHost = host == targetHost.lowercase() || host.endsWith(".${targetHost.lowercase()}")
+                        if (!isTargetHost || BLOCKED_EXTENSIONS.any { path.endsWith(it) }) {
+                            return WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+                        }
+                        return null
+                    }
+
                     override fun onPageFinished(view: WebView, url: String) {
                         if (!challengeFailed.get() && isCleared(originalRequest.url, originalClearance)) {
                             cloudflareBypassed.set(true)
+                            view.stopLoading()
                             latch.countDown()
                         }
                         if (url == challengeUrl || url.startsWith(challengeUrl.substringBefore('?'))) {
@@ -275,6 +316,11 @@ class CloudflareInterceptor(
 
 private val SERVER_CHECK = arrayOf("cloudflare-nginx", "cloudflare")
 private val COOKIE_NAMES = listOf("cf_clearance")
+private val BLOCKED_EXTENSIONS = arrayOf(
+    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".svg", ".ico", ".bmp",
+    ".css", ".woff", ".woff2", ".ttf", ".otf", ".eot",
+    ".mp4", ".webm", ".m4v", ".mp3", ".ogg", ".wav", ".m3u8", ".ts",
+)
 private const val FAILURE_COOLDOWN_MS = 45_000L
 
 private class CloudflareBypassException : Exception()

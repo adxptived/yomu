@@ -27,6 +27,9 @@ import dalvik.system.PathClassLoader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -34,7 +37,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -239,18 +244,41 @@ class ExtensionManager(
                 trusted = settings.trustedExtensions.get()
             }
 
-            val out = (shared.keys + private.keys).mapNotNull { pkg ->
-                val s = shared[pkg]
-                val p = private[pkg]
-                // Like Mihon: when both exist, the newer one wins.
-                val (info, file) = when {
-                    s != null && p != null -> if (versionCodeOf(s) >= versionCodeOf(p.first)) s to null else p
-                    s != null -> s to null
-                    else -> p!!
+            val pkgs = (shared.keys + private.keys).toList()
+            val out = if (pkgs.size <= 1) {
+                pkgs.mapNotNull { pkg ->
+                    val s = shared[pkg]
+                    val p = private[pkg]
+                    val (info, file) = when {
+                        s != null && p != null -> if (versionCodeOf(s) >= versionCodeOf(p.first)) s to null else p
+                        s != null -> s to null
+                        else -> p!!
+                    }
+                    runCatching { inspect(pm, info, file, trusted, storeKeys, pkg in bundledPkgs, previous[pkg]) }
+                        .onFailure { Timber.e(it, "Extension $pkg") }
+                        .getOrNull()
                 }
-                runCatching { inspect(pm, info, file, trusted, storeKeys, pkg in bundledPkgs, previous[pkg]) }
-                    .onFailure { Timber.e(it, "Extension $pkg") }
-                    .getOrNull()
+            } else {
+                // Parallelize APK inspection & DEX loading across up to 4 IO workers to cut cold catalog startup.
+                val gate = Semaphore(4)
+                coroutineScope {
+                    pkgs.map { pkg ->
+                        async(Dispatchers.IO) {
+                            gate.withPermit {
+                                val s = shared[pkg]
+                                val p = private[pkg]
+                                val (info, file) = when {
+                                    s != null && p != null -> if (versionCodeOf(s) >= versionCodeOf(p.first)) s to null else p
+                                    s != null -> s to null
+                                    else -> p!!
+                                }
+                                runCatching { inspect(pm, info, file, trusted, storeKeys, pkg in bundledPkgs, previous[pkg]) }
+                                    .onFailure { Timber.e(it, "Extension $pkg") }
+                                    .getOrNull()
+                            }
+                        }
+                    }.awaitAll().filterNotNull()
+                }
             }.sortedBy { it.name.lowercase() }
             val loadedPkgs = out.asSequence().filter { it.status == ExtensionStatus.LOADED }.map { it.pkg }.toSet()
             loaders.keys.filter { it !in loadedPkgs }.forEach { closeLoader(it) }

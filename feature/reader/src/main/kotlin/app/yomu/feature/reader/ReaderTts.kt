@@ -26,7 +26,7 @@ class ReaderTts(context: Context) {
     private var queue: List<String> = emptyList()
     private var index = 0
     private var voiceSample = false
-    private var ttsRules: List<TtsRule> = emptyList()
+    private var compiledRules: List<TtsRules.CompiledRule> = emptyList()
     private var pendingStart: (() -> Unit)? = null
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
 
@@ -148,17 +148,19 @@ class ReaderTts(context: Context) {
                 pending = (pending - 1).coerceAtLeast(0)
                 consecutiveErrors++
                 val tooManyErrors = consecutiveErrors >= MAX_CONSECUTIVE_ERRORS
-                // A failed fragment does not necessarily stop the rest of the queue, but the reader must hear about it.
-                onError?.invoke()
-                if (!_playing.value || id.generation != generation) return@post
                 if (tooManyErrors) {
                     _playing.value = false
+                    onError?.invoke()
                     return@post
                 }
+                if (!_playing.value || id.generation != generation) return@post
                 if (!voiceSample && nextToQueue < queue.size) {
                     fillWindow(generation)
                 }
-                if (pending == 0) _playing.value = false
+                if (pending == 0) {
+                    _playing.value = false
+                    onError?.invoke()
+                }
             }
         }
 
@@ -221,7 +223,7 @@ class ReaderTts(context: Context) {
     }
 
     fun setRules(rules: List<TtsRule>) {
-        ttsRules = rules
+        compiledRules = TtsRules.compileAll(rules)
     }
 
     /** Speaks [sentences] starting at [from]. */
@@ -279,7 +281,7 @@ class ReaderTts(context: Context) {
         var rejected = false
         while (nextToQueue < queue.size && queuedSentences < QUEUE_WINDOW) {
             val i = nextToQueue++
-            val prepared = TtsRules.apply(queue[i], ttsRules)
+            val prepared = TtsRules.applyCompiled(queue[i], compiledRules)
             if (prepared.skipped || prepared.text.isBlank()) continue
             var acceptedAny = false
             chunks(prepared.text, limit).forEachIndexed { part, text ->

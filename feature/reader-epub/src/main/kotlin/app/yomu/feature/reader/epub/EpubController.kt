@@ -148,10 +148,13 @@ class EpubController(
     /** True when the whole book is laid out as pages: the bottom slider and the page chip are exact. */
     val pagedBook: Boolean get() = wholeBook && settings.paged && !settings.verticalText && !settings.longStrip
     private val main = Handler(Looper.getMainLooper())
-    var listener: EpubListener? = null
+    @Volatile var listener: EpubListener? = null
     var webView: EpubWebView? = null
         private set
+    var webViewGeneration by mutableIntStateOf(0)
+        private set
 
+    @Volatile private var chapterIo: Int = 0
     var chapter by mutableIntStateOf(0)
         private set
     var loading by mutableStateOf(true)
@@ -159,24 +162,24 @@ class EpubController(
     var progress by mutableStateOf(EpubProgress())
         private set
 
-    var settings: TextReaderSettings = TextReaderSettings()
+    @Volatile var settings: TextReaderSettings = TextReaderSettings()
         private set
-    var columns = 1
-    var wordTap = WordTapGesture.DOUBLE_TAP
-    var accent: Long = 0xFF6750A4
-    var reduceMotion = false
+    @Volatile var columns = 1
+    @Volatile var wordTap = WordTapGesture.DOUBLE_TAP
+    @Volatile var accent: Long = 0xFF6750A4
+    @Volatile var reduceMotion = false
 
     /** Multiplier for page-turn animations (1 = the normal duration). */
-    var animationSpeed = 1f
+    @Volatile var animationSpeed = 1f
         private set
 
     /** Keeps the bottom margin free for the reader's status line (page, clock). */
-    var footerSpace = false
-    var prevLabel = "‹"
-    var nextLabel = "›"
-    var hasPrevChapter: Boolean? = null
-    var hasNextChapter: Boolean? = null
-    private var pendingTarget: EpubTarget? = null
+    @Volatile var footerSpace = false
+    @Volatile var prevLabel = "‹"
+    @Volatile var nextLabel = "›"
+    @Volatile var hasPrevChapter: Boolean? = null
+    @Volatile var hasNextChapter: Boolean? = null
+    @Volatile private var pendingTarget: EpubTarget? = null
 
     /** The chapter the WebView actually shows: [chapter] may already point at the next one while it loads. */
     private var loadedChapter = 0
@@ -188,7 +191,7 @@ class EpubController(
     private var nonce = 0
     /** Path of the document the reader itself loaded; the long strip's own fetched chapters are rendered without the
      *  chapter manifest, which only the live document needs. */
-    private var mainPath = ""
+    @Volatile private var mainPath = ""
 
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
     fun attach(view: EpubWebView) {
@@ -236,8 +239,7 @@ class EpubController(
 
     private val pendingEvals = java.util.Collections.synchronizedSet(HashSet<kotlinx.coroutines.CancellableContinuation<String?>>())
     private val footnoteDocCache = android.util.LruCache<Int, Document>(4)
-    @Volatile private var cachedFontsDirMtime: Long = -1L
-    @Volatile private var cachedFontFiles: List<File> = emptyList()
+    @Volatile private var fontCache: Pair<Long, List<File>> = -1L to emptyList()
 
     /** Releases listener, pending JS eval continuations and main-thread callbacks when the owning ViewModel clears. */
     fun close() {
@@ -245,25 +247,27 @@ class EpubController(
         main.removeCallbacksAndMessages(null)
         val pending = synchronized(pendingEvals) { pendingEvals.toList().also { pendingEvals.clear() } }
         for (cont in pending) {
-            if (cont.isActive) cont.resume(null)
+            if (cont.isActive) runCatching { cont.resume(null) }
         }
         footnoteDocCache.evictAll()
     }
 
     private fun customFonts(): List<File> {
         val mtime = fontsDir.lastModified()
-        if (mtime != cachedFontsDirMtime) {
-            cachedFontsDirMtime = mtime
-            cachedFontFiles = fontsDir.listFiles()?.filter { it.isFile }.orEmpty()
+        val cached = fontCache
+        if (mtime != cached.first) {
+            val files = fontsDir.listFiles()?.filter { it.isFile }.orEmpty()
+            fontCache = mtime to files
+            return files
         }
-        return cachedFontFiles
+        return cached.second
     }
 
-    fun css(): String = if (document.isFixedLayout(chapter)) {
-        ":root{--yomu-accent:#%06X;--yomu-blend:multiply;}".format(accent and 0xFFFFFF)
+    fun css(): String = if (document.isFixedLayout(chapterIo)) {
+        String.format(java.util.Locale.ROOT, ":root{--yomu-accent:#%06X;--yomu-blend:multiply;}", accent and 0xFFFFFF)
     } else ReaderCss.build(settings, customFonts(), accent)
 
-    private fun config(target: EpubTarget?, index: Int = chapter, stripChapters: Boolean = true): String = buildJsonObject {
+    private fun config(target: EpubTarget?, index: Int = chapterIo, stripChapters: Boolean = true): String = buildJsonObject {
         val fixed = document.isFixedLayout(index)
         put("fixed", fixed)
         put("paged", fixed || (settings.paged && !settings.verticalText && !settings.longStrip))
@@ -332,6 +336,7 @@ class EpubController(
     fun open(index: Int, target: EpubTarget? = null) {
         val view = webView ?: return
         chapter = index.coerceIn(0, (document.chapterCount - 1).coerceAtLeast(0))
+        chapterIo = chapter
         stripFrom = if (wholeBook) 0 else chapter
         stripTo = if (wholeBook) (document.chapterCount - 1).coerceAtLeast(0) else chapter
         pendingTarget = target
@@ -348,6 +353,7 @@ class EpubController(
     }
 
     fun updateSettings(value: TextReaderSettings, relayout: Boolean = true) {
+        if (value == settings && relayout) return
         val structural = value.paged != settings.paged ||
             value.verticalText != settings.verticalText ||
             value.longStrip != settings.longStrip ||
@@ -364,6 +370,12 @@ class EpubController(
         }
     }
 
+    fun updateWordTap(value: WordTapGesture) {
+        if (value == wordTap) return
+        wordTap = value
+        js("if(yomu.setOption){yomu.setOption('wordTap',${JsonPrimitive(value.name)})}else{yomu.setConfig(${config(null)}, ${JsonPrimitive(css())})}")
+    }
+
     fun refreshConfig() = js("yomu.setConfig(${config(null)}, ${JsonPrimitive(css())})")
 
     /** Changes the page-turn animation speed and applies it to the open document without a reload. */
@@ -371,7 +383,7 @@ class EpubController(
         val v = value.coerceIn(0.25f, 3f)
         if (v == animationSpeed) return
         animationSpeed = v
-        refreshConfig()
+        js("if(yomu.setOption){yomu.setOption('animSpeed',$v)}else{yomu.setConfig(${config(null)}, ${JsonPrimitive(css())})}")
     }
 
     /** Number of text columns (2 for a landscape spread); reflows the current chapter at the same offset. */
@@ -441,7 +453,7 @@ class EpubController(
     /** Navigates to an href relative to the current chapter (TOC entries and internal links). */
     fun goToHref(href: String, base: String = document.chapterPath(chapter)) {
         val path = EpubPaths.resolve(base, href)
-        val anchor = href.substringAfter('#', "").takeIf { it.isNotEmpty() }
+        val anchor = href.substringAfter('#', "").takeIf { it.isNotEmpty() }?.let(::decodePath)
         val index = document.chapterIndexOf(path)
         if (index >= 0) goTo(index, anchor?.let { EpubTarget.Anchor(it) } ?: EpubTarget.Progression(0f))
     }
@@ -539,22 +551,19 @@ class EpubController(
             }
             val view = webView
             if (view == null) {
-                pendingEvals.remove(cont)
-                if (cont.isActive) cont.resume(null)
+                if (pendingEvals.remove(cont) && cont.isActive) cont.resume(null)
                 return@post
             }
             view.evaluateJavascript("(function(){try{return window.yomu?$expr:null}catch(e){return null}})()") { raw ->
-                pendingEvals.remove(cont)
-                if (!cont.isActive) return@evaluateJavascript
+                if (!pendingEvals.remove(cont) || !cont.isActive) return@evaluateJavascript
                 val value = runCatching {
                     if (raw == null || raw == "null") null else json.decodeFromString<String>(raw)
                 }.getOrNull()
-                if (cont.isActive) cont.resume(value)
+                if (cont.isActive) runCatching { cont.resume(value) }
             }
         }
         if (!posted) {
-            pendingEvals.remove(cont)
-            if (cont.isActive) cont.resume(null)
+            if (pendingEvals.remove(cont) && cont.isActive) cont.resume(null)
         }
     }
 
@@ -700,6 +709,7 @@ class EpubController(
         "png" -> "image/png"
         "gif" -> "image/gif"
         "webp" -> "image/webp"
+        "avif" -> "image/avif"
         "svg" -> "image/svg+xml"
         "ttf" -> "font/ttf"
         "otf" -> "font/otf"
@@ -711,12 +721,15 @@ class EpubController(
         else -> "application/octet-stream"
     }
 
+    private fun decodePath(raw: String): String =
+        runCatching { URLDecoder.decode(raw.replace("+", "%2B"), "UTF-8") }.getOrDefault(raw)
+
     private fun serve(request: WebResourceRequest): WebResourceResponse? {
         val url = request.url
         // A book may only reach its own packaged resources. External images, trackers and scripts of the document are
         // answered here instead of being handed to the network.
         if (url.host != HOST) return blocked(url.scheme)
-        val path = URLDecoder.decode(url.encodedPath.orEmpty().removePrefix("/"), "UTF-8")
+        val path = decodePath(url.encodedPath.orEmpty().removePrefix("/"))
         return try {
             when {
                 path == BOOK_PATH && wholeBookHtml != null -> {
@@ -760,12 +773,30 @@ class EpubController(
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val url = request.url
             if (url.host == HOST) {
-                val path = URLDecoder.decode(url.encodedPath.orEmpty().removePrefix("/"), "UTF-8")
+                val path = decodePath(url.encodedPath.orEmpty().removePrefix("/"))
                 val index = document.chapterIndexOf(path)
-                if (index >= 0) goTo(index, url.fragment?.let { EpubTarget.Anchor(it) } ?: EpubTarget.Progression(0f))
+                val fragment = url.encodedFragment?.let { decodePath(it) } ?: url.fragment
+                if (index >= 0) goTo(index, fragment?.let { EpubTarget.Anchor(it) } ?: EpubTarget.Progression(0f))
                 return true
             }
             listener?.onExternalLink(url.toString())
+            return true
+        }
+
+        override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+            Timber.w("EpubWebView render process gone (didCrash=%s)", detail.didCrash())
+            main.post {
+                if (webView === view) {
+                    webView = null
+                    loading = true
+                    runCatching {
+                        view.stopLoading()
+                        view.removeJavascriptInterface("YomuBridge")
+                        view.destroy()
+                    }
+                    webViewGeneration++
+                }
+            }
             return true
         }
     }
@@ -803,7 +834,10 @@ class EpubController(
                 // A document that holds several chapters reports the one the reader is looking at; the page follows it,
                 // so the title, the contents and "chapter N of M" stay true while crossing a chapter boundary.
                 if ((settings.longStrip || wholeBook) && it.chapter >= 0) {
-                    if (it.chapter != chapter) chapter = it.chapter
+                    if (it.chapter != chapter) {
+                        chapter = it.chapter
+                        chapterIo = it.chapter
+                    }
                     listener?.onProgress(it.chapter, it)
                 } else {
                     // A late report of the previous chapter must not be saved with the number of the new one.
@@ -838,9 +872,9 @@ class EpubController(
         fun onLink(url: String) = ui {
             val uri = android.net.Uri.parse(url)
             if (uri.host == HOST) {
-                val path = URLDecoder.decode(uri.encodedPath.orEmpty().removePrefix("/"), "UTF-8")
+                val path = decodePath(uri.encodedPath.orEmpty().removePrefix("/"))
                 val index = document.chapterIndexOf(path)
-                val anchor = uri.fragment?.let { EpubTarget.Anchor(it) }
+                val anchor = (uri.encodedFragment?.let(::decodePath) ?: uri.fragment)?.let { EpubTarget.Anchor(it) }
                 when {
                     index >= 0 -> goTo(index, anchor ?: EpubTarget.Progression(0f))
                     // A fragment of the whole-book document: an anchor of the chapter on screen.
@@ -855,7 +889,7 @@ class EpubController(
         fun onImage(src: String) = ui {
             val uri = android.net.Uri.parse(src)
             val model: Any = if (uri.host == HOST) {
-                val path = URLDecoder.decode(uri.encodedPath.orEmpty().removePrefix("/"), "UTF-8")
+                val path = decodePath(uri.encodedPath.orEmpty().removePrefix("/"))
                 document.resource(path) ?: return@ui
             } else {
                 src
@@ -870,9 +904,9 @@ class EpubController(
         fun footnote(href: String): String = runCatching { footnoteHtml(href) }.onFailure { Timber.w(it, "Footnote $href") }.getOrDefault("")
 
         private fun footnoteHtml(href: String): String {
-            val currentChapter = chapter
+            val currentChapter = chapterIo
             val path = EpubPaths.resolve(document.chapterPath(currentChapter), href)
-            val id = href.substringAfter('#', "")
+            val id = decodePath(href.substringAfter('#', ""))
             val index = document.chapterIndexOf(path)
             if (index < 0 || id.isEmpty()) return ""
             val doc = footnoteDocCache.get(index) ?: run {

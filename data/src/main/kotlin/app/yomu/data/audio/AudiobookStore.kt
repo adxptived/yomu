@@ -339,8 +339,13 @@ class AudiobookStore(
                 val audio = doc.selectFirst("meta[property=og:audio], meta[property=og:audio:url]")?.absUrl("content")?.takeIf { it.isNotBlank() }
                     ?: doc.selectFirst("audio[src], audio > source[src]")?.absUrl("src")?.takeIf { it.isNotBlank() }
                 val name = title ?: doc.selectFirst("meta[property=og:title]")?.attr("content")?.takeIf { it.isNotBlank() } ?: doc.title().takeIf { it.isNotBlank() }
-                feed?.takeIf { it.isNotBlank() }?.let { return resolve(it, title, depth + 1) }
-                audio?.let { return resolve(it, name, depth + 1) }
+                val sameOrigin = { target: String ->
+                    val a = runCatching { Uri.parse(finalUrl) }.getOrNull()
+                    val b = runCatching { Uri.parse(target) }.getOrNull()
+                    a != null && b != null && a.scheme == b.scheme && a.host == b.host && a.port == b.port
+                }
+                feed?.takeIf { it.isNotBlank() }?.let { return resolve(it, title, depth + 1, if (sameOrigin(it)) headers else emptyMap()) }
+                audio?.let { return resolve(it, name, depth + 1, if (sameOrigin(it)) headers else emptyMap()) }
             }
         }
         throw AppError.AudioLink(Reason.UNSUPPORTED)
@@ -349,6 +354,7 @@ class AudiobookStore(
     // ---------------------------------------------------------------- helpers
 
     private fun download(url: String, headers: Map<String, String> = emptyMap()): ByteArray? = runCatching {
+        if (app.yomu.core.network.DataSaver.blockCovers) return null
         val req = Request.Builder().url(url).apply {
             headers.forEach { (k, v) -> header(k, v) }
         }.build()

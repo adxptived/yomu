@@ -10,6 +10,8 @@ import app.yomu.source.SourceContent
 import app.yomu.source.SourceException
 import app.yomu.source.Status
 import app.yomu.sources.novels.ProseMirror.arrayOrEmpty
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonNull
@@ -134,17 +136,27 @@ class RanobeLibSource(
         return ItemsPage(items, hasNext)
     }
 
-    private fun item(o: JsonObject): SItem? {
+    private fun item(o: JsonObject, fullCover: Boolean = false): SItem? {
         val slug = o.str("slug_url") ?: return null
         val title = o.str("rus_name")?.takeIf { it.isNotBlank() } ?: o.str("eng_name")?.takeIf { it.isNotBlank() } ?: o.str("name") ?: slug
+        val cover = (o["cover"] as? JsonObject)?.let {
+            if (fullCover) it.str("default") ?: it.str("md") ?: it.str("thumbnail")
+            else it.str("md") ?: it.str("thumbnail") ?: it.str("default")
+        }
         return SItem(
             url = slug,
             title = title,
-            thumbnailUrl = (o["cover"] as? JsonObject)?.let { it.str("default") ?: it.str("md") ?: it.str("thumbnail") },
+            thumbnailUrl = cover,
             status = status((o["status"] as? JsonObject)?.get("id")?.jsonPrimitive?.intOrNull),
             type = SourceContent.NOVEL,
             language = lang,
         )
+    }
+
+    override suspend fun getDetailsAndChapters(item: SItem): Pair<SItem, List<SChapter>> = coroutineScope {
+        val details = async { getDetails(item) }
+        val chapters = async { getChapters(item) }
+        details.await() to chapters.await()
     }
 
     override suspend fun getDetails(item: SItem): SItem {
@@ -153,7 +165,7 @@ class RanobeLibSource(
         }.build().toString()
         val root = json.parseToJsonElement(getJsonText(url)).jsonObject
         val o = root["data"] as? JsonObject ?: throw SourceException("RanobeLib: no such title")
-        val base = item(o) ?: item
+        val base = item(o, fullCover = true) ?: item
         val summary = o["summary"]
         val description = when {
             ProseMirror.isDocument(summary) -> ProseMirror.toText(summary!!)

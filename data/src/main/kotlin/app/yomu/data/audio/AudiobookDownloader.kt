@@ -25,6 +25,7 @@ import app.yomu.domain.model.AudiobookManifest
 import app.yomu.domain.model.Book
 import app.yomu.domain.repository.BookRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,6 +37,8 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
@@ -102,7 +105,10 @@ class AudiobookDownloader(
 ) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false; explicitNulls = false }
     private val pausedBooks = MutableStateFlow<Set<Long>>(emptySet())
+    private val manifestLocks = java.util.concurrent.ConcurrentHashMap<Long, kotlinx.coroutines.sync.Mutex>()
     val pausedQueue: Flow<Set<Long>> = pausedBooks.asStateFlow()
+
+    private fun manifestLock(bookId: Long) = manifestLocks.computeIfAbsent(bookId) { kotlinx.coroutines.sync.Mutex() }
 
     /** Null when [book] is not an online audiobook (its files are already on the device). */
     fun state(book: Book): AudioDownloadState? {
@@ -171,9 +177,14 @@ class AudiobookDownloader(
             requireSpace(dir.usableSpace)
             onProgress(completed.toFloat() / selected.size, i, manifest.tracks.size)
             val file = fetch(track, dir, i) { f -> onProgress((completed + f) / selected.size, i, manifest.tracks.size) }
-            // Saved after every track: a stopped download keeps what it has.
-            manifest = manifest.copy(tracks = manifest.tracks.toMutableList().also { it[i] = track.copy(file = "file://" + file.absolutePath) })
-            store.writeManifest(book, manifest)
+            // Re-read manifest under per-book lock so concurrent remove() or feed refreshes are not clobbered.
+            manifestLock(book.id).withLock {
+                val latest = store.manifest(book) ?: manifest
+                if (i in latest.tracks.indices) {
+                    manifest = latest.copy(tracks = latest.tracks.toMutableList().also { it[i] = latest.tracks[i].copy(file = "file://" + file.absolutePath) })
+                    store.writeManifest(book, manifest)
+                }
+            }
             completed++
             onProgress(completed.toFloat() / selected.size, i, manifest.tracks.size)
         }
@@ -188,13 +199,22 @@ class AudiobookDownloader(
         val manifest = store.manifest(book) ?: return@withContext AudioOfflineEstimate.EMPTY
         val remote = manifest.tracks.indices.filter { isRemote(manifest.tracks[it].uri) }.toSet()
         val selected = AudioOffline.indices(manifest.tracks.size, remote, plan, fromTrack)
+            .filter { AudiobookStore.playableUri(manifest.tracks[it]) == manifest.tracks[it].uri }
+        val gate = kotlinx.coroutines.sync.Semaphore(4)
+        val lengths = kotlinx.coroutines.coroutineScope {
+            selected.map { index ->
+                async {
+                    gate.withPermit {
+                        coroutineContext.ensureActive()
+                        lengthOf(manifest.tracks[index])
+                    }
+                }
+            }.map { it.await() }
+        }
         var bytes = 0L
         var known = 0
         var unknown = 0
-        for (index in selected) {
-            val track = manifest.tracks[index]
-            if (AudiobookStore.playableUri(track) != track.uri) continue
-            val length = lengthOf(track)
+        for (length in lengths) {
             if (length != null && length > 0) {
                 bytes += length
                 known++
@@ -227,23 +247,25 @@ class AudiobookDownloader(
      * the listening position stay, so the book keeps playing from the network at the same place.
      */
     suspend fun remove(book: Book, tracks: Set<Int>? = null) = withContext(Dispatchers.IO) {
-        val m = store.manifest(book) ?: return@withContext
-        val dir = store.downloadDir(book) ?: return@withContext
-        val targets = tracks ?: m.tracks.indices.toSet()
-        val remaining = m.tracks.mapIndexed { index, track ->
-            if (index in targets) {
-                track.file?.removePrefix("file://")?.let { runCatching { File(it).delete() } }
-                track.copy(file = null)
-            } else {
-                track
+        manifestLock(book.id).withLock {
+            val m = store.manifest(book) ?: return@withLock
+            val dir = store.downloadDir(book) ?: return@withLock
+            val targets = tracks ?: m.tracks.indices.toSet()
+            val remaining = m.tracks.mapIndexed { index, track ->
+                if (index in targets) {
+                    track.file?.removePrefix("file://")?.let { runCatching { File(it).delete() } }
+                    track.copy(file = null)
+                } else {
+                    track
+                }
             }
+            store.writeManifest(book, m.copy(tracks = remaining))
+            // The folder itself stays when some tracks are still offline; only a fully online book loses its directory.
+            if (remaining.none { it.file != null }) dir.deleteRecursively()
         }
-        store.writeManifest(book, m.copy(tracks = remaining))
-        // The folder itself stays when some tracks are still offline; only a fully online book loses its directory.
-        if (remaining.none { it.file != null }) dir.deleteRecursively()
     }
 
-    /** Refuses to start when the volume is nearly full; a volume that cannot report free space is not guessed about. */
+    /** Refuses to start when the volume is nearly full; 0 or negative means unknown and is not guessed about. */
     internal fun requireSpace(usable: Long, need: Long = MIN_FREE_BYTES) {
         if (usable in 1 until need) {
             throw IOException("Not enough free space: ${app.yomu.core.common.Files.humanSize(usable)} available")
@@ -252,120 +274,156 @@ class AudiobookDownloader(
 
     private suspend fun fetch(track: AudioTrack, dir: File, index: Int, progress: suspend (Float) -> Unit): File {
         val youtubeId = AudiobookManifest.youtubeId(track.uri)
-        val (url, headers, type, knownLength) = if (youtubeId != null) {
+        var source = if (youtubeId != null) {
             val s = store.youtube.stream(youtubeId, progressive = true)
             Source(s.url, s.headers, s.mimeType, s.contentLength)
         } else {
             Source(track.uri, emptyMap(), null, null)
         }
-        val base = "%04d".format(index + 1)
+        val base = "%04d".format(java.util.Locale.ROOT, index + 1)
         val part = File(dir, "$base.part")
         val meta = File(dir, "$base.part.meta")
-        val itag = itagOf(url)
+        val itag = itagOf(source.url)
         var state = readPartial(meta)
         // Another representation of the same video (a different itag or container) is a different file: the bytes
         // already on disk cannot be continued with it.
-        if (part.exists() && (state.itag != itag || (type != null && state.mime != null && state.mime != type))) {
+        if (part.exists() && (state.itag != itag || (source.mimeType != null && state.mime != null && state.mime != source.mimeType))) {
             part.delete()
             meta.delete()
             state = Partial()
         }
-        var length = state.length ?: knownLength
-        var mime = type ?: state.mime
+        var length = state.length ?: source.length
+        var mime = source.mimeType ?: state.mime
         // YouTube slows down long single requests: it is fetched in 10 MB ranges, like its own players do.
         val chunk = if (youtubeId != null) YOUTUBE_CHUNK else Long.MAX_VALUE
-        RandomAccessFile(part, "rw").use { out ->
-            var pos = out.length()
-            var restarts = 0
-            // Continuing without a validator cannot prove that the remote file is still the one on disk.
-            if (pos > 0 && state.validator == null) {
-                out.setLength(0)
-                pos = 0
-            }
-            while (length.let { it == null || pos < it }) {
-                coroutineContext.ensureActive()
-                // A failed request (network switch, VPN, 5xx) is retried from the bytes already on disk. A response
-                // that cannot be continued (another range, another file, 416) restarts the file instead.
-                val restart = SourceCalls.retrying(REQUEST_ATTEMPTS, baseDelayMs = RETRY_BASE_MS) {
-                    pos = out.length()
-                    val end = if (chunk == Long.MAX_VALUE) "" else ((length?.let { minOf(it, pos + chunk) } ?: (pos + chunk)) - 1).toString()
-                    val sentRange = pos > 0 || end.isNotEmpty()
-                    val request = Request.Builder().url(url).apply {
-                        headers.forEach { (k, v) -> header(k, v) }
-                        if (sentRange) header("Range", "bytes=$pos-$end")
-                        if (pos > 0) state.validator?.let { header("If-Range", it) }
-                    }.build()
-                    client().newCall(request).execute().use { r ->
-                        if (r.code == 416) {
-                            // Everything is already here, or the partial file belongs to another version of the file.
-                            if (length != null && pos == length) return@use false
-                            out.setLength(0)
-                            state = Partial()
-                            meta.delete()
-                            length = knownLength
-                            return@use true
-                        }
-                        if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
-                        if (r.code == 206) {
-                            val start = contentRangeStart(r.header("Content-Range"))
-                            val total = totalOf(r)
-                            if (!sentRange || start == null || start != pos || (total != null && length != null && total != length)) {
-                                // The server did not continue at our position, or the file changed since the first bytes.
-                                out.setLength(0)
-                                state = Partial()
-                                meta.delete()
-                                length = knownLength
-                                return@use true
-                            }
-                        } else if (pos > 0) {
-                            // The range was ignored (or If-Range matched another file): the body is the whole file.
-                            out.setLength(0)
-                            pos = 0
-                        }
-                        mime = mime ?: r.body.contentType()?.let { "${it.type}/${it.subtype}" }
-                        length = length ?: totalOf(r) ?: if (r.code == 200) r.body.contentLength().takeIf { it >= 0 } else null
-                        // Saved before the body is written: a crash leaves a file that can still be checked.
-                        state = Partial(
-                            validator = RangeResume.ifRange(r.header("ETag"), r.header("Last-Modified")) ?: state.validator,
-                            length = length,
-                            itag = itag,
-                            mime = mime,
-                        )
-                        runCatching { meta.writeText(json.encodeToString(Partial.serializer(), state)) }
-                        out.seek(pos)
-                        val buffer = ByteArray(64 * 1024)
-                        r.body.byteStream().use { input ->
-                            var lastReport = 0L
-                            while (true) {
-                                val n = input.read(buffer)
-                                if (n < 0) break
-                                out.write(buffer, 0, n)
-                                pos += n
-                                val now = System.currentTimeMillis()
-                                if (now - lastReport > REPORT_MS) {
-                                    coroutineContext.ensureActive()
-                                    lastReport = now
-                                    length?.let { progress((pos.toFloat() / it).coerceIn(0f, 1f)) }
+        var refreshedYouTube = false
+        try {
+            RandomAccessFile(part, "rw").use { out ->
+                var pos = out.length()
+                var restarts = 0
+                // Continuing without a validator cannot prove that the remote file is still the one on disk.
+                if (pos > 0 && state.validator == null) {
+                    out.setLength(0)
+                    pos = 0
+                }
+                while (length.let { it == null || pos < it }) {
+                    coroutineContext.ensureActive()
+                    // A failed request (network switch, VPN, 5xx) is retried from the bytes already on disk. A response
+                    // that cannot be continued (another range, another file, 416) restarts the file instead.
+                    val restart = SourceCalls.retrying(REQUEST_ATTEMPTS, baseDelayMs = RETRY_BASE_MS) {
+                        pos = out.length()
+                        val end = if (chunk == Long.MAX_VALUE) "" else ((length?.let { minOf(it, pos + chunk) } ?: (pos + chunk)) - 1).toString()
+                        val sentRange = pos > 0 || end.isNotEmpty()
+                        val request = Request.Builder().url(source.url).apply {
+                            source.headers.forEach { (k, v) -> header(k, v) }
+                            if (sentRange) header("Range", "bytes=$pos-$end")
+                            if (pos > 0) state.validator?.let { header("If-Range", it) }
+                        }.build()
+                        val call = client().newCall(request)
+                        val handle = coroutineContext[kotlinx.coroutines.Job]?.invokeOnCompletion { call.cancel() }
+                        try {
+                            call.execute().use { r ->
+                                if (r.code == 403 && youtubeId != null && !refreshedYouTube) {
+                                    // Refresh expired signed YouTube URL once during long downloads.
+                                    refreshedYouTube = true
+                                    val freshStream = store.youtube.stream(youtubeId, progressive = true, fresh = true)
+                                    source = Source(freshStream.url, freshStream.headers, freshStream.mimeType, freshStream.contentLength)
+                                    throw IOException("YouTube stream URL refreshed after HTTP 403")
                                 }
+                                if (r.code == 416) {
+                                    // Everything is already here, or the partial file belongs to another version of the file.
+                                    if (length != null && pos == length) return@use false
+                                    out.setLength(0)
+                                    state = Partial()
+                                    meta.delete()
+                                    length = source.length
+                                    return@use true
+                                }
+                                if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
+                                val contentType = r.body.contentType()?.let { "${it.type}/${it.subtype}" }?.lowercase()
+                                if (contentType != null && (contentType.startsWith("text/html") || contentType == "application/xhtml+xml")) {
+                                    throw IOException("Unexpected HTML response (possible captive portal)")
+                                }
+                                if (r.code == 206) {
+                                    val start = contentRangeStart(r.header("Content-Range"))
+                                    val total = totalOf(r)
+                                    if (!sentRange || start == null || start != pos || (total != null && length != null && total != length)) {
+                                        // The server did not continue at our position, or the file changed since the first bytes.
+                                        out.setLength(0)
+                                        state = Partial()
+                                        meta.delete()
+                                        length = source.length
+                                        return@use true
+                                    }
+                                } else if (pos > 0) {
+                                    // The range was ignored (or If-Range matched another file): the body is the whole file.
+                                    out.setLength(0)
+                                    pos = 0
+                                }
+                                mime = mime ?: contentType
+                                length = length ?: totalOf(r) ?: if (r.code == 200) r.body.contentLength().takeIf { it >= 0 } else null
+                                // Re-check free space once Content-Length is known.
+                                length?.let { totalBytes -> requireSpace(dir.usableSpace, (totalBytes - pos).coerceAtLeast(0L) + MIN_FREE_BYTES) }
+                                // Saved before the body is written: a crash leaves a file that can still be checked.
+                                state = Partial(
+                                    validator = RangeResume.ifRange(r.header("ETag"), r.header("Last-Modified")) ?: state.validator,
+                                    length = length,
+                                    itag = itag,
+                                    mime = mime,
+                                )
+                                runCatching { meta.writeText(json.encodeToString(Partial.serializer(), state)) }
+                                out.seek(pos)
+                                val buffer = ByteArray(64 * 1024)
+                                var checkedMagic = pos > 0
+                                r.body.byteStream().use { input ->
+                                    var lastReport = 0L
+                                    while (true) {
+                                        coroutineContext.ensureActive()
+                                        val n = input.read(buffer)
+                                        if (n < 0) break
+                                        if (!checkedMagic && n > 0) {
+                                            checkedMagic = true
+                                            val head = String(buffer, 0, minOf(n, 256), Charsets.ISO_8859_1).trimStart().lowercase()
+                                            if (head.startsWith("<!doctype html") || head.startsWith("<html")) {
+                                                throw IOException("Unexpected HTML body (possible captive portal)")
+                                            }
+                                        }
+                                        out.write(buffer, 0, n)
+                                        pos += n
+                                        val now = System.currentTimeMillis()
+                                        if (now - lastReport > REPORT_MS) {
+                                            lastReport = now
+                                            length?.let { progress((pos.toFloat() / it).coerceIn(0f, 1f)) }
+                                        }
+                                    }
+                                }
+                                // Without a known length, one whole response is the file.
+                                if (length == null) length = pos
+                                val responseLength = length
+                                if (responseLength != null && pos > responseLength) {
+                                    throw IOException("Response exceeded its advertised length: $pos of $responseLength bytes")
+                                }
+                                false
                             }
+                        } finally {
+                            handle?.dispose()
                         }
-                        // Without a known length, one whole response is the file.
-                        if (length == null) length = pos
-                        val responseLength = length
-                        if (responseLength != null && pos > responseLength) {
-                            throw IOException("Response exceeded its advertised length: $pos of $responseLength bytes")
-                        }
-                        false
+                    }
+                    if (restart) {
+                        if (++restarts > MAX_RESTARTS) throw IOException("The server keeps answering from another position")
+                        pos = 0
+                        continue
                     }
                 }
-                if (restart) {
-                    if (++restarts > MAX_RESTARTS) throw IOException("The server keeps answering from another position")
-                    pos = 0
-                    continue
-                }
+                // A server that sent more bytes than the file has (an overlapping range) must not leave a longer file.
+                length?.let { if (out.length() > it) out.setLength(it) }
             }
-            // A server that sent more bytes than the file has (an overlapping range) must not leave a longer file.
-            length?.let { if (out.length() > it) out.setLength(it) }
+        } catch (e: IOException) {
+            if (e.message?.contains("ENOSPC", ignoreCase = true) == true || e.message?.contains("No space", ignoreCase = true) == true) {
+                part.delete()
+                meta.delete()
+            }
+            throw e
         }
         val file = File(dir, "$base.${extension(mime, track.uri)}")
         if (!part.renameTo(file)) throw IOException("Cannot save ${file.name}")
@@ -405,7 +463,7 @@ class AudiobookDownloader(
             .addTag(TAG)
             .addTag(BOOK_TAG + bookId)
             .build()
-        WorkManager.getInstance(context).enqueueUniqueWork(workName(bookId), ExistingWorkPolicy.KEEP, request)
+        WorkManager.getInstance(context).enqueueUniqueWork(workName(bookId), ExistingWorkPolicy.REPLACE, request)
     }
 
     /** Forgets finished (failed) downloads so they leave the queue list. */

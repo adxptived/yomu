@@ -216,7 +216,12 @@ class FolderSyncBackend(private val context: Context, private val folder: Uri) :
  * A folder on a WebDAV server (Nextcloud, ownCloud, Yandex Disk, Koofr, a NAS…). The file is replaced only if nobody
  * changed it since it was read (If-Match with the ETag), otherwise the sync merges again.
  */
-class WebDavSyncBackend(private val client: OkHttpClient, url: String, user: String, password: String) : SyncBackend, FolderFilesTransport, TrackLinkTransport {
+class WebDavSyncBackend(rawClient: OkHttpClient, url: String, user: String, password: String) : SyncBackend, FolderFilesTransport, TrackLinkTransport {
+    private val client: OkHttpClient = rawClient.newBuilder()
+        .cookieJar(okhttp3.CookieJar.NO_COOKIES)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
     private val folder = url.trim().trimEnd('/') + "/"
     private val fileUrl = folder + SyncManager.FILE_NAME
     private val auth = if (user.isNotEmpty() || password.isNotEmpty()) Credentials.basic(user, password, Charsets.UTF_8) else null
@@ -413,15 +418,34 @@ class WebDavSyncBackend(private val client: OkHttpClient, url: String, user: Str
     /** Immutable, content-addressed blobs are never overwritten or removed. */
     override suspend fun uploadBook(sha256: String, file: File): Unit = withContext(Dispatchers.IO) {
         val url = bookUrl(sha256)
+        val expectedLength = file.length()
+        val dataSaver = app.yomu.core.network.DataSaver.active
+        if (dataSaver) {
+            // On metered Data Saver, check HEAD first so existing blobs are never uploaded only to get 412.
+            val existingSize = runCatching {
+                client.newCall(request(url).head().build()).execute().use { r ->
+                    if (r.isSuccessful) r.header("Content-Length")?.toLongOrNull() else null
+                }
+            }.getOrNull()
+            if (existingSize == expectedLength) return@withContext
+        }
         fun put(): Int = client.newCall(request(url).header("If-None-Match", "*")
             .put(file.asRequestBody("application/octet-stream".toMediaType())).build()).execute().use { it.code }
         var code = put()
         if (code == 404 || code == 409) { mkcol(); code = put() }
-        // A successful PUT only confirms acceptance, not that the server persisted the exact bytes.
-        // Verify both newly uploaded and pre-existing blobs before a manifest can reference them.
         when {
-            code in 200..299 || code == 412 ->
-                readBook(sha256) { input -> BookFileSync.verifyStream(input, sha256, file.length()) }
+            code in 200..299 || code == 412 -> {
+                if (dataSaver) {
+                    // On metered Data Saver, verify persisted length via HEAD instead of re-downloading the entire book.
+                    val remoteSize = runCatching {
+                        client.newCall(request(url).head().build()).execute().use { r ->
+                            if (r.isSuccessful) r.header("Content-Length")?.toLongOrNull() else null
+                        }
+                    }.getOrNull()
+                    if (remoteSize != null && remoteSize == expectedLength) return@withContext
+                }
+                readBook(sha256) { input -> BookFileSync.verifyStream(input, sha256, expectedLength) }
+            }
             else -> fail(code, "uploading a book")
         }
     }
@@ -446,11 +470,15 @@ class WebDavSyncBackend(private val client: OkHttpClient, url: String, user: Str
 
     override suspend fun check(): Unit = withContext(Dispatchers.IO) {
         val body = "<?xml version=\"1.0\"?><d:propfind xmlns:d=\"DAV:\"><d:prop><d:resourcetype/></d:prop></d:propfind>"
-        val code = client.newCall(request(folder).header("Depth", "0").method("PROPFIND", body.toRequestBody("application/xml".toMediaType())).build()).execute().use { it.code }
-        when {
-            code == 207 || code in 200..299 -> Unit
-            code == 404 -> mkcol()
-            else -> fail(code, "connecting")
+        client.newCall(request(folder).header("Depth", "0").method("PROPFIND", body.toRequestBody("application/xml".toMediaType())).build()).execute().use { r ->
+            val code = r.code
+            val contentType = r.header("Content-Type").orEmpty().lowercase()
+            when {
+                code == 207 -> Unit
+                code in 200..299 && !contentType.startsWith("text/html") -> Unit
+                code == 404 -> mkcol()
+                else -> fail(code, "connecting")
+            }
         }
     }
 

@@ -75,14 +75,23 @@ class LnPluginManager(
         }.getOrNull()
     }
 
+    private data class CachedRepoIndex(val plugins: List<LnPluginManifest>, val fetchedAtMs: Long)
+    private val repoIndexCache = java.util.concurrent.ConcurrentHashMap<String, CachedRepoIndex>()
+
     fun parseRepositoryIndex(raw: String, repoBaseUrl: String? = null): List<LnPluginManifest> =
         LnRepositoryParser.parse(raw, repoBaseUrl = repoBaseUrl)
 
-    suspend fun fetchRepositoryIndex(repoUrl: String): List<LnPluginManifest> {
+    suspend fun fetchRepositoryIndex(repoUrl: String, force: Boolean = false): List<LnPluginManifest> {
         val bridge = requireNotNull(httpBridge) { "LN HTTP bridge is not configured" }
         LnHttpBridge.validateUrl(repoUrl)
+        val now = System.currentTimeMillis()
+        if (!force) {
+            repoIndexCache[repoUrl]?.takeIf { now - it.fetchedAtMs < REPO_CACHE_TTL_MS }?.let { return it.plugins }
+        }
         val raw = bridge.fetchText(repoUrl)
-        return LnRepositoryParser.parse(raw, repoBaseUrl = repoUrl)
+        val parsed = LnRepositoryParser.parse(raw, repoBaseUrl = repoUrl)
+        repoIndexCache[repoUrl] = CachedRepoIndex(parsed, now)
+        return parsed
     }
 
     suspend fun installFromUrl(
@@ -214,6 +223,7 @@ class LnPluginManager(
         val REVISION_NAME = Regex("${REVISION_PREFIX}[A-Za-z0-9._-]+")
         const val MAX_SOURCE_BYTES = 2L * 1024 * 1024
         const val MAX_METADATA_BYTES = 64L * 1024
+        const val REPO_CACHE_TTL_MS = 15L * 60_000L
     }
 }
 

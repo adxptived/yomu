@@ -88,7 +88,14 @@ import app.yomu.core.common.TimeFormat
 import app.yomu.core.datastore.Pref
 import app.yomu.core.datastore.SecretPref
 import app.yomu.core.datastore.SecretState
+import app.yomu.core.network.DataSaver
+import app.yomu.core.network.DataSaverCoverPolicy
+import app.yomu.core.network.DataSaverMode
+import app.yomu.core.network.DataSaverPreloadPolicy
+import app.yomu.core.network.DataSaverPreset
+import app.yomu.core.network.TrafficCategory
 import app.yomu.core.network.TrafficMeter
+import app.yomu.core.ui.components.YomuFilterChip
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.GlassButton
@@ -1400,19 +1407,7 @@ internal fun ColumnScope.CatalogSection(vm: SettingsViewModel, links: SettingsLi
             listOf(0L to stringResource(R.string.set_widget_shelf_all)) + shelves.map { it.id to it.name },
         )
         TextPref(vm, s.userAgent, R.string.set_user_agent, summaryWhenEmpty = R.string.set_user_agent_default)
-        ChoicePref(
-            vm, s.dnsProvider, R.string.set_dns_provider,
-            app.yomu.core.network.DohProvider.entries.map { provider ->
-                provider.name to stringResource(
-                    when (provider) {
-                        app.yomu.core.network.DohProvider.OFF -> R.string.set_dns_system
-                        app.yomu.core.network.DohProvider.CLOUDFLARE -> R.string.set_dns_cloudflare
-                        app.yomu.core.network.DohProvider.GOOGLE -> R.string.set_dns_google
-                        app.yomu.core.network.DohProvider.ADGUARD -> R.string.set_dns_adguard
-                    },
-                )
-            },
-        )
+        DohChoicePref(vm, s.dnsProvider)
     }
     Hint(stringResource(R.string.set_dns_note))
     SettingsCard {
@@ -1467,7 +1462,7 @@ internal fun ColumnScope.CatalogSection(vm: SettingsViewModel, links: SettingsLi
 internal fun ColumnScope.DownloadsSection(vm: SettingsViewModel, links: SettingsLinks, onOpenStorage: () -> Unit) {
     val s = vm.settings
     SettingsCard {
-        SwitchPref(vm, s.downloadWifiOnly, R.string.set_download_wifi)
+        SwitchPref(vm, s.downloadWifiOnly, R.string.set_download_wifi, after = { vm.rescheduleDownloads() })
         IntSliderPref(vm, s.maxParallelDownloads, R.string.set_parallel, 1..5)
         IntSliderPref(vm, s.pageDownloadThreads, R.string.set_page_threads, 1..6)
         SwitchPref(vm, s.autoDownloadNew, R.string.set_auto_download_new, R.string.set_auto_download_new_sum)
@@ -1651,28 +1646,194 @@ private fun ShelfChoiceDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ColumnScope.NetworkSection(vm: SettingsViewModel) {
     val s = vm.settings
+    val ds by DataSaver.state.collectAsStateWithLifecycle()
+    val modeRaw by s.dataSaverMode.state()
+    val legacySaver by s.dataSaver.state()
+    val presetRaw by s.dataSaverPreset.state()
+    val coversRaw by s.dataSaverCovers.state()
+    val legacyCovers by s.coversOnMobile.state()
+    val preloadRaw by s.dataSaverPreload.state()
+    val lowQuality by s.dataSaverLowQuality.state()
+    val pauseBg by s.dataSaverPauseBackground.state()
+
+    val mode = DataSaverMode.of(modeRaw, legacyEnabled = legacySaver)
+    val preset = DataSaverPreset.of(presetRaw)
+    val coverPolicy = DataSaverCoverPolicy.of(coversRaw, legacyCoversOnMobile = legacyCovers)
+    val preloadPolicy = DataSaverPreloadPolicy.of(preloadRaw)
+
+    PreferenceHeader(stringResource(R.string.set_ds_header))
+    SettingsCard {
+        Column(Modifier.padding(Dimens.l), verticalArrangement = Arrangement.spacedBy(Dimens.m)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.m)) {
+                SettingsIcon(Icons.Outlined.DataUsage, active = ds.active)
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.set_ds_mode), style = MaterialTheme.typography.titleSmall)
+                    val statusText = when {
+                        ds.active && mode == DataSaverMode.OFF && ds.systemActive -> stringResource(R.string.set_ds_status_system)
+                        ds.active -> stringResource(R.string.set_ds_status_active)
+                        mode == DataSaverMode.MOBILE_ONLY -> stringResource(R.string.set_ds_status_standby)
+                        else -> stringResource(R.string.set_ds_status_off)
+                    }
+                    Text(
+                        statusText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (ds.active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+            ) {
+                YomuFilterChip(
+                    selected = mode == DataSaverMode.OFF,
+                    onClick = { vm.setDataSaverMode(DataSaverMode.OFF.name) },
+                    label = { Text(stringResource(R.string.set_ds_mode_off)) },
+                )
+                YomuFilterChip(
+                    selected = mode == DataSaverMode.MOBILE_ONLY,
+                    onClick = { vm.setDataSaverMode(DataSaverMode.MOBILE_ONLY.name) },
+                    label = { Text(stringResource(R.string.set_ds_mode_mobile)) },
+                )
+                YomuFilterChip(
+                    selected = mode == DataSaverMode.ALWAYS,
+                    onClick = { vm.setDataSaverMode(DataSaverMode.ALWAYS.name) },
+                    label = { Text(stringResource(R.string.set_ds_mode_always)) },
+                )
+            }
+            if (mode == DataSaverMode.ALWAYS) {
+                Text(
+                    stringResource(R.string.set_ds_mode_always_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (mode != DataSaverMode.OFF || ds.systemActive) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                Text(stringResource(R.string.set_ds_preset), style = MaterialTheme.typography.labelLarge)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                    verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+                ) {
+                    YomuFilterChip(
+                        selected = preset == DataSaverPreset.BALANCED,
+                        onClick = { vm.applyDataSaverPreset(DataSaverPreset.BALANCED.name) },
+                        label = { Text(stringResource(R.string.set_ds_preset_balanced)) },
+                    )
+                    YomuFilterChip(
+                        selected = preset == DataSaverPreset.STRICT,
+                        onClick = { vm.applyDataSaverPreset(DataSaverPreset.STRICT.name) },
+                        label = { Text(stringResource(R.string.set_ds_preset_strict)) },
+                    )
+                    if (preset == DataSaverPreset.CUSTOM) {
+                        YomuFilterChip(
+                            selected = true,
+                            onClick = {},
+                            label = { Text(stringResource(R.string.set_ds_preset_custom)) },
+                        )
+                    }
+                }
+                Text(
+                    stringResource(
+                        when (preset) {
+                            DataSaverPreset.BALANCED -> R.string.set_ds_preset_balanced_sum
+                            DataSaverPreset.STRICT -> R.string.set_ds_preset_strict_sum
+                            DataSaverPreset.CUSTOM -> R.string.set_ds_preset_custom_sum
+                        },
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (mode != DataSaverMode.OFF || ds.systemActive) {
+            SettingsDivider()
+            PreferenceChoice(
+                title = stringResource(R.string.set_ds_covers),
+                options = listOf(
+                    DataSaverCoverPolicy.ALWAYS to stringResource(R.string.set_ds_covers_always),
+                    DataSaverCoverPolicy.WIFI_ONLY to stringResource(R.string.set_ds_covers_wifi),
+                    DataSaverCoverPolicy.CACHE_ONLY to stringResource(R.string.set_ds_covers_cache),
+                ),
+                selected = coverPolicy,
+                onSelect = { vm.setDataSaverCovers(it.name) },
+                icon = settingIcon(R.string.set_covers_mobile),
+            )
+            SettingsDivider()
+            PreferenceChoice(
+                title = stringResource(R.string.set_ds_preload),
+                options = listOf(
+                    DataSaverPreloadPolicy.STANDARD to stringResource(R.string.set_ds_preload_standard),
+                    DataSaverPreloadPolicy.ONE_PAGE to stringResource(R.string.set_ds_preload_one),
+                    DataSaverPreloadPolicy.OFF to stringResource(R.string.set_ds_preload_off),
+                ),
+                selected = preloadPolicy,
+                onSelect = { vm.setDataSaverPreload(it.name) },
+                icon = Icons.Outlined.Layers,
+            )
+            SettingsDivider()
+            PreferenceSwitch(
+                title = stringResource(R.string.set_ds_low_quality),
+                summary = stringResource(R.string.set_ds_low_quality_sum),
+                checked = lowQuality,
+                onCheckedChange = { vm.setDataSaverLowQuality(it) },
+                icon = settingIcon(R.string.set_data_saver),
+            )
+            SettingsDivider()
+            PreferenceSwitch(
+                title = stringResource(R.string.set_ds_pause_bg),
+                summary = stringResource(R.string.set_ds_pause_bg_sum),
+                checked = pauseBg,
+                onCheckedChange = { vm.setDataSaverPauseBackground(it) },
+                icon = Icons.Outlined.SignalCellularAlt,
+            )
+        }
+        SettingsDivider()
+        SwitchPref(vm, s.warnMobileReading, R.string.set_warn_mobile, R.string.set_warn_mobile_sum)
+    }
+
     PreferenceHeader(stringResource(R.string.set_wifi_only_header))
     SettingsCard {
-        SwitchPref(vm, s.downloadWifiOnly, R.string.set_download_wifi)
+        SwitchPref(vm, s.downloadWifiOnly, R.string.set_download_wifi, after = { vm.rescheduleDownloads() })
         SettingsDivider()
         SwitchPref(vm, s.updateWifiOnly, R.string.set_net_update_wifi, after = { vm.rescheduleUpdates() })
         SettingsDivider()
         SwitchPref(vm, s.modelsWifiOnly, R.string.set_models_wifi, icon = Icons.Outlined.Translate)
     }
-    PreferenceHeader(stringResource(R.string.set_mobile_header))
+    PreferenceHeader(stringResource(R.string.set_dns_provider))
     SettingsCard {
-        SwitchPref(vm, s.dataSaver, R.string.set_data_saver, R.string.set_data_saver_sum)
-        SettingsDivider()
-        SwitchPref(vm, s.coversOnMobile, R.string.set_covers_mobile, R.string.set_covers_mobile_sum)
-        SettingsDivider()
-        SwitchPref(vm, s.warnMobileReading, R.string.set_warn_mobile, R.string.set_warn_mobile_sum)
+        DohChoicePref(vm, s.dnsProvider)
     }
+    Hint(stringResource(R.string.set_dns_note))
     PreferenceHeader(stringResource(R.string.set_site_data))
     ClearSiteDataItem(vm)
     TrafficCounter()
+}
+
+@Composable
+private fun DohChoicePref(vm: SettingsViewModel, pref: Pref<String, String>) {
+    val raw by pref.state()
+    val selected = app.yomu.core.network.DohProvider.of(raw)
+    PreferenceChoice(
+        title = stringResource(R.string.set_dns_provider),
+        options = app.yomu.core.network.DohProvider.entries.map { provider ->
+            provider to stringResource(
+                when (provider) {
+                    app.yomu.core.network.DohProvider.OFF -> R.string.set_dns_system
+                    app.yomu.core.network.DohProvider.CLOUDFLARE -> R.string.set_dns_cloudflare
+                    app.yomu.core.network.DohProvider.GOOGLE -> R.string.set_dns_google
+                    app.yomu.core.network.DohProvider.ADGUARD -> R.string.set_dns_adguard
+                },
+            )
+        },
+        selected = selected,
+        onSelect = { vm.set(pref, it.name) },
+        icon = settingIcon(R.string.set_dns_provider),
+    )
 }
 
 /** "Clear site data" with an explicit scope: one host, or every site and every stored session. */
@@ -1775,11 +1936,82 @@ private fun TrafficCounter() {
                 TrafficLegend(Icons.Outlined.SignalCellularAlt, stringResource(R.string.set_traffic_mobile), stats.mobile, mobileColor, Modifier.weight(1f))
                 TrafficLegend(Icons.Outlined.Wifi, stringResource(R.string.set_traffic_wifi), stats.wifi, wifiColor, Modifier.weight(1f))
             }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(
+                    stringResource(R.string.set_traffic_session, Files.humanSize(stats.sessionTotal)),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (stats.cacheHits > 0) {
+                    Text(
+                        stringResource(R.string.set_traffic_cache_hits, stats.cacheHits),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
             Text(
                 stringResource(if (metered) R.string.set_traffic_now_mobile else R.string.set_traffic_now_wifi),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            val categoryEntries = remember(stats.byCategory) {
+                stats.byCategory.entries.filter { it.value > 0L }.sortedByDescending { it.value }
+            }
+            if (categoryEntries.isNotEmpty()) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                Text(stringResource(R.string.set_traffic_categories), style = MaterialTheme.typography.labelLarge)
+                Column(verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+                    categoryEntries.forEach { (cat, bytes) ->
+                        val catLabel = stringResource(
+                            when (cat) {
+                                TrafficCategory.PAGES -> R.string.set_traffic_cat_pages
+                                TrafficCategory.COVERS -> R.string.set_traffic_cat_covers
+                                TrafficCategory.CATALOG -> R.string.set_traffic_cat_catalog
+                                TrafficCategory.AUDIO -> R.string.set_traffic_cat_audio
+                                TrafficCategory.DOWNLOADS -> R.string.set_traffic_cat_downloads
+                                TrafficCategory.SYNC -> R.string.set_traffic_cat_sync
+                                TrafficCategory.OTHER -> R.string.set_traffic_cat_other
+                            },
+                        )
+                        val frac = if (stats.total > 0L) (bytes.toFloat() / stats.total).coerceIn(0f, 1f) else 0f
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(catLabel, style = MaterialTheme.typography.bodySmall)
+                                Text(Files.humanSize(bytes), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Box(
+                                Modifier.fillMaxWidth().height(4.dp).clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)),
+                            ) {
+                                if (frac > 0f) Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)))
+                            }
+                        }
+                    }
+                }
+            }
+            val topHosts = remember(stats.byHost) {
+                stats.byHost.entries.filter { it.value > 0L }.sortedByDescending { it.value }.take(5)
+            }
+            if (topHosts.isNotEmpty()) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                Text(stringResource(R.string.set_traffic_hosts), style = MaterialTheme.typography.labelLarge)
+                Column(verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+                    topHosts.forEach { (host, bytes) ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(
+                                host,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).padding(end = Dimens.s),
+                            )
+                            Text(Files.humanSize(bytes), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
         }
     }
     Text(

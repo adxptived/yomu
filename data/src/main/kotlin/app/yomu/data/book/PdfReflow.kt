@@ -10,12 +10,19 @@ package app.yomu.data.book
  * cover the layouts, the native side only feeds the geometry.
  */
 object PdfReflow {
+    private val WHITESPACE_REGEX = Regex("\\s+")
+    private val PAGE_NUMBER_REGEX = Regex("""^[\[\(\u2014\u2013 .-]*\d{1,4}[\]\)\u2014\u2013 .-]*$""")
+    private val BULLET_REGEX = Regex("""^([\u2022\u25CF\u25AA\u00B7-]|\(?\d{1,2}[.)]|[a-z][.)])\s""")
+
     fun paragraphs(lines: List<PdfLine>, pageWidth: Float): List<String> {
         val cleaned = lines
-            .map { it.copy(text = it.text.replace(Regex("\\s+"), " ").trim()) }
+            .map { it.copy(text = it.text.replace(WHITESPACE_REGEX, " ").trim()) }
             .filter { it.text.isNotEmpty() }
         if (cleaned.isEmpty()) return emptyList()
-        val body = cleaned.filterNot { it.isPageNumber(cleaned) }
+        val minTop = cleaned.minOf { it.top }
+        val maxBottom = cleaned.maxOf { it.bottom }
+        val span = (maxBottom - minTop).coerceAtLeast(1f)
+        val body = cleaned.filterNot { it.isPageNumber(minTop, maxBottom, span) }
         if (body.isEmpty()) return emptyList()
         val blocks = cut(body.toList(), pageWidth, depth = 0)
         val paragraphs = mutableListOf<String>()
@@ -23,12 +30,10 @@ object PdfReflow {
         return paragraphs.filter { it.isNotBlank() }
     }
 
-    /** Page numbers: a short number-only line in the top/bottom 10% of the page's text span. */
-    private fun PdfLine.isPageNumber(all: List<PdfLine>): Boolean {
-        if (!Regex("""^[\[\(\u2014\u2013 .-]*\d{1,4}[\]\)\u2014\u2013 .-]*$""").matches(text)) return false
+    /** Page numbers: a short number-only line in the top/bottom 12% of the page's text span. */
+    private fun PdfLine.isPageNumber(minTop: Float, maxBottom: Float, span: Float): Boolean {
         if (text.length > 8) return false
-        val minTop = all.minOf { it.top }; val maxBottom = all.maxOf { it.bottom }
-        val span = (maxBottom - minTop).coerceAtLeast(1f)
+        if (!PAGE_NUMBER_REGEX.matches(text)) return false
         return top - minTop < span * 0.12f || maxBottom - bottom < span * 0.12f
     }
 
@@ -117,7 +122,7 @@ object PdfReflow {
             val gap = if (prev == null) 0f else line.top - prev.bottom
             val isHeading = line.height > medianHeight * 1.3f && line.text.length <= 120
             val isIndented = line.left > medianLeft + 0.02f * pageWidth.coerceAtLeast(1f)
-            val isBullet = Regex("""^([\u2022\u25CF\u25AA\u00B7-]|\(?\d{1,2}[.)]|[a-z][.)])\s""").containsMatchIn(line.text)
+            val isBullet = BULLET_REGEX.containsMatchIn(line.text)
             if (prev != null && (gap > medianHeight * 0.7f || isIndented || isHeading || isBullet)) flush()
             val text = line.text
             if (current.isEmpty()) {

@@ -434,6 +434,69 @@ class TrackerFetchLibraryAndSyncTest {
         assertEquals(TrackStatus.COMPLETED, malTracker.saved.single().status)
     }
 
+    @Test
+    fun refreshAllUsesBulkFetchUserLibraryWhenMultipleTracksShareService() = runBlocking {
+        store.saveAccount(TrackService.ANILIST, "t-al", null, Long.MAX_VALUE, 1L, "u1")
+        var bulkCalls = 0
+        var singleFindCalls = 0
+        val alTracker = object : Tracker(TrackService.ANILIST, store, TrackerKeys(), { OkHttpClient() }) {
+            override val redirectHost = "script-al"
+            override fun authUrl(state: String) = "https://example.invalid"
+            override suspend fun finishLogin(redirect: String) = Unit
+            override suspend fun search(query: String) = emptyList<TrackSearchResult>()
+            override suspend fun find(remoteId: Long): TrackEntry? {
+                singleFindCalls++
+                return null
+            }
+            override suspend fun save(entry: TrackEntry) = entry
+            override suspend fun delete(entry: TrackEntry) = Unit
+            override suspend fun fetchUserLibrary(): List<TrackEntry> {
+                bulkCalls++
+                return listOf(
+                    TrackEntry(TrackService.ANILIST, 501L, 1001L, "Alpha", "", TrackStatus.READING, 8f, 15f, totalChapters = 100),
+                    TrackEntry(TrackService.ANILIST, 502L, 1002L, "Beta", "", TrackStatus.COMPLETED, 9f, 50f, totalChapters = 50),
+                )
+            }
+        }
+        val item1 = db.catalog().insert(
+            CatalogItemEntity(
+                sourceId = 1L, url = "/a", title = "Alpha", author = null, artist = null, description = null,
+                genres = "", status = 1, coverUrl = null, type = "MANGA", favorite = true, categoryId = null,
+                addedAt = 1L, lastUpdateAt = 1L, initialized = true,
+            ),
+        )
+        val item2 = db.catalog().insert(
+            CatalogItemEntity(
+                sourceId = 1L, url = "/b", title = "Beta", author = null, artist = null, description = null,
+                genres = "", status = 1, coverUrl = null, type = "MANGA", favorite = true, categoryId = null,
+                addedAt = 1L, lastUpdateAt = 1L, initialized = true,
+            ),
+        )
+        db.tracks().insert(
+            TrackEntity(
+                itemId = item1, service = TrackService.ANILIST.id, remoteId = 501L, libraryId = 1001L,
+                title = "Alpha", url = "", status = TrackStatus.READING.code, score = 0f,
+                lastChapterRead = 1f, totalChapters = 0, startedAt = 0L, finishedAt = 0L, updatedAt = 1L, accountId = 1L,
+            ),
+        )
+        db.tracks().insert(
+            TrackEntity(
+                itemId = item2, service = TrackService.ANILIST.id, remoteId = 502L, libraryId = 1002L,
+                title = "Beta", url = "", status = TrackStatus.READING.code, score = 0f,
+                lastChapterRead = 2f, totalChapters = 0, startedAt = 0L, finishedAt = 0L, updatedAt = 1L, accountId = 1L,
+            ),
+        )
+
+        val manager = TrackerManager(null, db, store, TrackerKeys(), { http }, null, trackers = listOf(alTracker))
+        val (failed, firstError) = manager.refreshAll()
+        assertEquals(0, failed)
+        org.junit.Assert.assertNull(firstError)
+        assertEquals(1, bulkCalls)
+        assertEquals(0, singleFindCalls)
+        assertEquals(15f, db.tracks().get(item1, TrackService.ANILIST.id)!!.lastChapterRead)
+        assertEquals(50f, db.tracks().get(item2, TrackService.ANILIST.id)!!.lastChapterRead)
+    }
+
     private class ScriptedTracker(
         service: TrackService,
         store: TrackerStore,

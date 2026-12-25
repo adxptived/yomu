@@ -16,7 +16,10 @@ internal object ChapterCss {
 
     fun selector(chapter: Int): String = "section[$SCOPE_ATTRIBUTE=\"$chapter\"]"
 
-    private fun scopeRules(css: String, scope: String): String {
+    private const val MAX_DEPTH = 32
+
+    private fun scopeRules(css: String, scope: String, depth: Int = 0): String {
+        if (depth >= MAX_DEPTH) return css
         val out = StringBuilder(css.length + 64)
         var i = 0
         while (i < css.length) {
@@ -37,19 +40,19 @@ internal object ChapterCss {
                 out.append(css, start, css.length)
                 break
             }
-            val prelude = css.substring(start, stop).trim()
+            // Strip leading comments before checking `@` so `/* font */ @font-face` is not misparsed as a selector.
+            val prelude = stripComments(css.substring(start, stop)).trim()
             val body = css.substring(stop + 1, close)
             when {
                 prelude.isEmpty() -> out.append("{}")
                 prelude.startsWith("@") -> {
                     when (atRuleName(prelude)) {
                         "media", "supports", "container", "layer", "document", "scope" ->
-                            out.append(prelude).append('{').append(scopeRules(body, scope)).append('}')
+                            out.append(prelude).append('{').append(scopeRules(body, scope, depth + 1)).append('}')
                         else -> out.append(prelude).append('{').append(body).append('}')
                     }
                 }
-                // A comment between rules lands in the next prelude; it must not be taken for a selector.
-                else -> out.append(scopedSelectorList(stripComments(prelude), scope)).append('{').append(body).append('}')
+                else -> out.append(scopedSelectorList(prelude, scope)).append('{').append(body).append('}')
             }
             i = close + 1
         }

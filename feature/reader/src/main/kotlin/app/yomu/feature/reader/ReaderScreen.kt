@@ -893,16 +893,23 @@ fun ReaderScreen(
             }
             is UiState.Error -> Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 // A moved or deleted file, or a permission lost after reinstalling: let the user point at it again.
-                val relink =
+                val relinkFile =
                     rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) viewModel.relink(uri) }
+                val relinkTree =
+                    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> if (uri != null) viewModel.relink(uri) }
                 val offlineError = s.error as? AppError.OfflineChapter
                 if (offlineError != null) {
                     ErrorState(offlineError, onRetry = { viewModel.redownloadChapter(offlineError) },
                         retryLabel = stringResource(R.string.reader_redownload_chapter),
                         secondaryLabel = stringResource(CoreR.string.back), onSecondary = onBack)
                 } else if (viewModel.canRelink(s.error)) {
-                    ErrorState(s.error, onRetry = { relink.launch(arrayOf("*/*")) }, retryLabel = stringResource(R.string.reader_relink),
-                        secondaryLabel = stringResource(CoreR.string.back), onSecondary = onBack)
+                    ErrorState(
+                        s.error,
+                        onRetry = { if (viewModel.isFolderBook()) relinkTree.launch(null) else relinkFile.launch(arrayOf("*/*")) },
+                        retryLabel = stringResource(R.string.reader_relink),
+                        secondaryLabel = stringResource(CoreR.string.back),
+                        onSecondary = onBack,
+                    )
                 } else {
                     ErrorState(s.error, onRetry = viewModel::retry, secondaryLabel = stringResource(CoreR.string.back), onSecondary = onBack)
                 }
@@ -974,7 +981,9 @@ fun ReaderScreen(
                             onAttached = { viewModel.onWebViewAttached(c.controller) },
                         )
                     }
-                    is ReaderContent.Pdf -> PdfReaderView(c.controller, viewModel, readerText, landscape)
+                    is ReaderContent.Pdf -> key(c.controller) {
+                        PdfReaderView(c.controller, viewModel, readerText, landscape)
+                    }
                     is ReaderContent.Manga -> key(c.controller) {
                         MangaReaderView(
                             c.controller,

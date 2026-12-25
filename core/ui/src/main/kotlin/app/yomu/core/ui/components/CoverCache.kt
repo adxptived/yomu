@@ -70,12 +70,17 @@ object CoverCache {
     // Covers warmed in this process (or being fetched now): a paging list that reports the same page twice is free.
     private val warmed = Collections.synchronizedSet(HashSet<String>())
 
+    /** Hook provided by the app layer to gate background cover warming on data-saver / metered networks. */
+    @Volatile
+    var allowWarming: () -> Boolean = { true }
+
     /**
      * Loads [models] into the cache for later: the next visit shows them without asking the network. Remote covers
      * only — local files are already on the device. The data saver blocks the downloads by itself (the request then
      * fails and is retried next time).
      */
     fun warm(context: Context, models: Iterable<Any?>, size: Size = THUMBNAIL) {
+        if (!allowWarming()) return
         val urls = warmCandidates(models)
         if (urls.isEmpty()) return
         val loader = SingletonImageLoader.get(context)
@@ -126,6 +131,12 @@ object CoverCache {
                 revision++
             }
         }
+    }
+
+    /** Drops cached failure backoffs (e.g., when switching from blocked mobile data back to Wi-Fi). */
+    fun clearFailures() {
+        failures.clear()
+        scope.launch(Dispatchers.Main) { revision++ }
     }
 
     /** Stop reading a paged list once the warm-up budget is full, including on subsequent page loads. */

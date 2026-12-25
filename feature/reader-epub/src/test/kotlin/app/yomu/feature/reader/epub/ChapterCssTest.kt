@@ -57,4 +57,19 @@ class ChapterCssTest {
         assertTrue(css.contains("$scope .note{ color: blue }"), css)
         assertFalse(css.contains("$scope .a"), css)
     }
+
+    @Test
+    fun `commented at font face stays global`() {
+        val css = ChapterCss.scope("/* embedded font */ @font-face { font-family: Book; src: url('/f.woff2'); }", 1)
+        assertFalse(css.contains("$scope"), css)
+        assertTrue(css.contains("@font-face"), css)
+    }
+
+    @Test
+    fun `deeply nested rules do not overflow stack`() {
+        val depth = 64
+        val nested = "@media screen {".repeat(depth) + " p { color: red } " + "}".repeat(depth)
+        val out = ChapterCss.scope(nested, 1)
+        assertTrue(out.contains("color: red"), out)
+    }
 }

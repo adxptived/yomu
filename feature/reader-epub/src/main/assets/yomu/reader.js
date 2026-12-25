@@ -99,20 +99,11 @@
   }
   function invalidate() { cache = null; pageStarts = null; }
   var bionicOriginals = new Map();
-  function setBionic(enabled, root) {
-    if (!enabled) {
-      bionicOriginals.forEach(function (original, wrapper) {
-        if (wrapper.isConnected) wrapper.replaceWith(original);
-      });
-      bionicOriginals.clear();
-      invalidate();
-      return;
-    }
-    bionicOriginals.forEach(function (_, wrapper) {
-      if (!wrapper.isConnected) bionicOriginals.delete(wrapper);
-    });
-    // Keep exact original text nodes so disabling the mode also restores the original tree.
-    var walker = document.createTreeWalker(root || document.body, NodeFilter.SHOW_TEXT, null);
+  function applyBionicToRoot(root) {
+    if (!root) return;
+    if (root.getAttribute && root.getAttribute('data-yomu-bionic-sec') === '1') return;
+    if (root.setAttribute && root !== document.body) root.setAttribute('data-yomu-bionic-sec', '1');
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
     var textNodes = [], node;
     while ((node = walker.nextNode())) {
       if (skipped(node) || !node.parentElement || node.parentElement.closest('[data-yomu-bionic],code,pre,rt')) continue;
@@ -138,6 +129,39 @@
       bionicOriginals.set(wrapper, text);
       text.replaceWith(wrapper);
     });
+  }
+  function ensureBionicAround(chapterIdx) {
+    if (!cfg.bionic || !isSectioned()) return;
+    var map = nodes().byChapter;
+    var changed = false;
+    for (var d = -1; d <= 1; d++) {
+      var s = map.get(chapterIdx + d);
+      if (s && s.el && s.el.getAttribute('data-yomu-bionic-sec') !== '1') {
+        applyBionicToRoot(s.el);
+        changed = true;
+      }
+    }
+    if (changed) invalidate();
+  }
+  function setBionic(enabled, root) {
+    if (!enabled) {
+      bionicOriginals.forEach(function (original, wrapper) {
+        if (wrapper.isConnected) wrapper.replaceWith(original);
+      });
+      bionicOriginals.clear();
+      document.querySelectorAll('[data-yomu-bionic-sec]').forEach(function (el) { el.removeAttribute('data-yomu-bionic-sec'); });
+      invalidate();
+      return;
+    }
+    bionicOriginals.forEach(function (_, wrapper) {
+      if (!wrapper.isConnected) bionicOriginals.delete(wrapper);
+    });
+    // In whole-book documents, apply bionic lazily to the visible chapter and its neighbours instead of blocking on 50k text nodes.
+    if (!root && isSectioned()) {
+      ensureBionicAround(cfg.chapter != null ? cfg.chapter : 0);
+      return;
+    }
+    applyBionicToRoot(root || document.body);
     invalidate();
   }
   // A layout change (font, margins, columns, screen, a late picture) does not touch the text: the node map stays valid.
@@ -529,7 +553,7 @@
     // In a right-to-left page the first line starts at the top-right, not the top-left.
     // The first points are in the top margin, the next ones just below it: a chapter heading starts lower than a
     // paragraph, so the margin points alone can resolve above the first line.
-    var pts = isRtlDoc()
+    var pts = (isRtlDoc() || cfg.vertical)
       ? [[pageW - mh - 2, mv + 2], [pageW - mh - 20, mv + 12], [pageW - mh - 2, mv + 40], [pageW - mh - 20, mv + 60],
         [pageW / 2, mv + 20], [pageW / 2, pageH / 3], [pageW / 2, pageH / 2]]
       : [[mh + 2, mv + 2], [mh + 20, mv + 12], [mh + 2, mv + 40], [mh + 20, mv + 60],
@@ -548,7 +572,7 @@
     var mh = cfg.marginH || 20, mv = cfg.marginV || 28;
     if (cfg.footer) mv = Math.max(mv, 30);
     // The last line of a right-to-left page ends at the bottom-left.
-    var pts = isRtlDoc()
+    var pts = (isRtlDoc() || cfg.vertical)
       ? [[mh + 2, pageH - mv - 4], [mh + 20, pageH - mv - 16], [pageW / 2, pageH - mv - 24], [pageW / 2, pageH * 0.75]]
       : [[pageW - mh - 2, pageH - mv - 4], [pageW - mh - 20, pageH - mv - 16], [pageW / 2, pageH - mv - 24], [pageW / 2, pageH * 0.75]];
     // The bottom margin has no text either: a caret there may answer with the end of the whole book.
@@ -606,12 +630,22 @@
     }
     var str = json(o);
     if (str !== lastReport) { lastReport = str; B.onProgress(str); }
+    if (cfg.bionic && isSectioned()) ensureBionicAround(o.chapter);
     drawAll(g);
   }
   var reportLater = debounce(report, 160);
   var lastScrollReport = 0;
   var scrollReportTimer = null;
+  var scrollingActive = false;
+  var scrollSettleTimer = null;
   function reportScroll() {
+    scrollingActive = true;
+    if (scrollSettleTimer) clearTimeout(scrollSettleTimer);
+    scrollSettleTimer = setTimeout(function () {
+      scrollSettleTimer = null;
+      scrollingActive = false;
+      drawWords();
+    }, 220);
     var now = Date.now();
     if (now - lastScrollReport >= 50) {
       lastScrollReport = now;
@@ -681,8 +715,8 @@
     if (root.id === id) return root;
     return null;
   }
-  function goToAnchor(id) {
-    var s = currentSection();
+  function goToAnchor(id, chapter) {
+    var s = chapter != null && isSectioned() ? nodes().byChapter.get(chapter) : currentSection();
     var el = (s ? anchorIn(s.el, id) : null) || document.getElementById(id) || document.getElementsByName(id)[0];
     if (!el) return false;
     var off = posToOffset(el, 0);
@@ -1061,32 +1095,52 @@
       m.push({ start: gs, end: ge, style: 'yomu-mark-' + k });
     });
     drawRanges(layer('yomu-marks', 2), m, 'yomu-mark');
-    drawWords(from, to);
+    if (!scrollingActive) drawWords(from, to);
   }
-  /** The pattern of the saved words, built once: rebuilding it on every page turn was the most expensive part. */
-  function wordRegex() {
-    if (!savedWords.length) return null;
-    if (savedWordRe) return savedWordRe;
-    var esc = savedWords.map(function (w) { return w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); });
-    try { savedWordRe = new RegExp('(^|[^\\p{L}\\p{M}])(' + esc.join('|') + ')(?=$|[^\\p{L}\\p{M}])', 'giu'); } catch (e) { savedWordRe = null; }
-    return savedWordRe;
+  var savedWordsSet = null;
+  var savedMultiWords = [];
+  var WORD_TOKEN_RE = /\p{L}[\p{L}\p{M}]*/gu;
+  function rebuildSavedWordLookup() {
+    savedWordsSet = new Set();
+    savedMultiWords = [];
+    for (var i = 0; i < savedWords.length; i++) {
+      var w = savedWords[i].toLowerCase();
+      if (!w) continue;
+      if (/[^\p{L}\p{M}]/u.test(w)) savedMultiWords.push(w);
+      else savedWordsSet.add(w);
+    }
   }
   function drawWords(from, to) {
     var l = layer('yomu-words', 1);
     if (!savedWords.length) { l.innerHTML = ''; return; }
-    var re = wordRegex();
-    if (!re) return;
-    var items = [], m, count = 0;
+    if (!savedWordsSet) rebuildSavedWordLookup();
+    var items = [], count = 0;
     if (from == null) from = firstVisibleOffset();
     if (to == null) to = lastVisibleOffset();
     // Only the text around the page: a whole book would be rebuilt on every page turn otherwise.
     var lo = Math.max(0, from - 4000), hi = Math.min(nodes().total, to + 4000);
     var part = textBetween(lo, hi);
-    re.lastIndex = 0;
-    while ((m = re.exec(part)) && count < 400) {
-      var s = lo + m.index + m[1].length;
-      items.push({ start: s, end: s + m[2].length, style: 'yomu-word' });
-      count++;
+    if (savedWordsSet.size > 0) {
+      var m;
+      WORD_TOKEN_RE.lastIndex = 0;
+      while ((m = WORD_TOKEN_RE.exec(part)) && count < 400) {
+        if (savedWordsSet.has(m[0].toLowerCase())) {
+          var s = lo + m.index;
+          items.push({ start: s, end: s + m[0].length, style: 'yomu-word' });
+          count++;
+        }
+      }
+    }
+    if (savedMultiWords.length > 0 && count < 400) {
+      var lower = part.toLowerCase();
+      for (var i = 0; i < savedMultiWords.length && count < 400; i++) {
+        var phrase = savedMultiWords[i], pos = 0;
+        while ((pos = lower.indexOf(phrase, pos)) >= 0 && count < 400) {
+          items.push({ start: lo + pos, end: lo + pos + phrase.length, style: 'yomu-word' });
+          count++;
+          pos += phrase.length;
+        }
+      }
     }
     drawRanges(l, items, 'yomu-wordmark');
   }
@@ -1256,7 +1310,7 @@
       if (window.visualViewport && window.visualViewport.scale > 1.05) return;
       dropPendingTap();
       var forward = dx < 0;
-      if (cfg.rtl) forward = !forward;
+      if (isRtlDoc()) forward = !forward;
       if (forward) next(); else prev();
     }
   }
@@ -1409,12 +1463,13 @@
   function ensureVisible(off) {
     var sec = currentSection();
     var g = isSectioned() && sec ? sec.start + off : off;
-    if (cfg.paged && !cfg.vertical) {
-      var rc = rectOfOffset(g);
+    var rc = rectOfOffset(g);
+    if (cfg.vertical) {
+      if (rc.left < 0 || rc.right > pageW) se.scrollLeft = se.scrollLeft + rc.right - pageW + (cfg.marginH || 20);
+    } else if (cfg.paged) {
       if (rc.left < 0 || rc.left > pageW || rc.top < 0 || rc.top > pageH) goToGlobal(g, true);
     } else {
-      var r = rectOfOffset(g);
-      if (r.top < 0 || r.bottom > pageH - 20) se.scrollTop = se.scrollTop + r.top - (cfg.marginV || 28);
+      if (rc.top < 0 || rc.bottom > pageH - 20) se.scrollTop = se.scrollTop + rc.top - (cfg.marginV || 28);
     }
   }
 
@@ -1430,6 +1485,7 @@
     goToAnchor: goToAnchor,
     goToChapter: goToChapter,
     chapterStep: chapterStep,
+    setOption: function (k, v) { cfg[k] = v; },
     setConfig: function (c, css) {
       var keep = ready ? firstVisibleOffset() : null;
       var local = ready && isSectioned() ? toLocal(keep) : null;
@@ -1454,7 +1510,7 @@
       if (start != null && scroll) ensureVisible(start);
       drawAll();
     },
-    setSavedWords: function (list) { savedWords = (list || []).filter(function (w) { return w && w.length > 1; }).slice(0, 3000); savedWordRe = null; drawAll(); },
+    setSavedWords: function (list) { savedWords = (list || []).filter(function (w) { return w && w.length > 1; }).slice(0, 3000); savedWordRe = null; savedWordsSet = null; drawAll(); },
     clearSelection: clearSelection,
     select: select,
     expand: expand,
@@ -1485,7 +1541,16 @@
       var base = isSectioned() && sec ? sec.start : 0;
       return textBetween(base + s, base + e);
     },
-    scrollStep: function (px) { if (cfg.paged && !cfg.vertical) return; var before = se.scrollTop; se.scrollTop += px; if (se.scrollTop === before && px > 0) B.onEdge('next'); else reportLater(); },
+    scrollStep: function (px) {
+      if (cfg.vertical) {
+        var beforeX = se.scrollLeft;
+        se.scrollLeft -= px;
+        if (se.scrollLeft === beforeX && px > 0) B.onEdge('next'); else reportLater();
+        return;
+      }
+      if (cfg.paged) return;
+      var before = se.scrollTop; se.scrollTop += px; if (se.scrollTop === before && px > 0) B.onEdge('next'); else reportLater();
+    },
     state: function () { return json({ page: currentPage(), pages: pageCount(), progression: progression(), offset: firstVisibleOffset(), total: nodes().total }); }
   };
 
@@ -1496,7 +1561,7 @@
       invalidate();
       var t = cfg.target || {};
       var ch = cfg.chapter != null ? cfg.chapter : 0;
-      if (t.anchor && goToAnchor(t.anchor)) { /* positioned */ }
+      if (t.anchor && goToAnchor(t.anchor, ch)) { /* positioned */ }
       else if (t.offset != null) goToOffset(t.offset, false, ch);
       else if (t.progression != null) {
         if (isSectioned()) {
@@ -1507,25 +1572,23 @@
         }
       }
       ready = true;
-      setTimeout(function () {
+      requestAnimationFrame(function () {
         lastReport = '';
         report();
         var info = layoutInfo();
         B.onReady(json({ pages: info.pages || pageCount(), total: nodes().total, starts: info.starts }));
-        if (isSectioned() && info.starts.length) B.onLayout(json(info));
         // Fill the feed around the opened chapter: below first, then a little above, so scrolling never runs out.
-        if (isStrip() && !cfg.book) setTimeout(function () { stripFill(); }, 100);
-      }, 40);
+        if (isStrip() && !cfg.book) setTimeout(function () { stripFill(); }, 60);
+      });
     };
-    var fontsReady = document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve();
-    // A whole book may hold hundreds of illustrations: waiting for all of them would delay the first page by seconds.
-    // Fonts (which change line breaks) are waited for; pictures that arrive later re-anchor the page below.
-    var loaded = cfg.book
-      ? (document.readyState === 'loading'
-        ? new Promise(function (res) { document.addEventListener('DOMContentLoaded', res, { once: true }); setTimeout(res, 1200); })
-        : Promise.resolve())
-      : (document.readyState === 'complete' ? Promise.resolve() : new Promise(function (res) { window.addEventListener('load', res, { once: true }); setTimeout(res, 2500); }));
-    Promise.all([fontsReady, loaded]).then(function () { applyLayout(); setTimeout(go, 30); });
+    var fontsReady = document.fonts && document.fonts.ready
+      ? Promise.race([document.fonts.ready, new Promise(function (res) { setTimeout(res, 400); })])
+      : Promise.resolve();
+    // Never block first-frame display on slow external/large images; fonts (bounded) are waited for, and late images re-anchor below.
+    var loaded = document.readyState === 'loading'
+      ? new Promise(function (res) { document.addEventListener('DOMContentLoaded', res, { once: true }); setTimeout(res, 800); })
+      : Promise.resolve();
+    Promise.all([fontsReady, loaded]).then(function () { requestAnimationFrame(go); });
     if (cfg.book) {
       // A late picture changes the line breaks above it: keep the same text on screen and send the new page map.
       var imageLoaded = debounce(function () {
@@ -1553,14 +1616,20 @@
     document.addEventListener('touchcancel', clearPull, { passive: true });
     document.addEventListener('click', onClick, true);
     window.addEventListener('scroll', function () { if (!cfg.paged || cfg.vertical) reportScroll(); stripManage(); }, { passive: true });
-    window.addEventListener('resize', debounce(function () {
-      var keep = firstVisibleOffset();
+    var pendingResizeKeep = null;
+    var handleResize = debounce(function () {
+      var keep = pendingResizeKeep != null ? pendingResizeKeep : firstVisibleOffset();
+      pendingResizeKeep = null;
       applyLayout(); invalidatePages();
       setTimeout(function () {
         goToGlobal(keep, false);
         if (isSectioned()) B.onLayout(json(layoutInfo()));
       }, 120);
-    }, 200));
+    }, 200);
+    window.addEventListener('resize', function () {
+      if (pendingResizeKeep == null && ready) pendingResizeKeep = firstVisibleOffset();
+      handleResize();
+    });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();

@@ -57,4 +57,46 @@ class AppErrorTest {
         assertTrue(AppError.from(IOException("write failed: ENOSPC (No space left on device)")) is AppError.NoSpace)
         assertTrue(AppError.from(IllegalStateException("Page 2 failed", IOException("No space left on device"))) is AppError.NoSpace)
     }
+
+    @Test
+    fun `online dns, connection refused and ssl failures get specific diagnostic types`() {
+        val prevOnline = AppError.isOnlineProvider
+        try {
+            AppError.isOnlineProvider = { true }
+            val dns = AppError.from(UnknownHostException("Unable to resolve host \"api.mangadex.org\": No address associated with hostname"))
+            assertTrue(dns is AppError.DnsFailure)
+            assertEquals("api.mangadex.org", (dns as AppError.DnsFailure).host)
+
+            val refused = AppError.from(java.net.ConnectException("Failed to connect to ranobelib.me/1.2.3.4:443"))
+            assertTrue(refused is AppError.ConnectionBlocked)
+
+            val ssl = AppError.from(javax.net.ssl.SSLHandshakeException("Chain validation failed for https://example.org/ch"))
+            assertTrue(ssl is AppError.SslError)
+            assertEquals("example.org", (ssl as AppError.SslError).host)
+
+            val sslJavaClass = AppError.from(javax.net.ssl.SSLHandshakeException("java.security.cert.CertPathValidatorException: Trust anchor not found"))
+            assertTrue(sslJavaClass is AppError.SslError)
+            assertEquals(null, (sslJavaClass as AppError.SslError).host)
+        } finally {
+            AppError.isOnlineProvider = prevOnline
+        }
+    }
+
+    @Test
+    fun `diagnostic exception preserves source context without hiding underlying error`() {
+        val ctx = ErrorDiagnosticContext(
+            sourceName = "RanobeLib",
+            stage = "pages",
+            url = "https://api.lib.social/api/manga/1/chapters",
+            durationMs = 1_450L,
+        )
+        val wrapped = DiagnosticException(ctx, IOException("HTTP 503 for https://api.lib.social/api/manga/1/chapters"))
+        val mapped = AppError.from(wrapped)
+        assertTrue(mapped is AppError.Http)
+        assertEquals(503, (mapped as AppError.Http).code)
+        assertEquals("RanobeLib", mapped.diagnostic?.sourceName)
+        assertEquals("pages", mapped.diagnostic?.stage)
+        assertEquals("api.lib.social", mapped.diagnostic?.effectiveHost)
+        assertEquals(1_450L, mapped.diagnostic?.durationMs)
+    }
 }

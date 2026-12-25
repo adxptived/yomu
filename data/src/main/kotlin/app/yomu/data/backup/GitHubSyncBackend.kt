@@ -36,12 +36,17 @@ import java.util.Base64
  * GitHub rejects files over 100 MiB, so a larger book is refused with a clear error (a per-book problem only).
  */
 class GitHubSyncBackend(
-    private val client: OkHttpClient,
+    rawClient: OkHttpClient,
     private val token: String,
     repository: String,
     private val api: String = API,
     private val maxBookBytes: Long = MAX_BOOK_BYTES,
 ) : SyncBackend, TrackLinkTransport, FolderFilesTransport {
+    private val client: OkHttpClient = rawClient.newBuilder()
+        .cookieJar(okhttp3.CookieJar.NO_COOKIES)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
     private val repo: String = parseRepository(repository) ?: throw IOException("Invalid GitHub repository: use owner/name")
     override val id: String = "github:${repo.lowercase()}"
 
@@ -107,11 +112,21 @@ class GitHubSyncBackend(
         }
     }
 
-    // Before anything is read or written the repository is checked (private, writable), once per backend instance.
+    // Before anything is read or written the repository is checked (private, writable).
+    // For the production GitHub API endpoint, cache positive checks for 24h across backend instances.
     @Volatile private var checked = false
 
     private suspend fun ensureChecked() {
-        if (!checked) { check(); checked = true }
+        if (checked) return
+        val cacheKey = if (api == API) "$repo|${token.hashCode()}" else null
+        val now = System.currentTimeMillis()
+        if (cacheKey != null && (checkedRepos[cacheKey] ?: 0L) > now) {
+            checked = true
+            return
+        }
+        check()
+        checked = true
+        if (cacheKey != null) checkedRepos[cacheKey] = now + CHECK_TTL_MS
     }
 
     override suspend fun read(): SyncFile? = withContext(Dispatchers.IO) {
@@ -144,7 +159,8 @@ class GitHubSyncBackend(
         val size = file.length()
         if (size > maxBookBytes) throw IOException("The book is larger than the ${maxBookBytes / (1024 * 1024)} MB per-file limit of GitHub")
         ensureChecked()
-        if (meta(name) == null) {
+        val existingMeta = meta(name)
+        if (existingMeta == null) {
             // Every Contents write is a commit on the branch: one racing with another device's commit gets a 409 even
             // though this path is new. Such a race clears on its own, so it is retried a few times.
             var attempt = 0
@@ -161,6 +177,11 @@ class GitHubSyncBackend(
                 if (!retry) break
                 delay(attempt * 1_000L)
             }
+        }
+        if (app.yomu.core.network.DataSaver.active) {
+            // On metered Data Saver, confirm blob metadata size instead of re-downloading the entire book over cellular.
+            val verified = existingMeta ?: meta(name)
+            if (verified != null && verified.size == size) return@withContext
         }
         readBook(sha256) { input -> BookFileSync.verifyStream(input, sha256, size) }
     }
@@ -208,6 +229,8 @@ class GitHubSyncBackend(
         /** GitHub refuses files over 100 MiB. */
         const val MAX_BOOK_BYTES = 100L * 1024 * 1024
         private const val UPLOAD_ATTEMPTS = 3
+        private const val CHECK_TTL_MS = 24L * 60L * 60L * 1000L
+        private val checkedRepos = java.util.concurrent.ConcurrentHashMap<String, Long>()
         private const val BOOK_INDEX = "yomu-books.json"
         private const val FOLDER_INDEX = "yomu-folders.json"
         private val SHA256 = Regex("[0-9a-f]{64}")

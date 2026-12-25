@@ -425,6 +425,24 @@ class AppSettings(
     /** On mobile data: fewer pages preloaded, no automatic downloads (new chapters, chapters ahead). */
     val dataSaver = bool("data_saver", false)
 
+    /** Data saver activation mode: OFF, MOBILE_ONLY, ALWAYS (empty = fall back to legacy [dataSaver]). */
+    val dataSaverMode = string("data_saver_mode", "")
+
+    /** Data saver preset: BALANCED, STRICT, CUSTOM. */
+    val dataSaverPreset = string("data_saver_preset", "BALANCED")
+
+    /** Cover policy when data saver is active: ALWAYS, WIFI_ONLY, CACHE_ONLY (empty = fall back to [coversOnMobile]). */
+    val dataSaverCovers = string("data_saver_covers", "")
+
+    /** Reader preload cap when data saver is active: STANDARD, ONE_PAGE, OFF. */
+    val dataSaverPreload = string("data_saver_preload", "ONE_PAGE")
+
+    /** Prefer compressed images (MangaDex data-saver, Save-Data: on, smaller cover decode) while data saver is active. */
+    val dataSaverLowQuality = bool("data_saver_low_quality", true)
+
+    /** Pause automatic downloads, background metadata auto-match, and hub warmups while data saver is active. */
+    val dataSaverPauseBackground = bool("data_saver_pause_background", true)
+
     /** Covers are loaded over mobile data (otherwise only covers already cached are shown there). */
     val coversOnMobile = bool("covers_on_mobile", true)
 
@@ -744,6 +762,76 @@ class AppSettings(
 
     suspend fun resetAll() {
         store.editOffMain { it.clear() }
+    }
+
+    /** Atomically switches the Data Saver mode (`OFF`, `MOBILE_ONLY`, `ALWAYS`) and mirrors legacy `dataSaver`. */
+    suspend fun setDataSaverMode(mode: String) {
+        val normalized = mode.uppercase()
+        store.editOffMain { p ->
+            p[dataSaverMode.key] = normalized
+            p[dataSaver.key] = normalized != "OFF"
+            if (normalized != "OFF" && p[dataSaverCovers.key].isNullOrEmpty()) {
+                val preset = (p[dataSaverPreset.key] ?: "BALANCED").uppercase()
+                val defaultCover = if (preset == "STRICT") "CACHE_ONLY" else "WIFI_ONLY"
+                p[dataSaverCovers.key] = defaultCover
+                p[coversOnMobile.key] = false
+            }
+        }
+    }
+
+    /** Applies a Telegram-style Data Saver preset (`BALANCED` or `STRICT`) and mirrors legacy `coversOnMobile`. */
+    suspend fun applyDataSaverPreset(preset: String) {
+        val normalized = preset.uppercase()
+        store.editOffMain { p ->
+            p[dataSaverPreset.key] = normalized
+            when (normalized) {
+                "STRICT" -> {
+                    p[dataSaverCovers.key] = "CACHE_ONLY"
+                    p[coversOnMobile.key] = false
+                    p[dataSaverPreload.key] = "OFF"
+                    p[dataSaverLowQuality.key] = true
+                    p[dataSaverPauseBackground.key] = true
+                }
+                "BALANCED" -> {
+                    p[dataSaverCovers.key] = "WIFI_ONLY"
+                    p[coversOnMobile.key] = false
+                    p[dataSaverPreload.key] = "ONE_PAGE"
+                    p[dataSaverLowQuality.key] = true
+                    p[dataSaverPauseBackground.key] = true
+                }
+            }
+        }
+    }
+
+    /** Updates an individual Data Saver policy knob and marks the preset as `CUSTOM`. */
+    suspend fun setDataSaverCovers(policy: String) {
+        val normalized = policy.uppercase()
+        store.editOffMain { p ->
+            p[dataSaverCovers.key] = normalized
+            p[coversOnMobile.key] = normalized == "ALWAYS"
+            p[dataSaverPreset.key] = "CUSTOM"
+        }
+    }
+
+    suspend fun setDataSaverPreload(policy: String) {
+        store.editOffMain { p ->
+            p[dataSaverPreload.key] = policy.uppercase()
+            p[dataSaverPreset.key] = "CUSTOM"
+        }
+    }
+
+    suspend fun setDataSaverLowQuality(enabled: Boolean) {
+        store.editOffMain { p ->
+            p[dataSaverLowQuality.key] = enabled
+            p[dataSaverPreset.key] = "CUSTOM"
+        }
+    }
+
+    suspend fun setDataSaverPauseBackground(enabled: Boolean) {
+        store.editOffMain { p ->
+            p[dataSaverPauseBackground.key] = enabled
+            p[dataSaverPreset.key] = "CUSTOM"
+        }
     }
 
     companion object {

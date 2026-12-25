@@ -110,6 +110,54 @@ class YouTubeVideoStreamTest {
     }
 
     @Test
+    fun dataSaverPrefersLowerBitrateOpusAndExcludesMuxedVideo() {
+        val response = buildJsonObject {
+            putJsonObject("streamingData") {
+                put("hlsManifestUrl", "https://video.example/master.m3u8")
+                putJsonArray("formats") {
+                    add(
+                        buildJsonObject {
+                            put("itag", 18)
+                            put("url", "https://video.example/muxed360.mp4")
+                            put("mimeType", "video/mp4")
+                            put("height", 360)
+                        },
+                    )
+                }
+                putJsonArray("adaptiveFormats") {
+                    add(
+                        buildJsonObject {
+                            put("itag", 140)
+                            put("url", "https://video.example/audio128.m4a")
+                            put("mimeType", "audio/mp4; codecs=\"mp4a.40.2\"")
+                            put("bitrate", 128_000)
+                        },
+                    )
+                    add(
+                        buildJsonObject {
+                            put("itag", 249)
+                            put("url", "https://video.example/audio48.webm")
+                            put("mimeType", "audio/webm; codecs=\"opus\"")
+                            put("bitrate", 48_000)
+                        },
+                    )
+                    add(
+                        buildJsonObject {
+                            put("itag", 251)
+                            put("url", "https://video.example/audio160.webm")
+                            put("mimeType", "audio/webm; codecs=\"opus\"")
+                            put("bitrate", 160_000)
+                        },
+                    )
+                }
+            }
+        }
+        val candidates = YouTubeClient.candidates(response, sampleHeaders, preferVideo = false, dataSaver = true)
+        assertTrue(candidates.all { it.audioOnly })
+        assertEquals("https://video.example/audio48.webm", candidates.first().url)
+    }
+
+    @Test
     fun videoModeReturnsHlsAndPairedAvc1StreamsUpTo1080p() {
         val candidates = YouTubeClient.candidates(samplePlayerResponse(), sampleHeaders, preferVideo = true)
 

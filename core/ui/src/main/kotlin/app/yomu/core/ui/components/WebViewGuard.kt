@@ -114,16 +114,24 @@ object WebViewLocaleFix {
 object WebViewSupport {
     private const val PACKAGE = "com.google.android.webview"
 
+    @Volatile
+    private var cachedAvailable: Boolean? = null
+
     /**
      * Creating a WebView throws when Android System WebView is missing, disabled or in the middle of an update;
      * loading the cookie store needs the same provider and fails the same way, without creating a view.
      */
-    fun isAvailable(context: Context): Boolean = try {
-        WebViewLocaleFix.guardLocale(context) { CookieManager.getInstance() }
-        true
-    } catch (e: Throwable) {
-        Timber.w(e, "WebView is not available")
-        false
+    fun isAvailable(context: Context, forceRecheck: Boolean = false): Boolean {
+        if (!forceRecheck && cachedAvailable == true) return true
+        return try {
+            WebViewLocaleFix.guardLocale(context) { CookieManager.getInstance() }
+            cachedAvailable = true
+            true
+        } catch (e: Throwable) {
+            Timber.w(e, "WebView is not available")
+            cachedAvailable = false
+            false
+        }
     }
 
     fun openStore(context: Context) {
@@ -163,7 +171,7 @@ fun RequireWebView(modifier: Modifier = Modifier, content: @Composable () -> Uni
             modifier = Modifier.padding(top = Dimens.s),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s), modifier = Modifier.padding(top = Dimens.l)) {
-            YomuSecondaryButton(onClick = { available = WebViewSupport.isAvailable(context) }) { Text(stringResource(R.string.retry)) }
+            YomuSecondaryButton(onClick = { available = WebViewSupport.isAvailable(context, forceRecheck = true) }) { Text(stringResource(R.string.retry)) }
             GlassButton(onClick = { WebViewSupport.openStore(context) }) { Text(stringResource(R.string.webview_missing_store)) }
         }
     }

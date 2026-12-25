@@ -294,12 +294,91 @@ class DictionaryRepository(
         return DictEntry(headword, reading, pos, ipa, defs, ex, dict)
     }
 
+    private data class CachedOnlineLookup(val result: LookupResult?, val storedAtMs: Long)
+    private val onlineCache = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<String, CachedOnlineLookup>(128, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedOnlineLookup>?): Boolean =
+                size > MAX_ONLINE_CACHE_ENTRIES
+        },
+    )
+
+    private fun onlineCacheFile(key: String): java.io.File {
+        val dir = java.io.File(context.cacheDir, "dict-online").apply { mkdirs() }
+        val hash = java.security.MessageDigest.getInstance("SHA-1").digest(key.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        return java.io.File(dir, "$hash.json")
+    }
+
+    private fun readDiskOnlineCache(key: String, now: Long): CachedOnlineLookup? = runCatching {
+        val f = onlineCacheFile(key)
+        if (!f.isFile) return null
+        val root = json.parseToJsonElement(f.readText()).jsonObject
+        val storedAt = root["storedAt"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: return null
+        val miss = root["miss"]?.jsonPrimitive?.contentOrNull == "true"
+        val ttl = if (miss) ONLINE_NEGATIVE_TTL_MS else ONLINE_CACHE_TTL_MS
+        if (now - storedAt >= ttl) {
+            f.delete()
+            return null
+        }
+        if (miss) return CachedOnlineLookup(null, storedAt)
+        val head = root["headword"]?.jsonPrimitive?.contentOrNull
+        val query = root["query"]?.jsonPrimitive?.contentOrNull ?: ""
+        val entries = (root["entries"] as? JsonArray).orEmpty().mapNotNull { el ->
+            val o = el as? JsonObject ?: return@mapNotNull null
+            DictEntry(
+                headword = o["headword"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null,
+                partOfSpeech = o["pos"]?.jsonPrimitive?.contentOrNull,
+                ipa = o["ipa"]?.jsonPrimitive?.contentOrNull,
+                definitions = (o["defs"] as? JsonArray).orEmpty().mapNotNull { it.jsonPrimitive.contentOrNull },
+                examples = (o["ex"] as? JsonArray).orEmpty().mapNotNull { it.jsonPrimitive.contentOrNull },
+                dictionary = o["dict"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            )
+        }
+        CachedOnlineLookup(LookupResult(query, head, entries, online = true), storedAt)
+    }.getOrNull()
+
+    private fun writeDiskOnlineCache(key: String, result: LookupResult?, now: Long) = runCatching {
+        val f = onlineCacheFile(key)
+        val payload = kotlinx.serialization.json.buildJsonObject {
+            put("storedAt", kotlinx.serialization.json.JsonPrimitive(now))
+            put("miss", kotlinx.serialization.json.JsonPrimitive(result == null))
+            if (result != null) {
+                put("query", kotlinx.serialization.json.JsonPrimitive(result.query))
+                result.matched?.let { put("headword", kotlinx.serialization.json.JsonPrimitive(it)) }
+                put("entries", kotlinx.serialization.json.buildJsonArray {
+                    result.entries.forEach { e ->
+                        add(kotlinx.serialization.json.buildJsonObject {
+                            put("headword", kotlinx.serialization.json.JsonPrimitive(e.headword))
+                            e.partOfSpeech?.let { put("pos", kotlinx.serialization.json.JsonPrimitive(it)) }
+                            e.ipa?.let { put("ipa", kotlinx.serialization.json.JsonPrimitive(it)) }
+                            put("dict", kotlinx.serialization.json.JsonPrimitive(e.dictionary))
+                            put("defs", kotlinx.serialization.json.buildJsonArray { e.definitions.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } })
+                            put("ex", kotlinx.serialization.json.buildJsonArray { e.examples.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } })
+                        })
+                    }
+                })
+            }
+        }.toString()
+        f.writeText(payload)
+    }
+
     private suspend fun online(word: String, lang: String): LookupResult? {
         val w = word.trim().lowercase()
-        if (lang == "en") {
-            freeDictionary(w)?.let { return it }
+        val key = "$lang|$w"
+        val now = System.currentTimeMillis()
+        onlineCache[key]?.let { cached ->
+            val ttl = if (cached.result == null) ONLINE_NEGATIVE_TTL_MS else ONLINE_CACHE_TTL_MS
+            if (now - cached.storedAtMs < ttl) return cached.result
+            onlineCache.remove(key)
         }
-        return wiktionary(w, lang)
+        readDiskOnlineCache(key, now)?.let { cached ->
+            onlineCache[key] = cached
+            return cached.result
+        }
+        val found = (if (lang == "en") freeDictionary(w) else null) ?: wiktionary(w, lang)
+        onlineCache[key] = CachedOnlineLookup(found, now)
+        writeDiskOnlineCache(key, found, now)
+        return found
     }
 
     private suspend fun freeDictionary(word: String): LookupResult? {
@@ -355,5 +434,8 @@ class DictionaryRepository(
     companion object {
         const val BATCH = 2000
         private val STAR_DICT_SUFFIXES = listOf(".ifo", ".idx", ".idx.gz", ".dict", ".dict.dz", ".dict.gz")
+        private const val MAX_ONLINE_CACHE_ENTRIES = 256
+        private const val ONLINE_CACHE_TTL_MS = 30L * 24 * 60 * 60 * 1000
+        private const val ONLINE_NEGATIVE_TTL_MS = 24L * 60 * 60 * 1000
     }
 }

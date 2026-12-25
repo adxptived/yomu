@@ -9,6 +9,8 @@ import app.yomu.source.SItem
 import app.yomu.source.SourceContent
 import app.yomu.source.SourceException
 import app.yomu.source.Status
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
@@ -59,7 +61,7 @@ class NovelBinSource(override val baseUrl: String = "https://novelbin.com") : Ht
                 url = relative(a.absUrl("href")),
                 title = a.attr("title").ifBlank { a.text() },
                 author = row.selectFirst("span.author")?.text()?.trim()?.ifBlank { null },
-                thumbnailUrl = cover(row.selectFirst("img[src], img[data-src]")),
+                thumbnailUrl = cover(row.selectFirst("img[src], img[data-src]"), full = true),
                 type = SourceContent.NOVEL,
                 language = lang,
             )
@@ -67,6 +69,12 @@ class NovelBinSource(override val baseUrl: String = "https://novelbin.com") : Ht
         val pagination = doc.selectFirst("ul.pagination")
         val hasNext = pagination?.selectFirst("li.next:not(.disabled) a, li.last:not(.disabled) a") != null
         return ItemsPage(items, hasNext)
+    }
+
+    override suspend fun getDetailsAndChapters(item: SItem): Pair<SItem, List<SChapter>> = coroutineScope {
+        val details = async { getDetails(item) }
+        val chapters = async { getChapters(item) }
+        details.await() to chapters.await()
     }
 
     override suspend fun getDetails(item: SItem): SItem {
@@ -88,7 +96,7 @@ class NovelBinSource(override val baseUrl: String = "https://novelbin.com") : Ht
                 "completed" in statusText -> Status.COMPLETED
                 else -> Status.UNKNOWN
             },
-            thumbnailUrl = cover(doc.selectFirst("div.book img[src]")) ?: doc.selectFirst("meta[property=og:image]")?.attr("content") ?: item.thumbnailUrl,
+            thumbnailUrl = cover(doc.selectFirst("div.book img[src]"), full = true) ?: doc.selectFirst("meta[property=og:image]")?.attr("content") ?: item.thumbnailUrl,
             initialized = true,
         )
     }
@@ -118,11 +126,11 @@ class NovelBinSource(override val baseUrl: String = "https://novelbin.com") : Ht
 
     private fun relative(url: String): String = url.removePrefix(baseUrl).ifBlank { url }
 
-    private fun cover(img: Element?): String? {
+    private fun cover(img: Element?, full: Boolean = false): String? {
         if (img == null) return null
         val src = img.absUrl("data-src").ifBlank { img.absUrl("src") }.ifBlank { return null }
-        // Lists use 80×113 thumbnails; the same path without the size is the full cover.
-        return src.replace(Regex("/novel_\\d+_\\d+/"), "/novel/")
+        // Keep thumbnails in lists to save mobile data; expand to the full cover only on the details screen.
+        return if (full) src.replace(COVER_SIZE_REGEX, "/novel/") else src
     }
 
     companion object {
@@ -156,6 +164,7 @@ class NovelBinSource(override val baseUrl: String = "https://novelbin.com") : Ht
             "Yuri" to "yuri",
         )
         private val NUMBER = Regex("""(?i)chapter\s*(\d+(?:\.\d+)?)""")
+        private val COVER_SIZE_REGEX = Regex("/novel_\\d+_\\d+/")
 
         fun chapterNumber(title: String): Float = NUMBER.find(title)?.groupValues?.get(1)?.toFloatOrNull() ?: -1f
 
