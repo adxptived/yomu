@@ -599,6 +599,7 @@
     <string name="set_update_auto">Check automatically</string>
     <string name="set_update_auto_sum">Checks GitHub once a day at startup. A dot on Settings tells about a new version</string>
     <string name="set_update_skip">Skip this version</string>
+    <string name="set_update_skip_short">Skip</string>
     <string name="set_update_skip_clear">Clear skipped version</string>
     <string name="set_update_skipped">Skipped version: %1$s</string>
     <string name="set_update_downloading">Downloading %1$s…</string>

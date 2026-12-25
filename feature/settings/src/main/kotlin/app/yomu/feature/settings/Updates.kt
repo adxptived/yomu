@@ -900,7 +900,7 @@ object ReleaseNotes {
         .trim()
 
     private val STOP =
-        listOf("### Установка / Install", "## What's Changed", "**Full Changelog**", "## New Contributors")
+        listOf("### Install", "### Установка / Install", "## What's Changed", "**Full Changelog**", "## New Contributors")
     private val BULLET = Regex("""^([-*+]|\d+[.)])\s+""")
     private val RULE = Regex("""^([-*_]\s*){3,}$""")
     private val IMAGE = Regex("""!\[[^\]]*]\([^)]*\)""")

@@ -5,34 +5,41 @@ import android.os.Build
 import android.text.format.Formatter
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Source
+import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material.icons.outlined.Tune
 import app.yomu.core.ui.components.ExpressiveLoadingIndicator
 import app.yomu.core.ui.components.YomuCircularProgress
 import androidx.compose.material3.Icon
@@ -53,12 +60,20 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -237,7 +252,6 @@ private fun UpdateItem(updates: AppUpdates, version: String, timeFormat: String)
  * The release found by a check: its notes and "Download and install". Shown by [SettingsScreen] over any section, so the
  * card on the settings root can open it too, and by the app shell when the top-bar update badge is tapped.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun UpdateDialog(release: ReleaseInfo, updates: AppUpdates) {
     val uri = LocalUriHandler.current
@@ -276,16 +290,49 @@ fun UpdateDialog(release: ReleaseInfo, updates: AppUpdates) {
                     }
                     notes.forEach { block ->
                         when (block.kind) {
-                            NoteBlock.Kind.HEADING -> Text(
-                                block.text,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary,
+                            NoteBlock.Kind.HEADING -> Row(
                                 modifier = Modifier.padding(top = Dimens.s),
-                            )
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+                            ) {
+                                releaseHeadingIcon(block.text)?.let { icon ->
+                                    Icon(
+                                        icon,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                                Text(
+                                    block.text,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
                             NoteBlock.Kind.BULLET -> Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
                                 Text("•", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-                                Text(block.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                                val sep = block.text.indexOf(" — ")
+                                if (sep > 0) {
+                                    Text(
+                                        buildAnnotatedString {
+                                            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)) {
+                                                append(block.text.substring(0, sep))
+                                            }
+                                            append(block.text.substring(sep))
+                                        },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                } else {
+                                    Text(
+                                        block.text,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
                             }
                             NoteBlock.Kind.TEXT -> Text(block.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             NoteBlock.Kind.NOTE -> Box(
@@ -346,6 +393,17 @@ fun UpdateDialog(release: ReleaseInfo, updates: AppUpdates) {
                                 )
                             }
                         }
+                        if (release.apkUrl != null) {
+                            GlassIconButton(
+                                onClick = { updates.dismissDialog(); runCatching { uri.openUri(release.pageUrl) } },
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Outlined.OpenInNew,
+                                    contentDescription = stringResource(R.string.set_update_page),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
                     }
                 }
                 Box(
@@ -358,23 +416,99 @@ fun UpdateDialog(release: ReleaseInfo, updates: AppUpdates) {
             }
             Spacer(Modifier.height(Dimens.xs))
             val hide = LocalSheetDismiss.current ?: updates::dismissDialog
-            FlowRow(
+            val skipFull = stringResource(R.string.set_update_skip)
+            Row(
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (release.apkUrl != null) {
-                    YomuSecondaryButton(onClick = { updates.dismissDialog(); runCatching { uri.openUri(release.pageUrl) } }) { Text(stringResource(R.string.set_update_page)) }
+                Row(
+                    Modifier
+                        .weight(0.9f)
+                        .height(48.dp)
+                        .glassFinish(GlassFinishRole.Tool, CircleShape),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clickable(role = Role.Button, onClick = hide)
+                            .padding(horizontal = Dimens.xs),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            stringResource(R.string.set_later),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Box(
+                        Modifier
+                            .width(1.dp)
+                            .height(20.dp)
+                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)),
+                    )
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .semantics { contentDescription = skipFull }
+                            .clickable(role = Role.Button, onClick = { updates.skipVersion(release) })
+                            .padding(horizontal = Dimens.xs),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            stringResource(R.string.set_update_skip_short),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
-                YomuSecondaryButton(onClick = { updates.skipVersion(release) }) { Text(stringResource(R.string.set_update_skip)) }
-                YomuSecondaryButton(onClick = hide) { Text(stringResource(R.string.set_later)) }
                 if (release.apkUrl != null) {
-                    GlassButton(accent = true, onClick = { updates.download(release) }) { Text(stringResource(R.string.set_update_download)) }
+                    GlassButton(
+                        accent = true,
+                        onClick = { updates.download(release) },
+                        modifier = Modifier.weight(1.2f).heightIn(min = 48.dp),
+                    ) {
+                        Text(
+                            stringResource(R.string.set_update_download),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 } else {
-                    GlassButton(accent = true, onClick = { updates.dismissDialog(); runCatching { uri.openUri(release.pageUrl) } }) { Text(stringResource(R.string.set_update_open_page)) }
+                    GlassButton(
+                        accent = true,
+                        onClick = { updates.dismissDialog(); runCatching { uri.openUri(release.pageUrl) } },
+                        modifier = Modifier.weight(1.2f).heightIn(min = 48.dp),
+                    ) {
+                        Text(
+                            stringResource(R.string.set_update_open_page),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
+    }
+}
+
+private fun releaseHeadingIcon(heading: String): ImageVector? {
+    val key = heading.trim().lowercase()
+    return when {
+        key.startsWith("added") || key.startsWith("new") || key.startsWith("добавлено") || key.startsWith("новое") -> Icons.Outlined.AutoAwesome
+        key.startsWith("improved") || key.startsWith("changed") || key.startsWith("updated") || key.startsWith("улучшено") || key.startsWith("изменено") -> Icons.Outlined.Tune
+        key.startsWith("fixed") || key.startsWith("bug") || key.startsWith("исправлено") -> Icons.Outlined.BugReport
+        key.startsWith("removed") || key.startsWith("deprecated") || key.startsWith("удалено") -> Icons.Outlined.DeleteOutline
+        key.startsWith("security") || key.startsWith("безопасность") -> Icons.Outlined.Shield
+        key.startsWith("performance") || key.startsWith("speed") || key.startsWith("производительность") -> Icons.Outlined.Speed
+        else -> null
     }
 }
 

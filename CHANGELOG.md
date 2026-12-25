@@ -4,146 +4,146 @@ All notable changes to Yomu are documented in this file. Each version lists what
 
 ## 3.0.5
 
+A major update bringing custom ratings and tier lists, Audiobookshelf sync, expanded catalog sources, and noticeably faster startup and navigation across the app.
+
 ### Added
 
-- Flexible ratings and custom tier lists, plus shared favorites across Library and Catalog.
-- Audiobookshelf support with two-way listening progress sync and authenticated cover and stream playback.
-- Unified content sources with JSON Catalog Packs, OPDS 1.2/2.0 authentication, an Open Library template, removable built-in sources, opt-in podcast episode notifications, and an in-app Sources Guide.
-- Liquid panel swipe gestures and independent control themes in the reader.
+- **Flexible ratings & custom tier lists** — Rate books, manga, and audiobooks with your own scale and organize titles into custom tier lists.
+- **Shared favorites** — Starring a title now stays in sync across both your Library and Catalog.
+- **Audiobookshelf support** — Connect your Audiobookshelf server for two-way listening progress sync, authenticated covers, and direct audio streaming.
+- **Catalog Packs & expanded sources** — Import curated JSON Catalog Packs, sign in to password-protected OPDS catalogs, add Open Library from a ready-made template, and remove built-in sources you don't use.
+- **Podcast episode notifications** — Turn on optional notifications to get alerted when new episodes arrive from your subscribed feeds.
+- **In-app Sources Guide** — Added a built-in guide explaining how to add and manage catalogs, feeds, and extensions.
+- **Reader panel gestures & control themes** — Swipe to open or dismiss translucent reader panels, and style reader controls independently from the page theme.
 
-### Changed
+### Improved
 
-- Faster startup and snappier home tabs with preloaded local tab data, lighter paging and sorting, improved hub caching, WOFF2 fonts, and an updated baseline profile.
-- Redesigned the Now Playing mini-player as a floating Liquid Glass pill with live backdrop blur, alongside Liquid Glass sheets, crossfade screen transitions, 4-way snackbar dismissal, and radial menu blur.
-- Redesigned metadata matching (keeping manual picks safe from delayed matches), chapter swipe gestures, source browsing with chapter counts, and single-sheet Sync Wizard and extension details.
-- Simplified tracking sign-in, refreshed Settings cards and dropdown pickers, added a collapsible WebView glass bar, and paused off-screen looping animations to save battery.
+- **Faster startup & snappier tabs** — Yomu opens faster, and switching between Library, Catalog, and Activity feels much more responsive.
+- **Redesigned mini-player & frosted sheets** — The Now Playing mini-player is now a floating translucent pill with live background blur, paired with smoother frosted sheets, radial menus, and crossfade screen transitions.
+- **4-way alert dismissal** — Swipe snackbar notifications left, right, up, or down to dismiss them quickly.
+- **Smarter metadata matching** — Your manual metadata picks are now protected so delayed automatic matches never overwrite them.
+- **Better source browsing & chapter swipes** — Source lists show chapter counts at a glance, chapter swipe gestures feel more natural, and extension details and the Sync Wizard each open in a single streamlined sheet.
+- **Simpler tracker sign-in & refreshed Settings** — Connecting tracking accounts takes fewer steps, Settings cards and dropdown pickers are easier to scan, the built-in browser bar collapses while scrolling, and off-screen animations pause automatically to save battery.
 
 ### Fixed
 
-- Removed scroll ghost shadows in the reader, improved EPUB scrolling and DOCX layout, and fixed locale-aware number formatting.
-- Fixed duplicate metadata headers, duplicate Chinese script names, text encoding/ellipsis glitches, `<1m` reading durations, and library deduplication.
-- Fixed chapter editor state saving and toolbar behavior, offline scrolling, download timestamps, and source link field alignment.
+- **Cleaner reader scrolling & layout** — Removed stray scroll shadows in the reader, smoothed out EPUB scrolling, improved Word (DOCX) layout, and fixed number formatting for your device language.
+- **Cleaner metadata & Library lists** — Fixed duplicate metadata headers, duplicate Chinese language labels, garbled text and broken ellipses, short reading sessions displaying as `<1m`, and duplicate book entries in Library.
+- **Chapter editor, offline reading & downloads** — Fixed editor state saving and toolbar glitches, offline scrolling issues, download timestamps, and misaligned source link fields.
 
 ## 3.0.4
 
+Refinements to the translucent interface, more flexible catalog search and language picking, and important fixes for reading progress and navigation.
+
 ### Added
 
-- Searchable sheet picker for multi-language catalog sources.
-- Clear history action and 18+ badge in catalog search.
-- Hourly update checks with update badges and a vivid glass tint preference.
+- **Searchable language picker** — Quickly search and pick languages in multi-language catalog sources instead of scrolling through long lists.
+- **Clear search history & 18+ badges** — Clear your catalog search history in one tap, and easily spot adult titles with 18+ badges in search results.
+- **Hourly update checks & vivid glass option** — Check for new chapters every hour with clear update badges, and optionally enable a more vivid translucent tint in Appearance settings.
 
-### Changed
+### Improved
 
-- Refined liquid glass across toolbars, joined tabs, dock resume button, section icons, Discover tabs, and menus with fluid pull gestures.
-- Unified glass contacts and removed redundant shadows, rims, and double gradients across Settings and shared controls.
-- Standardized dialogs, chevron arrows, minimum touch targets, and US English copy across the app.
+- **Smoother translucent controls** — Toolbars, joined Library tabs, the bottom resume button, Discover tabs, section icons, and menus now blend cleanly and respond smoothly to pull gestures.
+- **Crisper cards & Settings** — Removed overlapping shadows and double borders across Settings and shared controls.
+- **More comfortable tapping & clearer wording** — Standardized dialogs, arrow indicators, tap target sizes, and English interface copy across the app.
 
 ### Fixed
 
-- Re-queued online and local reader progress after initial incognito emission and guarded empty progress counts.
-- Deduplicated Recently read in Activity and schedule icons in Catalog, and hid empty annotation filters.
-- Added Cancel to the Sources filter sheet, clamped RadialWheel, fixed cover wrap, and improved Activity and Book Details parity.
-- Improved reader tap zone pills, hint theme matching, blank TOC row labels, and accessibility behind the IME.
+- **Reading progress after Incognito mode** — Fixed an issue where reading progress could stop saving after turning Incognito mode off.
+- **No more duplicate entries** — Removed duplicate titles in Recently read, removed duplicate schedule icons in Catalog, and hid empty annotation filters.
+- **Radial menu & Sources filter** — The long-press radial menu no longer gets clipped near screen edges, book covers no longer wrap awkwardly, and the Sources filter sheet now includes a Cancel button.
+- **Reader overlays & accessibility** — Improved tap-zone labels and hint colors to match your theme, filled in blank table-of-contents rows, and prevented screen-reader focus from getting trapped behind the keyboard.
 
 ## 3.0.3
 
+Faster catalog browsing with on-device caching, a unified search experience, storage breakdown tools, and a restored Activity tab layout.
+
 ### Added
 
-- Persistent catalog feed cache (`HubFeedCache`, Room schema v22) for faster catalog startup and smoother browsing.
-- Safe cache clearing and detailed storage usage breakdown in Settings.
-- Shared Telegram-style collapsible search header in Settings and Dictionary.
-- Pinned source filters and unified source/global search UI.
+- **Cached catalog feeds** — Catalog feeds are now cached on your device so the Catalog tab opens quickly and scrolls smoothly without reloading everything each time.
+- **Storage breakdown & safe cache clearing** — See how much space books, downloads, covers, and caches use in Settings, and clear cached data safely.
+- **Collapsible search in Settings & Dictionary** — A compact search bar that expands when you need it and stays out of the way while scrolling.
+- **Pinned source filters & unified search** — Pin your favorite source filters and enjoy a consistent search layout across individual sources and global search.
 
-### Changed
+### Improved
 
-- Restored the Activity tab layout to match the Yomu design code (Continue reading above analytics, separate Today and Last 7 days cards with linear goal progress).
-- Restored catalog header collapse, compacted the Sources tab, and refined the sources rail, tags sheet, and reader overlays.
-- Aligned reader, player, and browser controls with the standard top bar.
-- Refined metadata matching, navigation, and shared controls across the app.
-- Softened the crimson rim and palette for incognito glass.
+- **Restored Activity tab layout** — Continue reading sits at the top above your analytics, with separate Today and Last 7 days cards and a clear daily goal bar.
+- **Streamlined Catalog & top bars** — The Catalog header collapses smoothly as you scroll, the Sources tab is more compact, and the reader, audiobook player, and built-in browser share a consistent top bar.
+- **Calmer Incognito palette** — Softened the crimson tint and border when Incognito mode is active.
+- **Metadata matching & navigation** — Smoothed out the metadata matching flow and screen navigation across the app.
 
 ### Fixed
 
-- Completed stability, UX, WebView transparency, and source management audit fixes.
-- Bypassed stale Gradle cache on the Release APK workflow step.
+- **Stability & built-in browser fixes** — Fixed crashes and glitches across source management, translucent WebView pages, and general navigation.
 
 ## 3.0.2
 
+Focused stability and readability update for the reader, audiobooks, read-aloud, and catalog tag search.
+
+### Improved
+
+- **Smarter catalog tag search** — Adult tags are now separated from regular tags, and you can exclude specific tags from search results.
+- **Cleaner Library & Catalog navigation** — Simplified Library controls, made top bar tinting optional, and smoothed out swiping between Catalog tabs.
+- **Tidier Library & Dictionary details** — Compact unread chapter counters in Library and cleaner alignment for the Import dictionary button.
+
 ### Fixed
 
-- Fixed reader status footer overlap with book text and improved readability of reader overlay bars.
-- Prevented duplicate chapter titles in the reader top bar and made the Global chip in reader settings clickable.
-- Removed blocking main-thread calls in TTS and audio playback services to prevent ANRs.
-- Hardened JSON/XML parsing, file sharing, editor export cleanup, backup restore, QuickJS initialization, and full-text indexing cancellation.
-- Improved compact unread chapter labels in Library, aligned the Import dictionary button, and bounded the audiobook chapter cache.
-
-### Changed
-
-- Catalog search now separates adult tags and supports tag exclusions.
-- Simplified library controls, made top bar tint optional, and improved catalog tab swipe gestures.
+- **Reader readability & controls** — The bottom status line no longer overlaps book text, overlay bars are easier to read over bright or dark pages, duplicate chapter titles no longer appear in the top bar, and the Global chip in reader settings now responds to taps.
+- **No more audio & read-aloud freezes** — Fixed pauses and unresponsiveness when starting or controlling audiobooks and Text-to-Speech.
+- **More reliable files, backups & sources** — Improved handling of unusual source data, file sharing, chapter editor exports, backup restoration, audiobook chapter caching, and canceling full-text search indexing.
 
 ## 3.0.1
 
+Flexible genre and tag browsing, YouTube video playback, gentler double-tap zoom, and tidier book cards.
+
 ### Added
 
-- Catalog search now includes source genres and tags with selectable group, grid, chip and list layouts.
-- Watch videos from YouTube in the player.
+- **Browse genres & tags in four layouts** — Catalog search now includes each source's genres and tags, with a quick switch between grouped, grid, chip, and list views.
+- **YouTube video playback** — Watch YouTube videos directly inside the player.
 
-### Changed
+### Improved
 
-- Source browsing offers clearer layouts and more useful metadata while scrolling.
-- Double-tap for a gentler zoom in the reader, including webtoons, or pinch to adjust the scale.
-- Incognito mode hides quick sharing actions to prevent accidental sharing.
-- Wide covers use a better crop and fallback presentation across catalog sources.
-- Book cards keep titles and authors aligned in a compact, consistent metadata block.
+- **Gentler double-tap zoom** — Double-tapping in the reader (including webtoons) zooms in comfortably, and you can pinch anytime to adjust the scale.
+- **Clearer source browsing & tidier book cards** — Titles and authors line up cleanly across cards, wide covers crop more nicely, and browsing sources shows more useful details while scrolling.
+- **Safer Incognito mode** — Quick sharing actions are hidden while Incognito mode is active to prevent accidental sharing.
 
 ### Fixed
 
-- Improved cover loading and retry behavior for catalog and library cards.
-- Reduced awkward spacing caused by short or long book titles.
+- **More reliable cover loading** — Covers load and retry more reliably across Library and Catalog cards.
+- **Balanced title spacing** — Reduced awkward gaps caused by very short or very long book titles.
 
 ## 3.0.0
 
+Introducing **Yomu Glass** — a redesigned translucent interface across the entire app, a long-press radial menu for catalog browsing, Google Books support, and major reliability and security upgrades for sync, backups, and offline reading.
+
 ### Added
 
-- Yomu Glass visual language unifies navigation, catalogs, library views and reader controls with frosted surfaces and adaptive motion.
-- Radial long-press menu across catalog feeds, search results and source management, with quick preview inside the wheel.
-- Built-in Google Books catalog source and audiobook output route switcher.
-- Appearance options for cover-derived accent tinting and radial wheel label styles.
+- **Yomu Glass visual design** — A unified translucent interface with frosted bars, adaptive motion, and optional cover-tinted accent colors across Library, Catalog, Activity, and the reader.
+- **Long-press radial menu in Catalog** — Press and hold on titles in catalog feeds, search results, and source lists to preview details and run quick actions right from the wheel; choose your preferred label style in Appearance settings.
+- **Built-in Google Books catalog** — Browse and search Google Books directly from the Catalog tab.
+- **Audiobook output switcher** — Switch playback between your phone speaker, headphones, or Bluetooth devices right from the player.
 
-### Changed
+### Improved
 
-- Activity opens its sections from the overview instead of a horizontal tab strip, and each section has its own title and back button.
-- External details open in a full-screen search with a separate preview before applying a match.
-- Title cards show up to two rows of tags above the chapters, with a searchable list for the rest.
-- Toolbars, icon buttons, menus and search fields share a softer glass finish across Yomu, and the active tab now has a neutral highlight.
-- Library and Activity titles shrink as you scroll, Settings keeps search within reach, and menus and search open from their buttons.
-- Search has a separate close button, and single-line fields and filters take up less space.
-- Catalog spotlight rotates automatically over time, remembers recently shown titles outside incognito, adds a manual shuffle action and separates fresh releases into their own shelf.
+- **Reorganized Activity tab** — Sections open cleanly from the Activity overview instead of a horizontal tab strip, each with its own title and Back button.
+- **Full-screen metadata search with preview** — Matching external book details now opens full screen and lets you preview changes before applying them.
+- **Cleaner title cards & compact search** — Title pages show up to two rows of tags with a searchable list for the rest; search fields include a separate close button and take up less space.
+- **Smarter Catalog spotlight** — Spotlight titles rotate automatically, avoid repeating recently shown titles outside Incognito, include a manual Shuffle button, and separate fresh releases into their own shelf.
+- **Adaptive headers** — Library and Activity titles shrink smoothly as you scroll, and Search stays within easy reach in Settings.
 
 ### Fixed
 
-- Glass toolbars, bottom navigation and the Continue button stay readable over bright covers and white pages.
-- Swiping down the audio or TTS mini player dismisses it smoothly without clipping or bouncing back.
-- A changed book version is uploaded before the replacement marker that points to it, so another device never follows a link to a version that is not on the sync target yet.
-- Taking another device's version of a book saved through the system file picker leaves the picked document untouched and stores the new version as a private copy inside Yomu, instead of truncating the only copy of the book.
-- A picked backup is previewed through the ZIP central directory, with the same format, version and manifest rules as the restore, and a repeated manifest is refused before the dialog appears.
-- Restoring refuses an archive that changed after its preview, can be cancelled while it prepares, and shows a separate result for the books, the settings and the sync state, with a retry of the stage that failed.
-- Translation keys, sync tokens and the app-lock PIN are saved only after the Android Keystore encrypted them; when the key store is unavailable the save reports the reason and keeps the previous value instead of storing it in plain text.
-- Queued tracking changes stay with the account that linked the title and resume when that account signs in again.
-- A failed tracker sign-in preserves the previous account and its saved credentials.
-- A PIN that cannot be read no longer turns the app lock off: the lock screen says why and offers a retry, or a reset of the app lock that keeps books, notes and settings.
-- Dictionary archives are unpacked against byte and file-count budgets, keep their folders so two dictionaries with the same file names both survive, and report a clear error instead of filling the disk.
-- A dictzip dictionary, an FB2 inside a ZIP and an audiobook ZIP are read with explicit size limits; a larger file is refused before memory or the disk is exhausted.
-- The visual chapter editor serves the chapter and its styles, images and fonts from one local https page with file access switched off; only the book's working copy is readable, and the editor bridge is removed when the screen closes.
-- Importing a book whose first megabyte and size match a book already in the library compares the complete content, so two different files with the same beginning both stay in the library.
-- A dictionary batch reports the number of entries or the error of every dictionary it recognised; a damaged one no longer stops its neighbours, and an unfinished one is left out of search and suggestions.
-- DOCX and EPUB documents are converted against the bytes actually read, so one oversized part fails with a clear message instead of exhausting memory.
-- Offline translation tells the difference between a missing language pack and a model check that failed, and a failed pack download inside a book translation removes the unfinished book instead of keeping it half translated.
-- Cancelling a sync, an import or a download no longer posts a failure notification, and a lost permission fails at once instead of retrying.
-- Background sync names the reason in a notification (connection, sign-in, full server or lost access) without the address, and saved sync errors hide credentials.
-- Incognito also drops progress, statistics and audiobook history that were queued before it was turned on, and the reading widgets stay empty until the app is unlocked.
-- The journal keeps the saved chapter readable at large font sizes instead of truncating it to fit the author.
+- **Readable glass bars on any page** — Translucent toolbars, bottom navigation, and the Continue button stay legible over bright covers and white pages.
+- **Smooth mini-player dismissal** — Swiping down the audio or read-aloud mini-player closes it smoothly without clipping or bouncing back.
+- **Safer cross-device sync** — Updated book files finish uploading before other devices are notified, and accepting a book from another device never overwrites or truncates a file picked from your phone's storage.
+- **Safer backup previews & restores** — Backups are verified before the restore dialog opens, modified archives are rejected, you can cancel while preparing, and restore reports separate results for books, settings, and sync with a retry option if a step fails.
+- **Stronger protection for keys, tokens & app lock** — Translation keys, sync tokens, and your PIN are only saved when device encryption is available; if the PIN cannot be read, the lock screen explains why and lets you retry or reset the lock without losing your books or notes.
+- **More reliable trackers** — Queued updates stay tied to the account that linked the title, and a failed sign-in never wipes your previously saved account.
+- **Protected dictionary, archive & document imports** — Corrupted or oversized dictionary archives, compressed FB2/audiobook ZIPs, DOCX, and EPUB files are caught early with clear errors instead of filling storage or crashing; a damaged dictionary no longer stops other dictionaries in the same batch from importing.
+- **Accurate duplicate detection on import** — Books that share the same opening bytes and file size are compared in full so two different books are never mistaken for duplicates.
+- **Safer chapter editor & clearer offline translation** — The visual chapter editor isolates the open book's working copy, and offline translation clearly separates missing language packs from failed downloads without leaving half-translated books behind.
+- **Clearer sync notifications & stricter Incognito** — Canceling a sync, import, or download no longer posts an error notification; sync errors explain the cause without exposing server addresses or credentials; Incognito drops previously queued stats and hides widget content while locked.
+- **Readable Journal at large text sizes** — Saved chapter names in the Reading Journal stay legible instead of being cut off when using large system fonts.
 
 ## 2.21.0
 

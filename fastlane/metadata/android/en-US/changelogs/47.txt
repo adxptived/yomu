@@ -1,4 +1,4 @@
-- Fixed reader footer overlap, overlay readability, duplicate titles, and the Global chip in reader settings.
-- Removed main-thread blocking calls in TTS and audio playback services.
-- Hardened parsing, sharing, editor exports, backup restore, QuickJS loading, and full-text indexing cancellation.
-- Improved compact unread labels in Library and button alignment in Dictionary.
+- Reader status line no longer overlaps text, overlay bars are easier to read, and duplicate titles are fixed.
+- Fixed freezes when starting or controlling audiobooks and read-aloud.
+- Catalog search now separates adult tags and lets you exclude tags from results.
+- More reliable backup restores and exports, compact unread counts in Library, and tidier Dictionary alignment.

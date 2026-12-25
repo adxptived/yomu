@@ -355,6 +355,7 @@ fun YomuSheet(
         },
         shape = sheetShape,
         containerColor = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         tonalElevation = 0.dp,
         dragHandle = null,
     ) {

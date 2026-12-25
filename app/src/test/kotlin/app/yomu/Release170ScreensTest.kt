@@ -119,16 +119,27 @@ class Release170ScreensTest {
         apkSize = 68_400_000,
         checksumsUrl = "https://github.com/adxptived/yomu/releases/download/v$futureVersion/SHA256SUMS.txt",
         notes = """
-            > **Установка.** Ставится поверх 2.0.0, данные сохраняются.
+            A major update bringing custom ratings and tier lists, Audiobookshelf sync, expanded catalog sources, and noticeably faster startup and navigation across the app.
 
-            ### Читалка
+            ### Added
 
-            - **Исправлено:** закладки в PDF снова открываются на своей странице.
-            - Плавнее листаются длинные главы манги.
+            - **Flexible ratings & custom tier lists** — Rate books, manga, and audiobooks with your own scale and organize titles into custom tier lists.
+            - **Shared favorites** — Starring a title now stays in sync across both your Library and Catalog.
+            - **Audiobookshelf support** — Connect your Audiobookshelf server for two-way listening progress sync, authenticated covers, and direct audio streaming.
 
-            ### Установка / Install
+            ### Improved
 
-            - `yomu-v2.0.2-arm64-v8a.apk` — телефоны и планшеты
+            - **Faster startup & snappier tabs** — Yomu opens faster, and switching between Library, Catalog, and Activity feels much more responsive.
+            - **Redesigned mini-player & frosted sheets** — The Now Playing mini-player is now a floating translucent pill with live background blur.
+
+            ### Fixed
+
+            - **Cleaner reader scrolling & layout** — Removed stray scroll shadows in the reader, smoothed out EPUB scrolling, and improved Word (DOCX) layout.
+
+            ### Install
+
+            - `yomu-v3.0.5-arm64-v8a.apk` — phones and tablets
+            Signing certificate SHA-256: `abc123`
         """.trimIndent(),
     )
 

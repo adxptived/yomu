@@ -603,6 +603,7 @@
     <string name="set_update_auto">Проверять автоматически</string>
     <string name="set_update_auto_sum">Проверяет обновления на GitHub раз в день при запуске. О новой версии подскажет точка на «Настройках»</string>
     <string name="set_update_skip">Пропустить эту версию</string>
+    <string name="set_update_skip_short">Пропустить</string>
     <string name="set_update_skip_clear">Сбросить пропущенную версию</string>
     <string name="set_update_skipped">Пропущенная версия: %1$s</string>
     <string name="set_update_downloading">Скачиваем %1$s…</string>

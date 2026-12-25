@@ -53,28 +53,31 @@
     <string name="whats_new_ok">Got it</string>
     <string name="whats_new_all">All changes</string>
     <string-array name="whats_new_3_0_5">
-        <item>Added flexible ratings, custom tier lists, and shared favorites across Library and Catalog.</item>
-        <item>Added Audiobookshelf sync, JSON Catalog Packs, OPDS authentication, podcast notifications, and an in-app Sources Guide.</item>
-        <item>Redesigned the Now Playing mini-player, Liquid Glass sheets, metadata matching, and reader panel gestures.</item>
-        <item>Faster startup and home tabs with lighter paging, preloaded local data, and battery-friendly off-screen animations.</item>
+        <item>Rate titles your way with flexible scales and custom tier lists, and keep favorites synced across Library and Catalog.</item>
+        <item>Connect your Audiobookshelf server for two-way listening sync, import Catalog Packs, sign in to password-protected OPDS catalogs, and turn on podcast episode alerts.</item>
+        <item>Enjoy a redesigned floating translucent mini-player, swipe gestures for reader panels, and independent themes for reader controls.</item>
+        <item>Yomu launches faster, switches tabs more smoothly, and pauses off-screen animations to save battery.</item>
     </string-array>
 
     <string-array name="whats_new_3_0_4">
-        <item>Refined liquid glass across joined tabs, dock controls, Discover tabs, section icons, and menus with fluid pull gestures.</item>
-        <item>Added a searchable picker for multi-language sources, Clear history and 18+ badges in search, and hourly update checks.</item>
-        <item>Fixed reader progress saving after incognito changes, Recently read deduplication, touch targets, and copy polish across the app.</item>
+        <item>Search for languages in multi-language catalog sources, clear your search history in one tap, and spot 18+ titles in search results.</item>
+        <item>Check for new chapters every hour with clear update badges, and try the optional vivid glass tint in Appearance settings.</item>
+        <item>Cleaner translucent cards, tabs, and menus without overlapping shadows or double borders.</item>
+        <item>Fixed reading progress not saving after turning Incognito mode off, plus duplicate entries in Recently read and radial menu clipping.</item>
     </string-array>
 
     <string-array name="whats_new_3_0_3">
-        <item>Persistent catalog feed cache (Room v22), safer cache clearing, and a detailed storage breakdown.</item>
-        <item>Unified source and global search UI with pinned source filters and collapsible search headers in Settings and Dictionary.</item>
-        <item>Refined catalog header collapse, sources rail, reader overlays, navigation, and softer incognito glass palette.</item>
+        <item>Catalog feeds are now cached on your device so the Catalog tab opens quickly and scrolls smoothly.</item>
+        <item>See how much space books, downloads, covers, and caches use in Settings, and clear cached data safely.</item>
+        <item>Pin your favorite source filters, use a unified search layout across sources, and enjoy a compact search bar in Settings and Dictionary.</item>
+        <item>Restored the Activity tab layout with Continue reading at the top and separate Today and Last 7 days cards.</item>
     </string-array>
 
     <string-array name="whats_new_3_0_2">
-        <item>Reader status bar no longer overlaps text, and overlay bars are easier to read over bright or dark pages.</item>
-        <item>Improved stability across audio, TTS, backup restore, editor exports, and external catalog sources.</item>
-        <item>Compact unread counts in Library and cleaner alignment in Dictionary.</item>
+        <item>The reader status bar no longer overlaps book text, overlay bars are easier to read, and duplicate chapter titles are gone.</item>
+        <item>Fixed freezes when starting or controlling audiobooks and read-aloud, plus smoother backup restores and file exports.</item>
+        <item>Catalog search now separates adult tags and lets you exclude tags you don\'t want to see.</item>
+        <item>Compact unread counters in Library and cleaner button alignment in Dictionary.</item>
     </string-array>
 
     <string-array name="whats_new_3_0_1_titles">

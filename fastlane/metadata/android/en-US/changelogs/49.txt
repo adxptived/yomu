@@ -1,4 +1,4 @@
-- Refined liquid glass across joined tabs, dock controls, Discover tabs, section icons, and menus with fluid pull gestures.
-- Added a searchable picker for multi-language sources, Clear history and 18+ badges in search, and hourly update checks.
-- Fixed reader progress saving after incognito changes, Recently read deduplication, touch targets, and copy polish across the app.
-- Unified glass contacts, removed double gradients/shadows in Settings, and improved reader overlays and accessibility.
+- Search languages in multi-language sources, clear search history in one tap, and spot 18+ titles in search.
+- Hourly chapter update checks with badges, plus an optional vivid glass tint in Appearance settings.
+- Cleaner translucent cards, tabs, and menus without overlapping shadows or double borders.
+- Fixed reading progress after turning Incognito off, duplicates in Recently read, and radial menu clipping.

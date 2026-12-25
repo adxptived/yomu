@@ -124,6 +124,27 @@ class Release170LogicTest {
             listOf(NoteBlock("Важно. Сначала резервная копия.", NoteBlock.Kind.NOTE), NoteBlock("Текст.", NoteBlock.Kind.TEXT)),
             ReleaseNotes.blocks("> **Важно.** Сначала\nрезервная копия.\n\nТекст."),
         )
+        // The English "### Install" footer added by release.yml must be stripped from in-app update notes.
+        val releaseMd = """
+            A faster, cleaner update.
+
+            ### Added
+
+            - **Flexible ratings** — Rate books your way.
+
+            ### Install
+
+            - `yomu-v3.0.5-arm64-v8a.apk` — phones and tablets
+            Signing certificate SHA-256: `abc123`
+        """.trimIndent()
+        assertEquals(
+            listOf(
+                NoteBlock("A faster, cleaner update.", NoteBlock.Kind.TEXT),
+                NoteBlock("Added", NoteBlock.Kind.HEADING),
+                NoteBlock("Flexible ratings — Rate books your way.", NoteBlock.Kind.BULLET),
+            ),
+            ReleaseNotes.blocks(releaseMd),
+        )
     }
 
     @Test
