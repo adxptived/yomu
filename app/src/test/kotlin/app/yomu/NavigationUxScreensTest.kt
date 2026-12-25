@@ -297,6 +297,11 @@ class NavigationUxScreensTest {
         // Robolectric does not execute reader.js. Drive its actual ready callback
         // only after checking that the layout overlay covers the unrestored book.
         awaitText("Laying out the pages…")
+        compose.waitUntil(10_000) {
+            val root = compose.activity.window.decorView as android.view.ViewGroup
+            root.descendants.filterIsInstance<WebView>()
+                .any { org.robolectric.Shadows.shadowOf(it).getJavascriptInterface("YomuBridge") != null }
+        }
         compose.runOnIdle {
             val root = compose.activity.window.decorView as android.view.ViewGroup
             val bridge = root.descendants.filterIsInstance<WebView>()

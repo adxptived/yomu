@@ -12,6 +12,19 @@ import org.koin.dsl.module
 
 /** Each Robolectric application owns an isolated in-memory preferences store. */
 class IsolatedSettingsApplication : YomuApp() {
+    override fun onCreate() {
+        // Warm up Robolectric native graphics on the main thread before any background thread
+        // triggers lazy JNI FindClass("java/nio/FloatBuffer" / "ShortBuffer"), which aborts with SIGABRT (134).
+        runCatching {
+            java.nio.FloatBuffer.allocate(1)
+            java.nio.ShortBuffer.allocate(1)
+            val bmp = android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
+            android.graphics.Canvas(bmp).drawColor(0)
+            bmp.recycle()
+        }
+        super.onCreate()
+    }
+
     override fun applicationModules() = super.applicationModules() + module {
         single { AppSettings(InMemoryPreferencesDataStore()) }
     }

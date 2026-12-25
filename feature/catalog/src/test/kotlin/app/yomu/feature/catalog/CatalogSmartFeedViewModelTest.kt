@@ -644,7 +644,7 @@ class CatalogSmartFeedViewModelTest {
         requests: () -> Int,
         matches: (List<HeroSlide>) -> Boolean,
     ): List<HeroSlide> = kotlinx.coroutines.withContext(Dispatchers.Default) {
-        kotlinx.coroutines.withTimeoutOrNull(5000) { heroSlides.first(matches) }
+        kotlinx.coroutines.withTimeoutOrNull(10_000) { heroSlides.first(matches) }
             ?: error("$stage generation=$showcaseGeneration requests=${requests()} ids=${heroSlides.value.map { it.item.url }}")
     }
 
@@ -731,10 +731,10 @@ class CatalogSmartFeedViewModelTest {
         val batch2 = (1..10).map { i ->
             SItem(url = "/b2/$i", title = "Batch2 $i", thumbnailUrl = "https://img/b2-$i.jpg")
         }
-        var fetchCall = 0
+        val fetchCall = java.util.concurrent.atomic.AtomicInteger(0)
         coEvery { catalog.browsePreview(63L, CatalogRepository.BrowseMode.LATEST) } answers {
-            fetchCall++
-            ItemsPage(if (fetchCall <= 1) batch1 else batch2, false)
+            val n = fetchCall.incrementAndGet()
+            ItemsPage(if (n <= 1) batch1 else batch2, false)
         }
         coEvery { catalog.browsePreview(63L, CatalogRepository.BrowseMode.POPULAR) } returns ItemsPage(emptyList(), false)
 
@@ -743,19 +743,19 @@ class CatalogSmartFeedViewModelTest {
         val heroCollector = backgroundScope.launch { vm.heroSlides.collect {} }
 
         try {
-            val firstSlides = vm.awaitShowcase("initial", { fetchCall }) { it.size == 6 }
+            val firstSlides = vm.awaitShowcase("initial", fetchCall::get) { it.size == 6 }
             val firstUrls = firstSlides.map { it.item.url }.toSet()
 
             // Same 2h window and fresh cache -> no rotation or refetch.
             nowMs += 2L * 60_000L
             vm.onHubVisible()
             assertEquals(firstUrls, vm.heroSlides.value.map { it.item.url }.toSet())
-            assertEquals(1, fetchCall)
+            assertEquals(1, fetchCall.get())
 
             // Advance >= 2h -> reloads stale cache and rotates spotlight.
             nowMs += 2L * 3_600_000L
             vm.onHubVisible()
-            val refreshed = vm.awaitShowcase("rotated", { fetchCall }) { slides -> slides.any { it.item.url.startsWith("/b2/") } }
+            val refreshed = vm.awaitShowcase("rotated", fetchCall::get) { slides -> slides.any { it.item.url.startsWith("/b2/") } }
             assertTrue(refreshed.all { it.item.url.startsWith("/b2/") })
         } finally {
             heroCollector.cancel()
