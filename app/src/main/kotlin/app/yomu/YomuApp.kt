@@ -9,9 +9,15 @@ import app.yomu.core.common.ErrorLog
 import app.yomu.core.common.ImageCache
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.network.DataSaver
+import app.yomu.core.network.DataSaverCoverPolicy
+import app.yomu.core.network.DataSaverMode
+import app.yomu.core.network.DataSaverPreloadPolicy
+import app.yomu.core.network.DataSaverPreset
 import app.yomu.core.network.HostHeaders
 import app.yomu.core.network.NetworkClients
 import app.yomu.core.network.NetworkMonitor
+import app.yomu.core.network.TrafficCategory
+import app.yomu.core.network.TrafficCategoryInterceptor
 import app.yomu.core.network.TrafficMeter
 import app.yomu.core.ui.components.CoverCache
 import app.yomu.data.audio.YouTubeAuth
@@ -117,7 +123,14 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
             this,
             BuildConfig.VERSION_CODE,
             BuildConfig.VERSION_NAME.substringBefore('-'),
-            clientCustomizer = { it.addNetworkInterceptor(TrafficMeter.interceptor) },
+            clientCustomizer = { builder ->
+                builder.addNetworkInterceptor(TrafficMeter.interceptor)
+                val net = org.koin.core.context.GlobalContext.getOrNull()?.getOrNull<NetworkClients>()
+                if (net != null) {
+                    builder.connectionPool(net.sharedPool)
+                    builder.dns(net.resolvingDns)
+                }
+            },
         )
 
         // One process, one Koin. Robolectric creates several application instances in one JVM; a previous test can
@@ -137,18 +150,43 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
                 memoryCache?.clear()
             }
         }
+        app.yomu.core.common.CacheHooks.clearAudioStreamCache = {
+            app.yomu.feature.audio.AudioPlaybackService.clearInactiveStreamCache(applicationContext)
+        }
 
-        YouTubeAuth.init(this)
         val monitor = get<NetworkMonitor>()
-        TrafficMeter.init(this) { monitor.isMetered }
+        TrafficMeter.isMetered = { monitor.isMetered }
+        appScope.launch(Dispatchers.IO) {
+            YouTubeAuth.init(this@YomuApp)
+            TrafficMeter.init(this@YomuApp) { monitor.isMetered }
+            Notifications.createChannels(this@YomuApp)
+        }
+        DataSaver.systemDataSaver = { monitor.isSystemDataSaverActive }
+        CoverCache.allowWarming = { !DataSaver.active && !DataSaver.blockCovers && !monitor.isMetered }
         val clients = get<NetworkClients>()
+        monitor.onNetworkChanged = {
+            clients.resolvingDns.clearCache()
+            DataSaver.notifyNetworkChanged()
+            if (monitor.isUnmetered) CoverCache.clearFailures()
+        }
         SourceNetwork.client = clients.client
         SourceNetwork.appVersion = BuildConfig.VERSION_NAME.substringBefore('-')
         AppError.mapper = ::mapError
+        AppError.isOnlineProvider = { monitor.isOnline }
+        AppError.networkSummaryProvider = {
+            val netKind = when {
+                !monitor.isOnline -> "Offline"
+                monitor.isMetered -> "Mobile (metered)"
+                else -> "Wi-Fi / Unmetered"
+            }
+            val doh = clients.dnsProvider.name
+            val ds = DataSaver.state.value
+            val dsLabel = if (ds.active) "${ds.mode.name}/${ds.preset.name}" else ds.mode.name
+            "$netKind · DoH: $doh · DataSaver: $dsLabel"
+        }
         Notifications.launchIntentFactory = { ctx ->
             Intent(ctx, YomuActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
-        Notifications.createChannels(this)
         Notifications.watch(appScope, get())
         val appLock = get<AppLockController>()
         appLock.start()
@@ -158,6 +196,7 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
         get<AutoSync>().start()
         // Each start queries AppWidgetManager synchronously, even on devices without widgets.
         appScope.launch(Dispatchers.IO) {
+            delay(DEFERRED_INIT_DELAY_MS)
             ContinueWidgets.start(this@YomuApp)
             NewChaptersWidgets.start(this@YomuApp)
             StreakWidgets.start(this@YomuApp)
@@ -170,28 +209,57 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
         val canUseExternalControls = { appLock.locked.value == false && externalControlsAllowed.value }
         AudioWidgetContract.canExposePlayback = canUseExternalControls
         app.yomu.data.work.DownloadActionReceiver.canControlDownloads = canUseExternalControls
-        appScope.launch(Dispatchers.Main) {
+        appScope.launch(Dispatchers.IO) {
             combine(settings.incognito.flow, appLock.locked) { incognito, _ -> incognito }.collect { incognito ->
                 externalControlsAllowed.value = !incognito
                 AudioWidgetProvider().render(this@YomuApp)
             }
         }
         appScope.launch { runCatching { settings.migrate() }.onFailure { Timber.w(it, "Settings migration failed") } }
-        // A process killed during a dictionary import leaves it half-written: nothing can be importing at start.
-        appScope.launch { runCatching { get<app.yomu.data.dictionary.DictionaryRepository>().removeUnfinished() } }
         // Clean leftover crash temp files/dirs on cold start before readers or imports open.
         app.yomu.core.common.CacheHooks.registerHttpEvictor { TachiyomiCompat.evictCacheIfInitialized() }
-        appScope.launch(Dispatchers.IO) { runCatching { get<app.yomu.data.download.DownloadRepository>().sweepStaleTempOnColdStart() } }
-        // A download that was running when the process died has no process behind it: put it back in the queue.
-        appScope.launch { runCatching { get<app.yomu.data.download.DownloadRepository>().resumePending() }.onFailure { Timber.w(it, "Restoring the download queue failed") } }
+        // Defer non-critical cold-start housekeeping so it never competes with first-frame DataStore/Room reads.
+        appScope.launch(Dispatchers.IO) {
+            delay(DEFERRED_INIT_DELAY_MS)
+            runCatching { get<app.yomu.data.dictionary.DictionaryRepository>().removeUnfinished() }
+            runCatching { get<app.yomu.data.download.DownloadRepository>().sweepStaleTempOnColdStart() }
+            runCatching { get<app.yomu.data.download.DownloadRepository>().resumePending() }.onFailure { Timber.w(it, "Restoring the download queue failed") }
+        }
         // The network and image layers read the traffic limits without suspending.
         appScope.launch {
-            combine(settings.dataSaver.flow, settings.coversOnMobile.flow) { saver, covers -> saver to covers }
-                .distinctUntilChanged()
-                .collect { (saver, covers) ->
-                    DataSaver.enabled = saver
-                    DataSaver.coversOnMobile = covers
-                }
+            val modeAndPreset = combine(
+                settings.dataSaverMode.flow,
+                settings.dataSaver.flow,
+                settings.dataSaverPreset.flow,
+            ) { modeRaw, legacySaver, presetRaw ->
+                Triple(DataSaverMode.of(modeRaw, legacyEnabled = legacySaver), DataSaverPreset.of(presetRaw), legacySaver)
+            }
+            val policies = combine(
+                settings.dataSaverCovers.flow,
+                settings.coversOnMobile.flow,
+                settings.dataSaverPreload.flow,
+                settings.dataSaverLowQuality.flow,
+                settings.dataSaverPauseBackground.flow,
+            ) { coversRaw, legacyCovers, preloadRaw, lowQ, pauseBg ->
+                listOf(
+                    DataSaverCoverPolicy.of(coversRaw, legacyCoversOnMobile = legacyCovers),
+                    legacyCovers,
+                    DataSaverPreloadPolicy.of(preloadRaw),
+                    lowQ,
+                    pauseBg,
+                )
+            }
+            combine(modeAndPreset, policies) { (mode, preset, _), pol ->
+                DataSaver.update(
+                    mode = mode,
+                    preset = preset,
+                    coverPolicy = pol[0] as DataSaverCoverPolicy,
+                    coversOnMobile = pol[1] as Boolean,
+                    preloadPolicy = pol[2] as DataSaverPreloadPolicy,
+                    lowQualityImages = pol[3] as Boolean,
+                    pauseBackground = pol[4] as Boolean,
+                )
+            }.collect {}
         }
         // Views outside Compose (WebView, extension settings screens) follow the app theme instead of the system one.
         appScope.launch(Dispatchers.Main) {
@@ -205,7 +273,8 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
                 )
             }
         }
-        appScope.launch {
+        appScope.launch(Dispatchers.IO) {
+            delay(DEFERRED_INIT_DELAY_MS)
             runCatching { settings.migrateContentPreference() }.onFailure { Timber.w(it, "Content preference migration failed") }
             runCatching { get<WorkScheduler>().scheduleAll() }.onFailure { Timber.w(it, "Scheduling background work failed") }
             if (!BuildConfig.DEBUG && settings.verboseLogging.flow.first()) Timber.plant(Timber.DebugTree())
@@ -226,6 +295,7 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
         }
         // Share one lightweight URL query between header registration and the delayed disk warm-up.
         val favoriteCovers = appScope.async(Dispatchers.IO) {
+            delay(DEFERRED_INIT_DELAY_MS)
             runCatching {
                 val catalog = get<CatalogRepository>()
                 val sourceManager = get<SourceManager>()
@@ -238,6 +308,7 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
         }
         // Invalidate persisted Discover hub shelves whenever a source is uninstalled or removed after startup.
         appScope.launch(Dispatchers.IO) {
+            delay(DEFERRED_INIT_DELAY_MS)
             runCatching {
                 val sourceManager = get<SourceManager>()
                 val hubCache = get<app.yomu.data.catalog.HubFeedCache>()
@@ -260,6 +331,7 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
         appScope.launch {
             delay(COVER_WARMUP_DELAY_MS)
             runCatching {
+                if (DataSaver.active || DataSaver.blockCovers || monitor.isMetered) return@runCatching
                 val covers = favoriteCovers.await()
                 if (settings.hideCovers.flow.first()) return@runCatching
                 CoverCache.warm(this@YomuApp, covers)
@@ -269,8 +341,12 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {
         val clients = get<NetworkClients>()
-        // Avoid double disk caching (Coil 256 MB + OkHttp 64 MB) for shared client requests.
-        val imageHttpClient = clients.client.newBuilder().cache(null).build()
+        // Avoid double disk caching (Coil 256 MB + OkHttp 64 MB / 24 MB ext cache) for all image requests.
+        val imageHttpClient = clients.client.newBuilder()
+            .addInterceptor(TrafficCategoryInterceptor(TrafficCategory.COVERS))
+            .cache(null)
+            .build()
+        val extNoCacheClients = java.util.concurrent.ConcurrentHashMap<okhttp3.Call.Factory, okhttp3.Call.Factory>()
         val delegatingFactory = okhttp3.Call.Factory { request ->
             val url = request.url.toString()
             val extFactory = SourceImageRegistry.clientFor(request.url.host)
@@ -278,6 +354,9 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
                 // Shared client already runs HostHeadersInterceptor.
                 imageHttpClient.newCall(request)
             } else {
+                val targetFactory = extNoCacheClients.computeIfAbsent(extFactory) { f ->
+                    if (f is okhttp3.OkHttpClient) f.newBuilder().cache(null).build() else f
+                }
                 val extra = HostHeaders.forUrl(url)
                 val enriched = if (extra.isNullOrEmpty()) {
                     request
@@ -286,7 +365,7 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
                         extra.forEach { (k, v) -> if (request.header(k) == null) header(k, v) }
                     }.build()
                 }
-                extFactory.newCall(enriched)
+                targetFactory.newCall(enriched)
             }
         }
         return ImageLoader.Builder(context)
@@ -313,8 +392,11 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        // The app went to the background (or memory is low): store the traffic counters.
+        // The app went to the background (or memory is low): store the traffic counters and release idle native OCR models.
         TrafficMeter.flush()
+        if (level >= TRIM_MEMORY_BACKGROUND) {
+            runCatching { get<app.yomu.data.ocr.OcrService>().close() }
+        }
     }
 
     override fun onTerminate() {
@@ -330,16 +412,24 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
         is app.yomu.domain.export.ImportLimitExceeded -> AppError.ImportTooLarge(AppError.ImportTooLarge.Kind.BYTES, t.bytes.toLong())
         is app.yomu.domain.export.InvalidCsv -> AppError.CorruptedFile(cause = t)
         is WebViewRequiredException -> AppError.NeedsWebView(t.url)
-        is HttpStatusException -> AppError.Http(t.code, t.message)
+        is HttpStatusException -> AppError.Http(
+            code = t.code,
+            message = t.message,
+            url = t.url.takeIf { it.startsWith("http") },
+            retryAfterSec = t.retryAfterMs?.takeIf { it > 0L }?.let { ((it + 999L) / 1000L).toInt() },
+        )
         is SourceException -> t.cause?.let(AppError::from)
         else -> null
     }
 }
 
+/** Let the first screen draw before non-critical background housekeeping touches Room/WorkManager/PackageManager. */
+private const val DEFERRED_INIT_DELAY_MS = 450L
+
 /** The first screen composes first; fetching every shelf cover at the same moment would only compete with it. */
 private const val COVER_WARMUP_DELAY_MS = 3_000L
 
-/** With "Covers on mobile data" off, images from the internet come only from the cache while the network is metered. */
+/** With covers blocked by Data Saver, images from the internet come only from the cache; also counts cache hits. */
 private object CoverTrafficInterceptor : Interceptor {
     override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
         val request = chain.request
@@ -349,7 +439,14 @@ private object CoverTrafficInterceptor : Interceptor {
             is coil3.Uri -> data.scheme == "http" || data.scheme == "https"
             else -> data.toString().startsWith("http")
         }
-        if (!remote || !DataSaver.blockCovers) return chain.proceed()
-        return chain.withRequest(request.newBuilder().networkCachePolicy(CachePolicy.DISABLED).build()).proceed()
+        val result = if (!remote || !DataSaver.blockCovers) {
+            chain.proceed()
+        } else {
+            chain.withRequest(request.newBuilder().networkCachePolicy(CachePolicy.DISABLED).build()).proceed()
+        }
+        if (remote && result is coil3.request.SuccessResult && result.dataSource != coil3.decode.DataSource.NETWORK) {
+            TrafficMeter.recordCacheHit()
+        }
+        return result
     }
 }

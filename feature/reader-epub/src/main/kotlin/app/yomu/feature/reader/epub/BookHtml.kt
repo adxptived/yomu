@@ -26,7 +26,7 @@ object BookHtml {
     const val MARKER = "<!--__YOMU_BOOK__-->"
 
     /** Bump when the builder output changes: old cached documents are rebuilt. */
-    private const val VERSION = 3
+    private const val VERSION = 4
     private const val MAX_BYTES = 6 * 1024 * 1024
     private const val MAX_CHAPTERS = 600
     private const val KEEP_BOOKS = 8
@@ -94,9 +94,18 @@ object BookHtml {
         headerRedundancy: HeaderRedundancy = HeaderRedundancy.OFF,
         onProgress: (Float) -> Unit = {},
     ): String? {
+        // Fast pre-check: avoid Jsoup-parsing hundreds of chapters if the raw book clearly exceeds MAX_BYTES.
+        var rawWeight = 0L
+        for (i in 0 until doc.chapterCount) {
+            rawWeight += doc.weight(i)
+            if (rawWeight > MAX_BYTES * 2L) return null
+        }
         val sections = StringBuilder(1 shl 18)
         val styles = LinkedHashSet<String>()
         val sheets = LinkedHashSet<String>()
+        val linkedPerChapter = ArrayList<Pair<Int, List<String>>>(doc.chapterCount)
+        val sheetUsageCount = HashMap<String, Int>()
+        var styleBytes = 0L
         for (i in 0 until doc.chapterCount) {
             val path = doc.chapterPath(i)
             val parsed = Jsoup.parse(doc.chapterHtml(i), "https://book.yomu/$path")
@@ -107,24 +116,18 @@ object BookHtml {
             }
             absolutize(parsed, path)
             val body = parsed.body()
-            // Every chapter's CSS becomes a rule of its own section: a class of one chapter must not restyle another.
-            // Inline styles are scoped in place; a linked sheet is inlined and scoped for this chapter, so a sheet
-            // unique to it cannot leak either (a shared sheet is inlined once per chapter, which keeps its rules).
-            parsed.head().select("style").map { it.data() }.filter { it.isNotBlank() }
-                .mapTo(styles) { ChapterCss.scope(it, i) }
-            parsed.head().select("link[rel=stylesheet][href]").map { it.attr("href") }
+            // Inline <style> blocks are chapter-specific and scoped to this section.
+            parsed.head().select("style").map { it.data() }.filter { it.isNotBlank() }.forEach { rawCss ->
+                val scoped = ChapterCss.scope(rawCss, i)
+                if (styles.add(scoped)) styleBytes += scoped.length
+            }
+            val chapterSheets = parsed.head().select("link[rel=stylesheet][href]").map { it.attr("href") }
                 .filter { it.startsWith("/") && !it.contains("__yomu/") && !it.contains("reader.css") }
-                .forEach { href ->
-                    val css = runCatching { doc.resource(href.removePrefix("/")) }.getOrNull()
-                        ?.takeIf { it.size <= MAX_SHEET_BYTES }
-                        ?.let { String(it, Charsets.UTF_8) }
-                        ?.takeIf { "@import" !in it }
-                    if (css != null) {
-                        styles += ChapterCss.scope(cssUrls(css, href.removePrefix("/")), i)
-                    } else {
-                        sheets += href
-                    }
-                }
+                .distinct()
+            if (chapterSheets.isNotEmpty()) {
+                linkedPerChapter += i to chapterSheets
+                chapterSheets.forEach { href -> sheetUsageCount[href] = (sheetUsageCount[href] ?: 0) + 1 }
+            }
 
             sections.append("<section data-yomu-chapter=\"").append(i).append('"')
             // Attribute values come from the book: escape them or a class name could break out of the section tag.
@@ -134,10 +137,32 @@ object BookHtml {
             sections.append('>')
             body.childNodes().forEach { sections.append(it.outerHtml()) }
             sections.append("</section>")
-            if (sections.length > MAX_BYTES) return null
+            if (sections.length + styleBytes > MAX_BYTES) return null
             onProgress((i + 1f) / doc.chapterCount)
         }
-        return buildString(sections.length + 4096) {
+        // Shared book stylesheets (linked by >1 chapter) stay as a single <link> instead of being duplicated and
+        // scoped 600 times; chapter-unique stylesheets are still inlined and scoped so their rules cannot leak.
+        for ((chapterIdx, chapterSheets) in linkedPerChapter) {
+            for (href in chapterSheets) {
+                if ((sheetUsageCount[href] ?: 0) > 1) {
+                    sheets += href
+                    continue
+                }
+                val decodedPath = EpubPaths.decode(href.removePrefix("/"))
+                val css = runCatching { doc.resource(decodedPath) }.getOrNull()
+                    ?.takeIf { it.size <= MAX_SHEET_BYTES }
+                    ?.let { String(it, Charsets.UTF_8) }
+                    ?.takeIf { "@import" !in it }
+                if (css != null) {
+                    val scoped = ChapterCss.scope(cssUrls(css, decodedPath), chapterIdx)
+                    if (styles.add(scoped)) styleBytes += scoped.length
+                    if (sections.length + styleBytes > MAX_BYTES) return null
+                } else {
+                    sheets += href
+                }
+            }
+        }
+        return buildString(sections.length + styleBytes.toInt().coerceAtMost(MAX_BYTES) + 4096) {
             append("<!DOCTYPE html><html")
             doc.language?.takeIf { it.isNotBlank() }?.let { append(" lang=\"").append(escape(it)).append('"') }
             append("><head><meta charset=\"utf-8\"><title>").append(escape(doc.title)).append("</title>")
@@ -194,6 +219,10 @@ object BookHtml {
                     "srcset" -> attr.setValue(srcset(attr.value, base))
                     "style" -> attr.setValue(cssUrls(attr.value, base))
                 }
+            }
+            if (el.tagName() == "img") {
+                if (!el.hasAttr("loading")) el.attr("loading", "lazy")
+                if (!el.hasAttr("decoding")) el.attr("decoding", "async")
             }
             if (el.tagName() == "style") {
                 val css = el.data()

@@ -66,21 +66,21 @@ class YomuActivity : AppCompatActivity() {
             val interp = PathInterpolator(0.22f, 0.62f, 0.24f, 1f)
             val anims = mutableListOf<Animator>(
                 ObjectAnimator.ofFloat(provider.view, View.ALPHA, 1f, 0f).apply {
-                    duration = 260L
+                    duration = 110L
                     interpolator = interp
                 },
             )
             runCatching { provider.iconView }.getOrNull()?.let { icon ->
-                anims += ObjectAnimator.ofFloat(icon, View.SCALE_X, 1f, 1.15f).apply {
-                    duration = 240L
+                anims += ObjectAnimator.ofFloat(icon, View.SCALE_X, 1f, 1.12f).apply {
+                    duration = 100L
                     interpolator = interp
                 }
-                anims += ObjectAnimator.ofFloat(icon, View.SCALE_Y, 1f, 1.15f).apply {
-                    duration = 240L
+                anims += ObjectAnimator.ofFloat(icon, View.SCALE_Y, 1f, 1.12f).apply {
+                    duration = 100L
                     interpolator = interp
                 }
                 anims += ObjectAnimator.ofFloat(icon, View.ALPHA, 1f, 0f).apply {
-                    duration = 200L
+                    duration = 90L
                     interpolator = interp
                 }
             }

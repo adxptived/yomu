@@ -136,6 +136,7 @@ class CatalogRepository(
     private val client: () -> OkHttpClient,
     private val healthTracker: SourceHealthTracker = SourceHealthTracker(),
     private val network: NetworkMonitor? = null,
+    private val downloadClient: () -> OkHttpClient = client,
 ) {
     private val dao = db.catalog()
     private val sourceTagCache = object : LinkedHashMap<Long, List<Pair<String, String?>>>(MAX_SOURCE_TAG_CACHE, 0.75f, true) {
@@ -220,14 +221,33 @@ class CatalogRepository(
 
     /**
      * A call to a source with an overall deadline, a retry on transient errors (timeouts, dropped connections, 429, 5xx)
-     * while the device is online, and health tracking for the source list.
+     * while the device is online, health tracking, and structured diagnostic context on failure.
      */
-    suspend fun <T> sourceCall(sourceId: Long, timeoutMs: Long = SourceCalls.CALL_TIMEOUT_MS, attempts: Int = 2, block: suspend () -> T): T =
+    suspend fun <T> sourceCall(
+        sourceId: Long,
+        timeoutMs: Long = SourceCalls.CALL_TIMEOUT_MS,
+        attempts: Int = 2,
+        stage: String? = null,
+        block: suspend () -> T,
+    ): T =
         withContext(Dispatchers.IO) {
             if (sourceId == LocalSource.ID) {
                 return@withContext SourceCalls.withDeadline(timeoutMs) { block() }
             }
-            if (!isOnline()) throw AppError.NoNetwork(java.net.UnknownHostException("Offline"))
+            val src = sources.get(sourceId)
+            val srcName = src?.name
+            val extPkg = (src as? app.yomu.data.source.tachiyomi.TachiyomiSource)?.pkg
+            val homeUrl = src?.homeUrl ?: (src as? HttpSource)?.baseUrl
+            if (!isOnline()) {
+                throw AppError.NoNetwork(java.net.UnknownHostException("Offline")).withDiagnostic(
+                    app.yomu.core.common.ErrorDiagnosticContext(
+                        sourceName = srcName,
+                        stage = stage,
+                        url = homeUrl,
+                        extensionPkg = extPkg,
+                    ),
+                )
+            }
             val started = System.currentTimeMillis()
             try {
                 SourceCalls.retrying(attempts, retryIf = { SourceCalls.isTransient(it) && isOnline() }) {
@@ -236,8 +256,19 @@ class CatalogRepository(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
+                val elapsed = System.currentTimeMillis() - started
                 if (isOnline()) healthTracker.failure(sourceId, e)
-                throw e
+                val ctx = app.yomu.core.common.ErrorDiagnosticContext(
+                    sourceName = srcName,
+                    stage = stage,
+                    url = homeUrl,
+                    durationMs = elapsed,
+                    extensionPkg = extPkg,
+                )
+                if (e is AppError) {
+                    throw e.withDiagnostic(ctx)
+                }
+                throw app.yomu.core.common.DiagnosticException(ctx, e)
             }
         }
 
@@ -389,7 +420,7 @@ class CatalogRepository(
         val e = dao.get(entryId) ?: return@withContext emptyList()
         val src = source(e.sourceId)
         // One call: extensions (and MangaDex-like APIs) return details and chapters together.
-        val (details, chapters) = sourceCall(e.sourceId, timeoutMs) { src.getDetailsAndChapters(toSItem(e)) }
+        val (details, chapters) = sourceCall(e.sourceId, timeoutMs, stage = "details") { src.getDetailsAndChapters(toSItem(e)) }
         upsert(e.sourceId, details.copy(initialized = true))
         if (details.type == SourceContent.BOOK || details.type == SourceContent.AUDIO) return@withContext emptyList()
         syncChapters(entryId, chapters, markNew = e.favorite)
@@ -1082,7 +1113,7 @@ class CatalogRepository(
     /** Lightweight page-1 preview used to populate Source Hub carousels without mutating source usage order. */
     suspend fun browsePreview(sourceId: Long, mode: BrowseMode): ItemsPage {
         val s = source(sourceId)
-        return sourceCall(sourceId, timeoutMs = FAST_TIMEOUT_MS, attempts = 1) {
+        return sourceCall(sourceId, timeoutMs = FAST_TIMEOUT_MS, attempts = 1, stage = "catalog") {
             when (mode) {
                 BrowseMode.POPULAR -> s.getPopular(1)
                 BrowseMode.LATEST -> s.getLatest(1)
@@ -1095,7 +1126,7 @@ class CatalogRepository(
     suspend fun browse(sourceId: Long, mode: BrowseMode, page: Int, query: String = "", filters: app.yomu.source.FilterList? = null, url: String? = null): ItemsPage {
         val s = source(sourceId)
         sources.touch(sourceId)
-        return sourceCall(sourceId) {
+        return sourceCall(sourceId, stage = if (mode == BrowseMode.SEARCH) "search" else "catalog") {
             when (mode) {
                 BrowseMode.POPULAR -> s.getPopular(page)
                 BrowseMode.LATEST -> s.getLatest(page)
@@ -1126,8 +1157,12 @@ class CatalogRepository(
         val e = dao.get(entryId) ?: error("Entry not found")
         val source = source(e.sourceId)
         val item = toSItem(e)
-        val links = sourceCall(e.sourceId) {
-            val details = runCatching { source.getDetails(item) }.getOrElse { if (it is CancellationException) throw it else item }
+        val links = sourceCall(e.sourceId, stage = "links") {
+            val details = if (item.initialized && (item.links.isNotEmpty() || !item.memo.isNullOrBlank())) {
+                item
+            } else {
+                runCatching { source.getDetails(item) }.getOrElse { if (it is CancellationException) throw it else item }
+            }
             source.getDownloadLinks(details.copy(links = details.links.ifEmpty { item.links }))
         }
         return SearchRanking.sortLinks(links)
@@ -1173,6 +1208,7 @@ class CatalogRepository(
             matches = MigrationMatcher.match(fromChapters.map { it.toDomain() }, targets),
             categories = categories,
             targetChapterCount = targets.size,
+            targetChapters = remote,
         )
     }
 
@@ -1194,7 +1230,11 @@ class CatalogRepository(
             throw StaleMigrationPlanException("The source title changed after the preview")
         }
         val targetId = upsert(plan.targetSourceId, plan.targetItem)
-        refresh(targetId)
+        if (plan.targetChapters.isNotEmpty()) {
+            syncChapters(targetId, plan.targetChapters, markNew = false)
+        } else {
+            refresh(targetId)
+        }
         val targetBefore = dao.get(targetId) ?: throw StaleMigrationPlanException("The target title disappeared")
         val newChapters = dao.chapters(targetId)
         val byUrl = newChapters.associateBy { it.url }
@@ -1329,9 +1369,12 @@ class CatalogRepository(
     }
 
     private data class TimedValue<T>(val value: T, val storedAtMs: Long)
+    private data class PageCacheKey(val chapterId: Long, val dataSaver: Boolean)
+    private val pageFetchLocks = Array(64) { kotlinx.coroutines.sync.Mutex() }
+    private val novelFetchLocks = Array(64) { kotlinx.coroutines.sync.Mutex() }
     private val pageListCache = java.util.Collections.synchronizedMap(
-        object : LinkedHashMap<Long, TimedValue<Pair<CatalogSource, List<Page>>>>(64, 0.75f, true) {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, TimedValue<Pair<CatalogSource, List<Page>>>>?) = size > 64
+        object : LinkedHashMap<PageCacheKey, TimedValue<Pair<CatalogSource, List<Page>>>>(64, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<PageCacheKey, TimedValue<Pair<CatalogSource, List<Page>>>>?) = size > 64
         },
     )
     private val novelContentCache = java.util.Collections.synchronizedMap(
@@ -1341,23 +1384,37 @@ class CatalogRepository(
     )
 
     fun invalidatePages(chapterId: Long) {
-        pageListCache.remove(chapterId)
+        pageListCache.remove(PageCacheKey(chapterId, false))
+        pageListCache.remove(PageCacheKey(chapterId, true))
     }
 
-    suspend fun pages(chapterId: Long, useCache: Boolean = true): Pair<CatalogSource, List<Page>> {
-        val now = System.currentTimeMillis()
+    suspend fun pages(chapterId: Long, useCache: Boolean = true, forcePort443: Boolean = false): Pair<CatalogSource, List<Page>> {
+        val cacheKey = PageCacheKey(chapterId, app.yomu.core.network.DataSaver.active)
         if (useCache) {
-            pageListCache[chapterId]?.let { cached ->
+            val now = System.currentTimeMillis()
+            pageListCache[cacheKey]?.let { cached ->
                 if (now - cached.storedAtMs < PAGE_LIST_TTL_MS) return cached.value
-                pageListCache.remove(chapterId)
+                pageListCache.remove(cacheKey)
             }
         }
-        val c = dao.chapter(chapterId) ?: error("Chapter not found")
-        val e = dao.get(c.itemId) ?: error("Entry not found")
-        val s = source(e.sourceId)
-        val pages = sourceCall(e.sourceId) { s.getPages(c.toSChapter()) }
-        if (pages.isEmpty()) throw SourceException("The source returned no pages for ${c.name}")
-        return (s to pages).also { pageListCache[chapterId] = TimedValue(it, System.currentTimeMillis()) }
+        return pageFetchLocks[(chapterId.hashCode() and 0x7FFFFFFF) % pageFetchLocks.size].withLock {
+            if (useCache) {
+                val now = System.currentTimeMillis()
+                pageListCache[cacheKey]?.let { cached ->
+                    if (now - cached.storedAtMs < PAGE_LIST_TTL_MS) return@withLock cached.value
+                    pageListCache.remove(cacheKey)
+                }
+            }
+            val c = dao.chapter(chapterId) ?: error("Chapter not found")
+            val e = dao.get(c.itemId) ?: error("Entry not found")
+            val s = source(e.sourceId)
+            val pages = sourceCall(e.sourceId, stage = "pages") {
+                if (forcePort443 && s is MangaDexSource) s.getPages(c.toSChapter(), forcePort443 = true)
+                else s.getPages(c.toSChapter())
+            }
+            if (pages.isEmpty()) throw SourceException("The source returned no pages for ${c.name}")
+            (s to pages).also { pageListCache[cacheKey] = TimedValue(it, System.currentTimeMillis()) }
+        }
     }
 
     suspend fun novelContent(chapterId: Long): String {
@@ -1373,11 +1430,18 @@ class CatalogRepository(
             if (now - cached.storedAtMs < NOVEL_CONTENT_TTL_MS) return cached.value
             novelContentCache.remove(chapterId)
         }
-        val entry = dao.get(chapter.itemId) ?: error("Entry not found")
-        val text = sourceCall(entry.sourceId, SourceCalls.UPDATE_TIMEOUT_MS) { source(entry.sourceId).getContent(chapter.toSChapter()) }
-        if (text.isBlank()) throw SourceException("The source returned an empty chapter: ${chapter.name}")
-        novelContentCache[chapterId] = TimedValue(text, System.currentTimeMillis())
-        return text
+        return novelFetchLocks[(chapterId.hashCode() and 0x7FFFFFFF) % novelFetchLocks.size].withLock {
+            val again = System.currentTimeMillis()
+            novelContentCache[chapterId]?.let { cached ->
+                if (again - cached.storedAtMs < NOVEL_CONTENT_TTL_MS) return@withLock cached.value
+                novelContentCache.remove(chapterId)
+            }
+            val entry = dao.get(chapter.itemId) ?: error("Entry not found")
+            val text = sourceCall(entry.sourceId, SourceCalls.UPDATE_TIMEOUT_MS, stage = "content") { source(entry.sourceId).getContent(chapter.toSChapter()) }
+            if (text.isBlank()) throw SourceException("The source returned an empty chapter: ${chapter.name}")
+            novelContentCache[chapterId] = TimedValue(text, System.currentTimeMillis())
+            text
+        }
     }
 
     suspend fun rejectOfflineChapter(chapter: ChapterInfo, missing: Boolean): Nothing {
@@ -1394,7 +1458,16 @@ class CatalogRepository(
     }
 
     /** Online page source that caches page images as files (shared with the downloader). */
-    fun onlinePages(source: CatalogSource, pages: List<Page>, cacheKey: String): PageSource = OnlinePageSource(context, client(), source, pages, cacheKey)
+    fun onlinePages(source: CatalogSource, pages: List<Page>, cacheKey: String): PageSource {
+        val chapterId = cacheKey.removePrefix("ch_").toLongOrNull()
+        val refreshPages: (suspend (Boolean) -> List<Page>?)? = chapterId?.let { id ->
+            { force443 ->
+                invalidatePages(id)
+                runCatching { pages(id, useCache = false, forcePort443 = force443).second }.getOrNull()
+            }
+        }
+        return OnlinePageSource(context, downloadClient(), source, pages, cacheKey, refreshPages)
+    }
 
     enum class BrowseMode { POPULAR, LATEST, SEARCH, NAVIGATE }
 
@@ -1418,13 +1491,23 @@ class OnlinePageSource(
     context: Context,
     private val client: OkHttpClient,
     private val source: CatalogSource,
-    private val pages: List<Page>,
+    initialPages: List<Page>,
     cacheKey: String,
+    private val refreshPages: (suspend (Boolean) -> List<Page>?)? = null,
 ) : PageSource {
     private val context = context.applicationContext
     private val dir = app.yomu.data.book.PageSources.cacheDirFor(context, cacheKey)
+    @Volatile
+    private var pages: List<Page> = initialPages
+    private val refreshLock = kotlinx.coroutines.sync.Mutex()
+    @Volatile
+    private var lastRefreshMs = 0L
+
     override val count: Int get() = pages.size
     override fun name(index: Int): String = "${index + 1}"
+
+    override fun peekFile(index: Int): File? =
+        if (index in 0 until count) File(dir, "%05d.img".format(index)).takeIf { it.isFile && it.length() > 0 } else null
 
     override suspend fun previewFile(index: Int): File? = withContext(Dispatchers.IO) {
         File(dir, "%05d.img".format(index)).takeIf { it.isFile && it.length() > 0 }
@@ -1440,7 +1523,43 @@ class OnlinePageSource(
         val out = File(dir, "%05d.img".format(index))
         if (out.exists() && out.length() > 0) return@withContext out
         locks[out.hashCode() and locks.lastIndex].withLock {
-            if (!(out.exists() && out.length() > 0)) PageFetcher.fetch(context, client, source, pages[index], out)
+            if (out.exists() && out.length() > 0) return@withLock
+            val page = pages[index]
+            val startMs = android.os.SystemClock.elapsedRealtime()
+            try {
+                PageFetcher.fetch(context, client, source, page, out)
+                if (source is MangaDexSource && page.imageUrl != null) {
+                    source.reportAtHome(page.imageUrl!!, success = true, bytes = out.length(), durationMs = android.os.SystemClock.elapsedRealtime() - startMs)
+                }
+            } catch (e: Throwable) {
+                if (e is CancellationException) throw e
+                if (source is MangaDexSource && page.imageUrl != null) {
+                    source.reportAtHome(page.imageUrl!!, success = false, bytes = 0L, durationMs = android.os.SystemClock.elapsedRealtime() - startMs)
+                }
+                val isExpiredOrNodeFail = (e is app.yomu.source.HttpStatusException && e.code in setOf(403, 404, 410)) ||
+                    (source is MangaDexSource && e is java.io.IOException)
+                val refresher = refreshPages
+                if (isExpiredOrNodeFail && refresher != null) {
+                    val refreshed = refreshLock.withLock {
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        if (now - lastRefreshMs > 5_000L) {
+                            val next = refresher(source is MangaDexSource)
+                            if (next != null && index < next.size) {
+                                pages = next
+                                lastRefreshMs = now
+                                true
+                            } else false
+                        } else {
+                            index < pages.size
+                        }
+                    }
+                    if (refreshed) {
+                        PageFetcher.fetch(context, client, source, pages[index], out)
+                        return@withLock
+                    }
+                }
+                throw e
+            }
         }
         out
     }
@@ -1451,7 +1570,16 @@ class OnlinePageSource(
         if (!out.exists() || out.length() == 0L) return@withContext null
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(out.path, options)
-        if (options.outWidth > 0 && options.outHeight > 0) ImageSize(options.outWidth, options.outHeight) else null
+        if (options.outWidth <= 0 || options.outHeight <= 0) return@withContext null
+        val orientation = runCatching {
+            androidx.exifinterface.media.ExifInterface(out.path)
+                .getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_ORIENTATION, androidx.exifinterface.media.ExifInterface.ORIENTATION_NORMAL)
+        }.getOrDefault(androidx.exifinterface.media.ExifInterface.ORIENTATION_NORMAL)
+        val swapped = orientation == androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_90 ||
+            orientation == androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_270 ||
+            orientation == androidx.exifinterface.media.ExifInterface.ORIENTATION_TRANSPOSE ||
+            orientation == androidx.exifinterface.media.ExifInterface.ORIENTATION_TRANSVERSE
+        if (swapped) ImageSize(options.outHeight, options.outWidth) else ImageSize(options.outWidth, options.outHeight)
     }
 
     override fun close() = Unit

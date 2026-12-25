@@ -134,7 +134,7 @@ class BookTranslator(
                         val bytes = entry.takeUnless { it == "mimetype" }?.let(container::read) ?: continue
                         val data = if (entry in documents) {
                             val doc = EpubParser.parseXml(bytes)
-                            translateDocument(doc, target, bilingual, engineId, shield)
+                            translateDocument(doc, target, bilingual, engineId, shield, from = book.language)
                             done++
                             progress(done.toFloat() / total)
                             doc.outerHtml().toByteArray()
@@ -167,30 +167,60 @@ class BookTranslator(
     }
 
     /** Translates the text blocks of one (X)HTML document in place (also used by the editor for chosen chapters). */
-    suspend fun translateDocument(doc: Document, target: String, bilingual: Boolean, engineId: String?, shield: TextShield? = null) {
-        val blocks = doc.getAllElements().filter { it.isTranslatableBlock() }
-        for (block in blocks) {
+    suspend fun translateDocument(
+        doc: Document,
+        target: String,
+        bilingual: Boolean,
+        engineId: String?,
+        shield: TextShield? = null,
+        from: String? = null,
+    ) {
+        val candidates = doc.getAllElements().mapNotNull { block ->
+            if (!block.isTranslatableBlock()) return@mapNotNull null
             val text = block.text().trim()
-            if (text.length < 2 || text.none { it.isLetter() }) continue
-            currentCoroutineContext().ensureActive()
-            val translated = try {
-                if (shield == null) {
-                    translator.translate(text, null, target, engineId).translated
-                } else {
-                    translator.translate(text, null, target, engineId, shield).translated
+            if (text.length < 2 || text.none { it.isLetter() }) return@mapNotNull null
+            block to text
+        }
+        if (candidates.isEmpty()) return
+        currentCoroutineContext().ensureActive()
+        val batchTranslated: List<String>? = try {
+            translator.translateBatch(candidates.map { it.second }, from, target, engineId, shield).map { it.translated }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: TranslationException) {
+            if (error.kind == TranslationException.Kind.MODEL_MISSING ||
+                error.kind == TranslationException.Kind.MODEL_CHECK_FAILED ||
+                error.kind == TranslationException.Kind.CONSENT_REQUIRED
+            ) {
+                throw error
+            }
+            null
+        } catch (_: Exception) {
+            null
+        }
+        for (i in candidates.indices) {
+            val (block, text) = candidates[i]
+            val translated = batchTranslated?.getOrNull(i) ?: run {
+                currentCoroutineContext().ensureActive()
+                try {
+                    if (shield == null) {
+                        translator.translate(text, from, target, engineId).translated
+                    } else {
+                        translator.translate(text, from, target, engineId, shield).translated
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: TranslationException) {
+                    if (error.kind == TranslationException.Kind.MODEL_MISSING ||
+                        error.kind == TranslationException.Kind.MODEL_CHECK_FAILED ||
+                        error.kind == TranslationException.Kind.CONSENT_REQUIRED
+                    ) {
+                        throw error
+                    }
+                    continue
+                } catch (_: Exception) {
+                    continue
                 }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: TranslationException) {
-                if (error.kind == TranslationException.Kind.MODEL_MISSING ||
-                    error.kind == TranslationException.Kind.MODEL_CHECK_FAILED ||
-                    error.kind == TranslationException.Kind.CONSENT_REQUIRED
-                ) {
-                    throw error
-                }
-                continue
-            } catch (_: Exception) {
-                continue
             }
             if (bilingual) {
                 val tag = if (block.tagName().substringAfterLast(':').lowercase() in setOf("li", "td")) "div" else "p"

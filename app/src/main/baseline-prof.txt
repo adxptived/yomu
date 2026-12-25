@@ -1,5 +1,7 @@
-# Starter Baseline Profile for Yomu cold start and primary navigation paths.
+# Baseline Profile for Yomu cold start, catalog, title details, and reader hot paths.
 # Compiled by AGP into assets/dexopt/baseline.prof and installed by androidx.profileinstaller.
+
+# App startup & navigation
 HSPLapp/yomu/YomuApp;->onCreate()V
 HSPLapp/yomu/YomuApp;->newImageLoader(Landroid/content/Context;)Lcoil3/ImageLoader;
 HSPLapp/yomu/YomuActivity;->onCreate(Landroid/os/Bundle;)V
@@ -10,13 +12,56 @@ HSPLapp/yomu/ui/YomuRootKt;->YomuRoot(**)V
 HSPLapp/yomu/ui/YomuRevealOverlayKt;->YomuRevealOverlay(**)V
 HSPLapp/yomu/navigation/YomuNavigationKt;->YomuNavigation(**)V
 HSPLapp/yomu/navigation/TabsHostKt;->**(**)**
-HSPLapp/yomu/feature/catalog/CatalogSmartFeedViewModel;->**(**)**
-HSPLapp/yomu/feature/catalog/CatalogHeroCarouselKt;->**(**)**
-HSPLapp/yomu/data/catalog/HubFeedCache;->**(**)**
-HSPLapp/yomu/feature/library/LibraryViewModel;->**(**)**
-HSPLapp/yomu/feature/library/LibraryScreenKt;->**(**)**
-HSPLapp/yomu/profile/ProfileViewModel;->**(**)**
-HSPLapp/yomu/profile/ProfileScreenKt;->**(**)**
+
+# Core settings, network, database, UI
+HSPLapp/yomu/core/datastore/AppSettings;->**(**)**
+HSPLapp/yomu/core/datastore/Pref;->**(**)**
+HSPLapp/yomu/core/database/YomuDatabase;->**(**)**
+HSPLapp/yomu/core/database/YomuDatabase_Impl;->**(**)**
+HSPLapp/yomu/core/network/NetworkClients;->**(**)**
+HSPLapp/yomu/core/network/NetworkMonitor;->**(**)**
+HSPLapp/yomu/core/network/TrafficMeter;->**(**)**
+HSPLapp/yomu/core/network/DataSaver;->**(**)**
+HSPLapp/yomu/core/network/ResolvingDns;->**(**)**
 HSPLapp/yomu/core/ui/components/CoverKt;->**(**)**
 HSPLapp/yomu/core/ui/components/CoverCache;->**(**)**
+HSPLapp/yomu/core/ui/components/StatesKt;->**(**)**
+HSPLapp/yomu/core/ui/components/NavigationKt;->**(**)**
+HSPLapp/yomu/core/ui/components/GlassKt;->**(**)**
 HSPLapp/yomu/core/ui/theme/ThemeKt;->**(**)**
+
+# Library, Catalog, Title, Readers
+HSPLapp/yomu/feature/library/LibraryViewModel;->**(**)**
+HSPLapp/yomu/feature/library/LibraryScreenKt;->**(**)**
+HSPLapp/yomu/feature/catalog/CatalogSmartFeedViewModel;->**(**)**
+HSPLapp/yomu/feature/catalog/CatalogSmartFeedScreenKt;->**(**)**
+HSPLapp/yomu/feature/catalog/CatalogHeroCarouselKt;->**(**)**
+HSPLapp/yomu/feature/catalog/TitleViewModel;->**(**)**
+HSPLapp/yomu/feature/catalog/TitleScreenKt;->**(**)**
+HSPLapp/yomu/feature/reader/ReaderViewModel;->**(**)**
+HSPLapp/yomu/feature/reader/ReaderScreenKt;->**(**)**
+HSPLapp/yomu/feature/reader/manga/MangaReaderViewKt;->**(**)**
+HSPLapp/yomu/feature/reader/manga/MangaController;->**(**)**
+HSPLapp/yomu/feature/reader/epub/EpubController;->**(**)**
+HSPLapp/yomu/feature/reader/pdf/PdfController;->**(**)**
+HSPLapp/yomu/profile/ProfileViewModel;->**(**)**
+HSPLapp/yomu/profile/ProfileScreenKt;->**(**)**
+
+# Data repositories & sources
+HSPLapp/yomu/data/catalog/CatalogRepository;->**(**)**
+HSPLapp/yomu/data/catalog/HubFeedCache;->**(**)**
+HSPLapp/yomu/data/source/SourceManager;->**(**)**
+HSPLapp/yomu/data/source/ExtensionManager;->**(**)**
+HSPLapp/yomu/data/book/BookRepositoryImpl;->**(**)**
+
+# Key third-party hot paths on startup & first frame
+HSPLandroidx/compose/runtime/ComposerImpl;->**(**)**
+HSPLandroidx/compose/runtime/Recomposer;->**(**)**
+HSPLandroidx/compose/ui/node/LayoutNode;->**(**)**
+HSPLandroidx/compose/ui/platform/AndroidComposeView;->**(**)**
+HSPLandroidx/datastore/core/DataStoreImpl;->**(**)**
+HSPLandroidx/room/RoomDatabase;->**(**)**
+HSPLcoil3/RealImageLoader;->**(**)**
+HSPLokhttp3/OkHttpClient;->**(**)**
+HSPLorg/koin/core/Koin;->**(**)**
+HSPLorg/koin/core/registry/InstanceRegistry;->**(**)**

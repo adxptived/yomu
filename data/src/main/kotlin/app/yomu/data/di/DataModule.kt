@@ -130,7 +130,13 @@ val dataModule = module {
     single { AudiobookshelfSync(get(), get()) }
     single { SourceHealthTracker() }
     single { LibraryTabs(get()) }
-    single { CatalogRepository(androidContext(), get(), get(), get(), get(), get(), get()) }
+    single {
+        CatalogRepository(androidContext(), get(), get(), get(), get(), get(), get(), downloadClient = { get<NetworkClients>().downloadClient }).also { catalog ->
+            catalog.chaptersReadListeners += { event -> get<TrackerManager>().onChaptersRead(event.itemId) }
+            // Retention and "download ahead" share the same event; they run off the caller's thread.
+            catalog.chaptersReadListeners += { event -> get<DownloadRepository>().onChaptersReadAsync(event) }
+        }
+    }
     single { app.yomu.data.catalog.HubFeedCache(androidContext(), get()) }
     single { MetadataRepository(get(), get(), { get<NetworkClients>().client }) } bind app.yomu.data.catalog.TrackerPageSource::class
     single { DownloadRepository(androidContext(), get(), get(), get(), get(), get(), get()) }
@@ -159,15 +165,9 @@ val dataModule = module {
     }
     single { MihonExporter(get(), get()) }
     single { TrackerStore(androidContext()) }
-    // TrackerKeys come from the app module (its BuildConfig). Created at start: reading a chapter moves the trackers.
-    single(createdAtStart = true) {
-        val catalog = get<CatalogRepository>()
-        val retention = get<DownloadRepository>()
-        TrackerManager(androidContext(), get(), get(), get(), get(), get()).also { m ->
-            catalog.chaptersReadListeners += { event -> m.onChaptersRead(event.itemId) }
-            // Retention and "download ahead" share the same event; they run off the caller's thread.
-            catalog.chaptersReadListeners += { event -> retention.onChaptersReadAsync(event) }
-        }
+    // TrackerKeys come from the app module (its BuildConfig). Created lazily; reading a chapter attaches via CatalogRepository.
+    single {
+        TrackerManager(androidContext(), get(), get(), get(), get(), get())
     }
     single { app.yomu.data.tracking.TrackerSynchronizer(get(), get()) }
     single { OcrService(get()) }

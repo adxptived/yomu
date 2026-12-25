@@ -82,6 +82,10 @@ import app.yomu.core.datastore.AppSettings
 import app.yomu.core.datastore.SettingsJson
 import app.yomu.core.ui.components.FloatingNavBarDefaults
 import app.yomu.core.ui.components.GlassEase
+import app.yomu.core.network.DataSaver
+import app.yomu.core.network.TrafficMeter
+import app.yomu.core.ui.components.DataSaverIndicator
+import app.yomu.core.ui.components.DataSaverQuickDialog
 import app.yomu.core.ui.components.IncognitoIndicator
 import app.yomu.core.ui.components.LocalNavAnimatedScope
 import app.yomu.core.ui.components.LocalNavBarHidden
@@ -264,8 +268,12 @@ fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolea
     val latest by main.continueReading.collectAsStateWithLifecycle()
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     androidx.compose.runtime.DisposableEffect(lifecycleOwner, appUpdates) {
+        var firstStart = true
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_START) appUpdates.checkIfDue()
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_START) {
+                // MainViewModel already runs a 5-second deferred check on cold start; skip the immediate first ON_START.
+                if (firstStart) firstStart = false else appUpdates.checkIfDue()
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -314,6 +322,9 @@ fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolea
         androidx.compose.runtime.derivedStateOf { imeInsets.getBottom(imeDensity) > 0 }
     }
     val showIncognito = incognito && barVisible && !imeOpen
+    val dataSaverState by DataSaver.state.collectAsStateWithLifecycle()
+    val showDataSaver = dataSaverState.active && barVisible && !imeOpen
+    var dataSaverQuickOpen by remember { mutableStateOf(false) }
     val navBackdrop = rememberHazeState()
     // Replaying a live WebView into the dock's blur layer
     // can leave the actual page blank on alternating frames.
@@ -336,9 +347,17 @@ fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolea
             tabsState.select(TopLevel.HISTORY)
         },
     )
+    val errorActions = remember(nav) {
+        app.yomu.core.ui.components.ErrorActionHandlers(
+            onOpenWebView = { url -> nav.openBrowser(url) },
+            onOpenNetworkSettings = { nav.navigate(SettingsSectionRoute("NETWORK")) { launchSingleTop = true } },
+            onOpenExtensions = { nav.navigate(ExtensionsRoute(installed = true)) { launchSingleTop = true } },
+        )
+    }
     androidx.compose.runtime.CompositionLocalProvider(
         LocalAppUpdateBadge provides updateBadgeState,
         LocalRatingController provides ratingController,
+        app.yomu.core.ui.components.LocalErrorActions provides errorActions,
     ) {
     Box(Modifier.fillMaxSize()) {
         // The mini player floats above the navigation bar; the screens leave room for it in their lists.
@@ -356,7 +375,7 @@ fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolea
         val dock = if (adaptive == NavigationSuiteType.NavigationBar && (barVisible || onHome)) barInset else navBarsBottom
         val playerRoom = if (miniVisible) miniHeight else 0.dp
         var indicatorHeight by remember(density) { mutableStateOf(52.dp) }
-        val indicatorRoom = if (showIncognito) indicatorHeight else 0.dp
+        val indicatorRoom = if (showIncognito || showDataSaver) indicatorHeight else 0.dp
         Shell(adaptive, onHome, barVisible, barHidden, items, shown, navLabels, tabsState, barInset + playerRoom + indicatorRoom, nav, reduceMotion, main, tabSlide, resume, navBackdrop, captureBackdrop, tierNavRequest)
         androidx.compose.animation.AnimatedVisibility(
             visible = miniVisible,
@@ -393,6 +412,40 @@ fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolea
                     translucentFallback = !captureBackdrop || !barVisible,
                 )
             }
+        }
+        AnimatedVisibility(
+            visible = showDataSaver,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = dock + playerRoom),
+            enter = if (reduceMotion) {
+                EnterTransition.None
+            } else {
+                fadeIn(tween(240, easing = GlassEase)) + scaleIn(tween(240, easing = GlassEase), initialScale = 0.85f)
+            },
+            exit = if (reduceMotion) {
+                ExitTransition.None
+            } else {
+                fadeOut(tween(180, easing = GlassEase)) + scaleOut(tween(180, easing = GlassEase), targetScale = 0.85f)
+            },
+        ) {
+            DataSaverIndicator(
+                onClick = { dataSaverQuickOpen = true },
+                backdrop = navBackdrop.takeIf { captureBackdrop && adaptive == NavigationSuiteType.NavigationBar && barVisible },
+                translucentFallback = !captureBackdrop || !barVisible,
+                modifier = Modifier.onSizeChanged { if (it.height > 0) indicatorHeight = with(density) { it.height.toDp() } },
+            )
+        }
+        if (dataSaverQuickOpen) {
+            val traffic by TrafficMeter.stats.collectAsStateWithLifecycle()
+            LaunchedEffect(Unit) { TrafficMeter.refresh() }
+            DataSaverQuickDialog(
+                mode = dataSaverState.mode.name,
+                preset = dataSaverState.preset.name,
+                sessionBytes = traffic.sessionTotal,
+                onSelectMode = main::setDataSaverMode,
+                onSelectPreset = main::applyDataSaverPreset,
+                onOpenSettings = { nav.navigate(SettingsSectionRoute("NETWORK")) },
+                onDismiss = { dataSaverQuickOpen = false },
+            )
         }
         AnimatedVisibility(
             visible = showIncognito,
@@ -649,12 +702,14 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
             // Audiobooks open in the player; everything else in the reader.
             val books: BookRepository = koinInject()
             val appSettings: AppSettings = koinInject()
+            // Only wait for the DB lookup when opening a local book without explicit textMode/locator;
+            // online chapters and explicit textMode bypass the lookup immediately with zero blank frames.
             val checkLayout = r.bookId >= 0 && !r.textMode && r.locator == null && r.positionReference == null && r.chapterId < 0
             val routeDecision by produceState<Pair<Boolean, Boolean>?>(
-                initialValue = if (r.bookId < 0) false to false else null,
+                initialValue = if (r.bookId < 0 || r.chapterId >= 0 || r.textMode) false to false else null,
                 key1 = r,
             ) {
-                if (r.bookId < 0) return@produceState
+                if (r.bookId < 0 || r.chapterId >= 0 || r.textMode) return@produceState
                 val book = runCatching { books.getBook(r.bookId) }.getOrNull()
                 val audio = book?.format?.isAudio == true
                 val docx = if (checkLayout && !audio && book?.format == BookFormat.DOCX) {

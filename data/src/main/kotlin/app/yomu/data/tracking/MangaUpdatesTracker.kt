@@ -82,7 +82,7 @@ class MangaUpdatesTracker(store: TrackerStore, keys: TrackerKeys, client: () -> 
             val title = record["title"].str()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             TrackSearchResult(
                 id, title,
-                coverUrl = record["image"]["url"]["original"].str(),
+                coverUrl = record["image"]["url"]["thumb"].str() ?: record["image"]["url"]["original"].str(),
                 url = record["url"].str() ?: "https://www.mangaupdates.com/series.html?id=$id",
                 format = record["type"].str(),
                 totalChapters = record["latest_chapter"].int() ?: 0,
@@ -141,9 +141,11 @@ class MangaUpdatesTracker(store: TrackerStore, keys: TrackerKeys, client: () -> 
             }
         }.toString())
         if (entry.score > 0f) {
-            send(Request.Builder().url("$baseUrl/v1/series/${entry.remoteId}/rating")
-                .put(buildJsonObject { put("rating", entry.score) }.toString().toRequestBody(JSON)).build())
-        } else {
+            if (existing == null || existing.score != entry.score) {
+                send(Request.Builder().url("$baseUrl/v1/series/${entry.remoteId}/rating")
+                    .put(buildJsonObject { put("rating", entry.score) }.toString().toRequestBody(JSON)).build())
+            }
+        } else if (existing != null) {
             send(Request.Builder().url("$baseUrl/v1/series/${entry.remoteId}/rating").delete().build(), allowNotFound = true)
         }
         return entry

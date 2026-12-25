@@ -391,7 +391,8 @@
     var tail = splitAt(p, pt);
     syncNotes();
     newPage(false);
-    place(tail, false);
+    // Push remainder back onto the work queue (O(1) stack instead of deep recursion on huge paragraphs).
+    pending.push({ b: tail, forced: false });
   }
 
   /** A cell spanning rows across the cut continues as an empty cell in the first row of the next part. */
@@ -437,7 +438,8 @@
     for (i = cut; i < rows.length; i++) b2.appendChild(rows[i]);
     syncNotes();
     newPage(false);
-    place(t2, false);
+    // Push remainder back onto the work queue (O(1) stack instead of deep recursion on 500-row tables).
+    pending.push({ b: t2, forced: false });
   }
 
   // ------------------------------------------------------------------------------------------------ floating objects
@@ -475,7 +477,7 @@
 
   // ------------------------------------------------------------------------------------------------ driver
 
-  var si = -1, queue = [], qi = 0;
+  var si = -1, queue = [], qi = 0, pending = [];
 
   function startSection() {
     var sec = secs[si], flow = sec.querySelector('.flow'), prev = active;
@@ -503,7 +505,13 @@
 
   function step() {
     var t0 = Date.now();
-    while (Date.now() - t0 < 60) {
+    // Keep each pagination slice within a ~16ms frame budget so WebView scrolling/touch stays responsive.
+    while (Date.now() - t0 < 16) {
+      if (pending.length) {
+        var next = pending.pop();
+        try { place(next.b, next.forced); } catch (e) { if (window.console) console.error(e); }
+        continue;
+      }
       if (qi >= queue.length) {
         si++;
         if (si >= secs.length) { finish(); return; }
@@ -515,7 +523,7 @@
     if (bridge && bridge.onProgress) bridge.onProgress(pages.length);
     // Restoring a position: show the page as soon as it is complete instead of waiting for the whole document.
     if (startPage > 0 && pages.length > startPage) { goTo(startPage); startPage = 0; }
-    setTimeout(step, 0);
+    if (window.requestAnimationFrame) window.requestAnimationFrame(step); else setTimeout(step, 0);
   }
 
   function finish() {

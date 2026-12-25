@@ -55,8 +55,14 @@ class SourceConnectionResolver(
         fun showImageCanvas(type: ContentType): Boolean = !isTextContent(type)
 
         /** Data saver caps preloading of network chapters only; local books are already on the device. */
-        fun preloadLimit(dataSaverActive: Boolean, online: Boolean): Int? =
-            if (online && dataSaverActive) DataSaver.PRELOAD_PAGES else null
+        fun preloadLimit(dataSaverActive: Boolean, online: Boolean): Int? {
+            if (!online || !dataSaverActive) return null
+            return when (DataSaver.preloadPolicy) {
+                app.yomu.core.network.DataSaverPreloadPolicy.STANDARD -> null
+                app.yomu.core.network.DataSaverPreloadPolicy.ONE_PAGE -> DataSaver.PRELOAD_PAGES
+                app.yomu.core.network.DataSaverPreloadPolicy.OFF -> 0
+            }
+        }
 
         /** True when the content already on screen can be swapped into the new window without a loading state. */
         fun isWindowed(mode: WindowMode, textOpen: Boolean, pagesOpen: Boolean): Boolean =

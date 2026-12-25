@@ -104,4 +104,37 @@ class PdfAnnotationWriterTest {
     fun brokenFilesAreRefused() {
         assertThrows(PdfFormatException::class.java) { PdfAnnotationWriter.increment(ByteArrayPdfBytes("not a pdf".toByteArray()), listOf(markup("a", 0))) }
     }
+
+    @Test
+    fun writesAsciiXrefUnderArabicLocale() {
+        val prev = java.util.Locale.getDefault()
+        try {
+            java.util.Locale.setDefault(java.util.Locale("ar", "EG"))
+            val original = fixture("classic.pdf")
+            val inc = PdfAnnotationWriter.increment(ByteArrayPdfBytes(original), listOf(markup("ar-1", 0, note = "test")))
+            assertNotNull(inc)
+            val text = String(inc!!, Charsets.ISO_8859_1)
+            assertTrue(Regex("""\d{10} 00000 n\r\n""").containsMatchIn(text), text)
+            val combined = append(original, inc)
+            val found = PdfAnnotationWriter.read(ByteArrayPdfBytes(combined))
+            assertEquals(listOf(PdfAnnotationWriter.ID_PREFIX + "ar-1"), found.map { it.id })
+        } finally {
+            java.util.Locale.setDefault(prev)
+        }
+    }
+
+    @Test
+    fun fastPathReadSkipsUnmodifiedPdf() {
+        val original = fixture("classic.pdf")
+        assertTrue(PdfAnnotationWriter.read(ByteArrayPdfBytes(original)).isEmpty())
+    }
+
+    @Test
+    fun unpredictRejectsZeroColumnsOrColors() {
+        val pdf = PdfFile(ByteArrayPdfBytes(fixture("classic.pdf")))
+        val zeroCols = PdfDictionary(linkedMapOf("Predictor" to PdfNumber.of(12), "Columns" to PdfNumber.of(0)))
+        val zeroColors = PdfDictionary(linkedMapOf("Predictor" to PdfNumber.of(12), "Colors" to PdfNumber.of(0)))
+        assertThrows(PdfFormatException::class.java) { pdf.unpredict(byteArrayOf(0, 1, 2), zeroCols) }
+        assertThrows(PdfFormatException::class.java) { pdf.unpredict(byteArrayOf(0, 1, 2), zeroColors) }
+    }
 }

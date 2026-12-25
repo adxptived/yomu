@@ -25,6 +25,7 @@ data class OcrBlock(val text: String, val left: Int, val top: Int, val right: In
 /** On-device OCR with ML Kit (Latin, Japanese, Chinese and Korean scripts). Results are cached per page key. */
 class OcrService(private val db: YomuDatabase) {
     private val recognizers = HashMap<String, TextRecognizer>()
+    private val inFlight = java.util.concurrent.atomic.AtomicInteger(0)
     private val serializer = ListSerializer(OcrBlock.serializer())
 
     private fun recognizer(lang: String): TextRecognizer = synchronized(recognizers) {
@@ -44,17 +45,33 @@ class OcrService(private val db: YomuDatabase) {
         }
     }
 
-    suspend fun recognize(bitmap: Bitmap, lang: String, cacheKey: String? = null): List<OcrBlock> {
+    suspend fun recognize(bitmap: Bitmap, lang: String, cacheKey: String? = null, recycleAfter: Boolean = false): List<OcrBlock> {
         val key = cacheKey?.let { "$it|$lang" }
         key?.let { k ->
             val cached = db.ocrCache().get(k)
             if (cached != null) {
                 // A corrupted row must not disable OCR of that page forever: drop it and recognize again.
-                runCatching { Json.decodeFromString(serializer, cached.blocksJson) }.getOrNull()?.let { return it }
+                val decoded = runCatching { Json.decodeFromString(serializer, cached.blocksJson) }.getOrNull()
+                if (decoded != null) {
+                    if (recycleAfter && !bitmap.isRecycled) bitmap.recycle()
+                    return decoded
+                }
                 db.ocrCache().remove(k)
             }
         }
-        val result = recognizer(lang).process(InputImage.fromBitmap(bitmap, 0)).awaitTask()
+        inFlight.incrementAndGet()
+        val task = try {
+            recognizer(lang).process(InputImage.fromBitmap(bitmap, 0))
+        } catch (t: Throwable) {
+            inFlight.decrementAndGet()
+            if (recycleAfter && !bitmap.isRecycled) bitmap.recycle()
+            throw t
+        }
+        task.addOnCompleteListener {
+            inFlight.decrementAndGet()
+            if (recycleAfter && !bitmap.isRecycled) bitmap.recycle()
+        }
+        val result = task.awaitTask()
         val blocks = result.textBlocks.mapNotNull { b ->
             val r: Rect = b.boundingBox ?: return@mapNotNull null
             val text = if (lang == "ja" || lang == "zh") b.text.replace("\n", "") else b.text.replace('\n', ' ')
@@ -78,7 +95,8 @@ class OcrService(private val db: YomuDatabase) {
     private val writes = java.util.concurrent.atomic.AtomicInteger(0)
 
     fun close() = synchronized(recognizers) {
-        recognizers.values.forEach { it.close() }
+        if (inFlight.get() > 0) return
+        recognizers.values.forEach { runCatching { it.close() } }
         recognizers.clear()
     }
 

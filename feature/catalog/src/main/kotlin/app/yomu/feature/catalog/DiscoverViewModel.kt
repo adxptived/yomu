@@ -293,14 +293,22 @@ class DiscoverViewModel(
             allowAdultFlow
                 .distinctUntilChanged()
                 .collect { allowAdult ->
-                    DiscoverOrder.entries.forEach { loadSection(it, allowAdult) }
+                    // Under Data Saver load only the visible tab eagerly and secondary tabs on selection;
+                    // otherwise populate all Discover carousels in parallel.
+                    rawSections.value = emptyMap()
+                    if (app.yomu.core.network.DataSaver.active) {
+                        loadSection(selectedOrder.value, allowAdult)
+                    } else {
+                        DiscoverOrder.entries.forEach { loadSection(it, allowAdult) }
+                    }
                 }
         }
     }
 
     fun setOrder(order: DiscoverOrder) {
         selectedOrder.value = order
-        if (rawSections.value[order] is UiState.Error) retry(order)
+        val state = rawSections.value[order]
+        if (state == null || state is UiState.Error) retry(order)
     }
 
     /** Cycles a tag filter: neutral -> include -> exclude -> neutral. */

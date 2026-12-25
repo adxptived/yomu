@@ -112,9 +112,27 @@ class OpdsSource(
         return rememberNext(key, url, page, load(url))
     }
 
+    @Volatile
+    private var rootSectionsCached = false
+    @Volatile
+    private var cachedPopularUrl: String? = null
+    @Volatile
+    private var cachedNewUrl: String? = null
+
     private suspend fun browseRoot(key: String, page: Int, section: (OpdsFeed) -> String?): ItemsPage {
         if (page > 1) return paged(key, baseUrl, page)
+        if (rootSectionsCached) {
+            val cachedUrl = when (key) {
+                "popular" -> cachedPopularUrl
+                "new" -> cachedNewUrl
+                else -> null
+            }
+            if (cachedUrl != null) return paged(key, cachedUrl, page)
+        }
         val root = load(baseUrl)
+        cachedPopularUrl = root.popularUrl?.takeUnless { it == baseUrl }
+        cachedNewUrl = root.newUrl?.takeUnless { it == baseUrl }
+        rootSectionsCached = true
         val url = section(root)?.takeUnless { it == baseUrl }
         return if (url == null) rememberNext(key, baseUrl, page, root) else paged(key, url, page)
     }

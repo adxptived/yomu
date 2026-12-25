@@ -1553,6 +1553,7 @@ class TitleViewModel(
     }
 
     private suspend fun resolveAutoMatch(e: CatalogEntry, trackList: List<TrackEntity>): ExternalMetadata? {
+        if (app.yomu.core.network.DataSaver.pauseBackgroundWork) return null
         val supported = listOf(TrackService.ANILIST, TrackService.SHIKIMORI, TrackService.MYANIMELIST)
         for (svc in supported) {
             val linked = trackList.firstOrNull { TrackService.of(it.service) == svc } ?: continue
@@ -1973,14 +1974,22 @@ class TitleViewModel(
     }
 
     private suspend fun refreshDetailsQuietly() {
-        runCatching { catalog.refresh(entryId) }
+        val now = System.currentTimeMillis()
+        val last = titleRefreshStamps[entryId]
+        if (last != null && now - last < TITLE_QUIET_REFRESH_TTL_MS) return
+        if (runCatching { catalog.refresh(entryId) }.isSuccess) {
+            titleRefreshStamps[entryId] = System.currentTimeMillis()
+        }
     }
 
     fun refresh() = viewModelScope.launch(ScreenErrors) {
         refreshing.value = true
         loadError.value = null
         runCatchingApp { catalog.refresh(entryId) }
-            .onSuccess { n -> if (n > 0) _events.send(CatalogEvent.Message(R.string.title_new_chapters, n.toString())) }
+            .onSuccess { n ->
+                titleRefreshStamps[entryId] = System.currentTimeMillis()
+                if (n > 0) _events.send(CatalogEvent.Message(R.string.title_new_chapters, n.toString()))
+            }
             .onFailure { loadError.value = it }
         if (entry.value?.type == ContentType.BOOK || entry.value?.type == ContentType.AUDIO) loadLinks()
         refreshing.value = false
@@ -2203,6 +2212,11 @@ class TitleViewModel(
         trackerSectionJobs.values.forEach { it.cancel() }
         trackerSectionJobs.clear()
         viewModelScope.coroutineContext[Job]?.cancelAndJoin()
+    }
+
+    companion object {
+        private const val TITLE_QUIET_REFRESH_TTL_MS = 3 * 60_000L
+        private val titleRefreshStamps = java.util.concurrent.ConcurrentHashMap<Long, Long>()
     }
 }
 

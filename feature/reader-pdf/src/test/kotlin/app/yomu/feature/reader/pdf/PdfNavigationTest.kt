@@ -12,7 +12,7 @@ class PdfNavigationTest {
         val settings = PdfSettings()
         val filtered = settings.copy(grayscale = true, contrast = 1.4f, zoomLock = true)
         assertEquals(settings.renderKey, filtered.renderKey)
-        assertNotEquals(settings.renderKey, settings.copy(night = true).renderKey)
+        assertEquals(settings.renderKey, settings.copy(night = true).renderKey)
         assertNotEquals(settings.renderKey, settings.copy(autoCrop = true).renderKey)
         assertNotEquals(settings.renderKey, settings.copy(manualCrop = CropMargins(left = 0.1f)).renderKey)
     }

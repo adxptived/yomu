@@ -8,10 +8,10 @@ import app.yomu.domain.model.BookFormat
 object FormatDetector {
     const val HEADER_SIZE = 4096
 
-    private val imageExtensions = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "avif", "heic", "heif", "jxl")
+    private val imageExtensions = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "avif", "heic", "heif")
 
     fun isImage(name: String): Boolean = name.substringAfterLast('.', "").lowercase() in imageExtensions &&
-        !name.substringAfterLast('/').startsWith(".")
+        !name.replace('\\', '/').substringAfterLast('/').startsWith(".")
 
     fun extension(name: String?): String {
         val n = name?.lowercase() ?: return ""
@@ -49,7 +49,7 @@ object FormatDetector {
         if (head.contains("%PDF")) return BookFormat.PDF
         val lower = head.lowercase()
         if (lower.contains("<fictionbook")) return BookFormat.FB2
-        if (lower.contains("<html") || lower.contains("<!doctype html")) return BookFormat.HTML
+        if (ext != "txt" && (lower.contains("<html") || lower.contains("<!doctype html"))) return BookFormat.HTML
         BookFormat.entries.firstOrNull { ext in it.extensions && it != BookFormat.CBZ }?.let { return it }
         return if (looksLikeText(header)) BookFormat.TXT else BookFormat.UNKNOWN
     }

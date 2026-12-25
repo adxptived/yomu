@@ -73,6 +73,13 @@ class ReaderTtsService : Service() {
             ACTION_PAUSE -> TtsBus.controls?.pause()
             ACTION_STOP -> {
                 TtsBus.controls?.stop()
+                // Satisfy Android 12+ startForegroundService contract before stopping.
+                if (!foregroundStarted) {
+                    runCatching {
+                        startForeground(NOTIFICATION_ID, build(TtsBus.status.value))
+                        foregroundStarted = true
+                    }
+                }
                 if (foregroundStarted) {
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     foregroundStarted = false
@@ -98,6 +105,14 @@ class ReaderTtsService : Service() {
 
     private fun update(status: TtsStatus) {
         if (!status.active) {
+            // If started via startForegroundService, call startForeground before stopping to avoid
+            // Android 12+ ForegroundServiceDidNotStartInTimeException.
+            if (!foregroundStarted) {
+                runCatching {
+                    startForeground(NOTIFICATION_ID, build(status))
+                    foregroundStarted = true
+                }
+            }
             if (foregroundStarted) {
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 foregroundStarted = false

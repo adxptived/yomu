@@ -92,7 +92,12 @@ class KitsuTracker(store: TrackerStore, keys: TrackerKeys, client: () -> OkHttpC
     override suspend fun find(remoteId: Long): TrackEntry? {
         require(remoteId > 0)
         val user = store.userId(service).takeIf { it > 0 } ?: throw TrackerException("Kitsu: account ID missing; sign in again", unauthorized = true)
-        val url = "$baseUrl/api/edge/library-entries".toHttpUrl().newBuilder().addQueryParameter("filter[userId]", user.toString()).addQueryParameter("filter[mangaId]", remoteId.toString()).addQueryParameter("include", "user,manga").build()
+        val url = "$baseUrl/api/edge/library-entries".toHttpUrl().newBuilder()
+            .addQueryParameter("filter[userId]", user.toString())
+            .addQueryParameter("filter[mangaId]", remoteId.toString())
+            .addQueryParameter("fields[users]", "id")
+            .addQueryParameter("fields[manga]", "id")
+            .build()
         val entries = array(send(Request.Builder().url(url).get()))
         if (entries.size > 1) throw TrackerException("Kitsu: duplicate library entries")
         return entries.singleOrNull()?.let {

@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -51,11 +53,13 @@ import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.GppMaybe
 import androidx.compose.material.icons.outlined.HourglassEmpty
 import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.SdCard
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SyncProblem
+import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -158,14 +162,40 @@ fun EmptyState(
 @Composable
 fun errorMessage(error: Throwable): String = errorMessage(androidx.compose.ui.platform.LocalContext.current, error)
 
+/** Global contextual error recovery handlers wired at the app navigation root. */
+data class ErrorActionHandlers(
+    val onOpenWebView: ((String) -> Unit)? = null,
+    val onOpenNetworkSettings: (() -> Unit)? = null,
+    val onOpenExtensions: (() -> Unit)? = null,
+)
+
+val LocalErrorActions = compositionLocalOf { ErrorActionHandlers() }
+
 /** Human readable message for [error]; usable outside of composition. Raw technical messages are shortened. */
 fun errorMessage(context: android.content.Context, error: Throwable): String = when (val e = AppError.from(error)) {
     is AppError.NoNetwork -> context.getString(R.string.error_no_network)
+    is AppError.DnsFailure -> {
+        val host = e.host ?: e.diagnostic?.effectiveHost
+        if (!host.isNullOrBlank()) context.getString(R.string.error_dns, host)
+        else context.getString(R.string.error_dns_generic)
+    }
+    is AppError.ConnectionBlocked -> {
+        val host = e.host ?: e.diagnostic?.effectiveHost
+        if (!host.isNullOrBlank()) context.getString(R.string.error_connection_blocked, host)
+        else context.getString(R.string.error_connection_blocked_generic)
+    }
+    is AppError.SslError -> {
+        val host = e.host ?: e.diagnostic?.effectiveHost
+        if (!host.isNullOrBlank()) context.getString(R.string.error_ssl, host)
+        else context.getString(R.string.error_ssl_generic)
+    }
     is AppError.Timeout -> context.getString(R.string.error_timeout)
     is AppError.Http -> when (e.code) {
-        401, 403 -> context.getString(R.string.error_http_403, e.code)
+        401 -> context.getString(R.string.error_http_401, e.code)
+        403 -> context.getString(R.string.error_http_403, e.code)
         404, 410 -> context.getString(R.string.error_http_404, e.code)
-        429 -> context.getString(R.string.error_http_429)
+        429 -> e.retryAfterSec?.takeIf { it > 0 }?.let { context.getString(R.string.error_http_429_wait, it) }
+            ?: context.getString(R.string.error_http_429)
         in 500..599 -> context.getString(R.string.error_http_5xx, e.code)
         else -> context.getString(R.string.error_http, e.code)
     }
@@ -199,6 +229,34 @@ fun errorMessage(context: android.content.Context, error: Throwable): String = w
     is AppError.Unknown -> error.message?.takeIf { it.isNotBlank() }?.let(::shorten) ?: context.getString(R.string.error_generic)
 }
 
+/** Actionable human-friendly hint telling the user how to resolve [e]. */
+private fun errorHint(context: android.content.Context, e: AppError): String? = when (e) {
+    is AppError.DnsFailure -> context.getString(R.string.error_hint_dns)
+    is AppError.ConnectionBlocked -> context.getString(R.string.error_hint_blocked)
+    is AppError.SslError -> context.getString(R.string.error_hint_ssl)
+    is AppError.Timeout -> context.getString(R.string.error_hint_timeout)
+    is AppError.NeedsWebView -> context.getString(R.string.error_hint_webview)
+    is AppError.Http -> when (e.code) {
+        401, 403 -> context.getString(R.string.error_hint_http_403)
+        404, 410 -> context.getString(R.string.error_hint_http_404)
+        429 -> context.getString(R.string.error_hint_http_429)
+        in 500..599 -> context.getString(R.string.error_hint_http_5xx)
+        else -> null
+    }
+    is AppError.BadData, is AppError.Incompatible -> context.getString(R.string.error_hint_bad_data)
+    else -> null
+}
+
+private fun stageLabel(context: android.content.Context, stage: String?): String? = when (stage) {
+    "catalog" -> context.getString(R.string.error_stage_catalog)
+    "search" -> context.getString(R.string.error_stage_search)
+    "details" -> context.getString(R.string.error_stage_details)
+    "pages" -> context.getString(R.string.error_stage_pages)
+    "content" -> context.getString(R.string.error_stage_content)
+    "links" -> context.getString(R.string.error_stage_links)
+    else -> stage?.takeIf { it.isNotBlank() }
+}
+
 /** Messages of unknown errors can be whole JSON or HTML fragments: keep the first line, at most [max] characters. */
 private fun shorten(message: String, max: Int = 160): String {
     val line = message.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: message.trim()
@@ -209,6 +267,9 @@ private fun shorten(message: String, max: Int = 160): String {
 private fun errorTitle(e: AppError): String = stringResource(
     when (e) {
         is AppError.NoNetwork -> R.string.error_title_network
+        is AppError.DnsFailure -> R.string.error_title_dns
+        is AppError.ConnectionBlocked -> R.string.error_title_blocked
+        is AppError.SslError -> R.string.error_title_ssl
         is AppError.Timeout -> R.string.error_title_timeout
         is AppError.Http -> R.string.error_title_site
         is AppError.NeedsWebView -> R.string.error_title_check
@@ -225,7 +286,10 @@ private fun errorTitle(e: AppError): String = stringResource(
 )
 
 private fun errorIcon(e: AppError): ImageVector = when (e) {
-    is AppError.NoNetwork -> Icons.Outlined.CloudOff
+    is AppError.NoNetwork -> Icons.Outlined.WifiOff
+    is AppError.DnsFailure -> Icons.Outlined.Dns
+    is AppError.ConnectionBlocked -> Icons.Outlined.CloudOff
+    is AppError.SslError -> Icons.Outlined.GppMaybe
     is AppError.Timeout -> Icons.Outlined.HourglassEmpty
     is AppError.Http -> Icons.Outlined.Dns
     is AppError.NeedsWebView -> Icons.Outlined.GppMaybe
@@ -241,21 +305,33 @@ private fun errorIcon(e: AppError): ImageVector = when (e) {
     is AppError.Unknown -> Icons.Outlined.ErrorOutline
 }
 
-/** Technical text worth showing under "Details" (not for errors whose message already says everything). */
+/** Technical text worth showing under "Details" (always shown for network, source and unexpected errors). */
 private fun errorDetails(e: AppError, message: String): String? = when (e) {
-    is AppError.NoNetwork, is AppError.NoSpace, is AppError.NotConfigured, is AppError.FileMissing, is AppError.OfflineChapter,
-    is AppError.BackupChanged -> null
-    is AppError.SecretStorage -> null
-    is AppError.ImportTooLarge -> null
+    is AppError.NoSpace, is AppError.NotConfigured, is AppError.FileMissing, is AppError.OfflineChapter,
+    is AppError.BackupChanged, is AppError.SecretStorage, is AppError.ImportTooLarge -> null
     else -> e.technicalDetails?.takeIf { it != message && it.length > 3 }
+        ?: e.diagnostic?.let { d ->
+            listOfNotNull(d.sourceName, d.stage, d.effectiveHost, d.httpCode?.let { "HTTP $it" })
+                .joinToString(" · ")
+                .takeIf { it.isNotBlank() }
+        }
 }
 
-private fun buildDiagnosticDetails(error: Throwable, details: String?): String = ErrorRedaction.redact(
+private fun buildDiagnosticDetails(error: Throwable, appError: AppError, details: String?): String = ErrorRedaction.redact(
     buildString {
         val now = Instant.now()
         val local = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss z", Locale.US)
             .withZone(ZoneId.systemDefault())
             .format(now)
+        val diag = appError.diagnostic
+        if (diag?.sourceName != null) appendLine("Source: ${diag.sourceName}")
+        if (diag?.stage != null) appendLine("Operation: ${diag.stage}")
+        if (diag?.effectiveHost != null) appendLine("Host: ${diag.effectiveHost}")
+        if (diag?.url != null) appendLine("URL: ${diag.url}")
+        if (diag?.httpCode != null) appendLine("HTTP: ${diag.httpCode}")
+        if (diag?.durationMs != null) appendLine("Elapsed: ${diag.durationMs} ms")
+        if (diag?.extensionPkg != null) appendLine("Extension: ${diag.extensionPkg}")
+        AppError.networkSummaryProvider?.invoke()?.takeIf { it.isNotBlank() }?.let { appendLine("Network: $it") }
         ErrorLog.currentVersion()?.let { appendLine("Version: $it") }
         appendLine("Time: $local (${now})")
         ErrorLog.currentScreen()?.let { appendLine("Screen: $it") }
@@ -277,9 +353,10 @@ private fun buildDiagnosticDetails(error: Throwable, details: String?): String =
 )
 
 /**
- * Full screen error: an icon, a short title, a plain explanation, actions and, for unexpected errors,
- * collapsible technical details that can be copied for a bug report.
+ * Full screen error: an icon, a short title, diagnostic context badges, a plain explanation,
+ * actionable recovery suggestions & buttons, and collapsible copyable technical details.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ErrorState(
     error: Throwable,
@@ -290,11 +367,54 @@ fun ErrorState(
     retryLabel: String? = null,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val globalActions = LocalErrorActions.current
     val e = remember(error) { AppError.from(error) }
     val message = errorMessage(context, e)
+    val hint = remember(e, context) { errorHint(context, e) }
     val genericMessage = stringResource(R.string.error_generic)
     val details = remember(e, message) { errorDetails(e, message) }
-    val richDetails = remember(error, details) { if (details != null) buildDiagnosticDetails(error, details) else null }
+    val richDetails = remember(error, e, details) { if (details != null) buildDiagnosticDetails(error, e, details) else null }
+    val diag = e.diagnostic
+    val badges = remember(diag, e, context) {
+        buildList {
+            diag?.sourceName?.takeIf { it.isNotBlank() }?.let(::add)
+            stageLabel(context, diag?.stage)?.let(::add)
+            diag?.effectiveHost?.let(::add)
+            val code = (e as? AppError.Http)?.code ?: diag?.httpCode
+            if (code != null) add("HTTP $code")
+            diag?.durationMs?.takeIf { it >= 500L }?.let { ms ->
+                add(if (ms >= 1000L) String.format(Locale.US, "%.1fs", ms / 1000f) else "${ms}ms")
+            }
+        }
+    }
+    // Contextual recovery button when the caller did not already provide a specific secondary action.
+    val webViewUrl = (e as? AppError.NeedsWebView)?.url
+        ?: (e as? AppError.Http)?.takeIf { it.code in setOf(401, 403, 503) }?.let { it.url ?: diag?.url }
+        ?: (e as? AppError.DnsFailure)?.let { diag?.url }
+    val resolvedSecondaryLabel: String?
+    val resolvedOnSecondary: (() -> Unit)?
+    if (secondaryLabel != null && onSecondary != null) {
+        resolvedSecondaryLabel = secondaryLabel
+        resolvedOnSecondary = onSecondary
+    } else if (webViewUrl != null && globalActions.onOpenWebView != null) {
+        resolvedSecondaryLabel = stringResource(R.string.open_webview)
+        resolvedOnSecondary = { globalActions.onOpenWebView.invoke(webViewUrl) }
+    } else if ((e is AppError.DnsFailure || e is AppError.ConnectionBlocked || e is AppError.SslError || e is AppError.Timeout) &&
+        globalActions.onOpenNetworkSettings != null
+    ) {
+        resolvedSecondaryLabel = stringResource(R.string.error_action_network)
+        resolvedOnSecondary = globalActions.onOpenNetworkSettings
+    } else if ((e is AppError.Incompatible || e is AppError.BadData) && globalActions.onOpenExtensions != null) {
+        resolvedSecondaryLabel = stringResource(R.string.error_action_extensions)
+        resolvedOnSecondary = globalActions.onOpenExtensions
+    } else {
+        resolvedSecondaryLabel = null
+        resolvedOnSecondary = null
+    }
+    val extraNetworkAction = (e is AppError.DnsFailure || e is AppError.ConnectionBlocked || e is AppError.SslError) &&
+        globalActions.onOpenNetworkSettings != null &&
+        resolvedOnSecondary !== globalActions.onOpenNetworkSettings
+
     var expanded by rememberSaveable { mutableStateOf(false) }
     val scroll = rememberScrollState()
     val enter = rememberStateEntrance()
@@ -323,6 +443,32 @@ fun ErrorState(
             }
             Spacer(Modifier.height(Dimens.l))
             Text(errorTitle(e), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+            if (badges.isNotEmpty()) {
+                Spacer(Modifier.height(Dimens.s))
+                FlowRow(
+                    modifier = Modifier.widthIn(max = 440.dp),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.xs, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+                ) {
+                    badges.forEach { chipText ->
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                        ) {
+                            Text(
+                                chipText,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = Dimens.s, vertical = 4.dp),
+                            )
+                        }
+                    }
+                }
+            }
             if (e !is AppError.Unknown || message != genericMessage) {
                 Spacer(Modifier.height(Dimens.s))
                 Text(
@@ -333,9 +479,66 @@ fun ErrorState(
                     modifier = Modifier.widthIn(max = 420.dp),
                 )
             }
-            Row(Modifier.padding(top = Dimens.l), horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                if (onRetry != null) GlassButton(accent = true, onClick = onRetry) { Text(retryLabel ?: stringResource(R.string.retry)) }
-                if (secondaryLabel != null && onSecondary != null) YomuSecondaryButton(onClick = onSecondary) { Text(secondaryLabel) }
+            if (hint != null) {
+                Spacer(Modifier.height(Dimens.m))
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
+                    modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth(),
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = Dimens.m, vertical = Dimens.s),
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Icon(
+                            Icons.Outlined.Info,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 2.dp).size(18.dp),
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                stringResource(R.string.error_hint_label),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                hint,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+            FlowRow(
+                Modifier.padding(top = Dimens.l),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.s, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(Dimens.s),
+            ) {
+                if (onRetry != null) {
+                    ErrorActionButton(
+                        label = retryLabel ?: stringResource(R.string.retry),
+                        primary = true,
+                        onClick = onRetry,
+                    )
+                }
+                if (resolvedSecondaryLabel != null && resolvedOnSecondary != null) {
+                    ErrorActionButton(
+                        label = resolvedSecondaryLabel,
+                        primary = false,
+                        onClick = resolvedOnSecondary,
+                    )
+                }
+                if (extraNetworkAction) {
+                    ErrorActionButton(
+                        label = stringResource(R.string.error_action_network),
+                        primary = false,
+                        onClick = { globalActions.onOpenNetworkSettings?.invoke() },
+                    )
+                }
             }
             if (details != null) {
                 YomuTextButton(onClick = { expanded = !expanded }, modifier = Modifier.padding(top = Dimens.s)) {
@@ -392,6 +595,35 @@ fun ErrorState(
                 }
             }
         }
+    }
+}
+
+/** Slim, unobtrusive pill button for error recovery actions so multi-action error states stay airy. */
+@Composable
+private fun ErrorActionButton(
+    label: String,
+    primary: Boolean,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val haptic = rememberHaptic()
+    Surface(
+        onClick = {
+            haptic.perform()
+            onClick()
+        },
+        shape = CircleShape,
+        color = if (primary) scheme.primaryContainer else scheme.onSurface.copy(alpha = 0.07f),
+        contentColor = if (primary) scheme.onPrimaryContainer else scheme.onSurface,
+        border = if (primary) null else BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.4f)),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+        )
     }
 }
 

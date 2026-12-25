@@ -35,13 +35,25 @@ class TranslationService(
     private val deeplFreeBaseUrl: String = DeepLEngine.FREE_URL,
     private val deeplProBaseUrl: String = DeepLEngine.PRO_URL,
 ) {
-    private fun guarded(provider: String, client: () -> OkHttpClient): () -> OkHttpClient = {
-        client().newBuilder().followRedirects(false).followSslRedirects(false).addNetworkInterceptor { chain ->
-            val url = chain.request().url
-            val endpoint = url.newBuilder().query(null).fragment(null).build().toString()
-            if (!consentStore.allowsEndpoint(provider, endpoint)) throw IOException("Cloud translation endpoint is not approved")
-            chain.proceed(chain.request())
-        }.build()
+    private fun guarded(provider: String, client: () -> OkHttpClient): () -> OkHttpClient {
+        var cachedBase: OkHttpClient? = null
+        var cachedGuarded: OkHttpClient? = null
+        return {
+            val base = client()
+            if (cachedBase === base && cachedGuarded != null) {
+                cachedGuarded!!
+            } else {
+                base.newBuilder().followRedirects(false).followSslRedirects(false).addNetworkInterceptor { chain ->
+                    val url = chain.request().url
+                    val endpoint = url.newBuilder().query(null).fragment(null).build().toString()
+                    if (!consentStore.allowsEndpoint(provider, endpoint)) throw IOException("Cloud translation endpoint is not approved")
+                    chain.proceed(chain.request())
+                }.build().also {
+                    cachedBase = base
+                    cachedGuarded = it
+                }
+            }
+        }
     }
 
     val online: List<TranslationEngine> = listOf(
@@ -209,6 +221,93 @@ class TranslationService(
         throw lastError ?: TranslationException("Translation failed", TranslationException.Kind.SERVER)
     }
 
+    /**
+     * Translates a list of paragraphs in batches so multi-text APIs (such as DeepL) send 1 request per batch
+     * instead of 1 request per paragraph. Cached items are resolved locally first without hitting the network.
+     */
+    suspend fun translateBatch(
+        texts: List<String>,
+        from: String? = null,
+        to: String? = null,
+        engineId: String? = null,
+        shield: TextShield? = null,
+    ): List<TranslationResult> {
+        if (texts.isEmpty()) return emptyList()
+        if (texts.size == 1) return listOf(translate(texts[0], from, to, engineId, shield))
+        val target = to ?: targetLanguage()
+        val source = from ?: settings.sourceLang.get().ifBlank { null }
+        val chain = resolveChain(engineId)
+        val useCache = settings.translationCache.get()
+        // For engines that don't support native batching (or mixed multi-engine fallback), use batch only on DeepL.
+        val primary = chain.firstOrNull()
+        if (primary !is DeepLEngine) {
+            return texts.map { translate(it, source, target, engineId, shield) }
+        }
+        val endpoints = endpoints(primary.id)
+        val approved = consentStore.privacy(primary.id, endpoints)
+        if (approved == null) {
+            if (!primary.isConfigured()) {
+                return texts.map { translate(it, source, target, engineId, shield) }
+            }
+            val firstNonBlank = texts.firstOrNull { it.isNotBlank() }?.trim() ?: ""
+            throw buildConsentRequired(primary, endpoints, firstNonBlank, source, target, shield)
+        }
+        if (!monitor.isOnline) {
+            return texts.map { translate(it, source, target, engineId, shield) }
+        }
+        val activeShield = shieldFor(shield, approved)
+        val fingerprint = activeShield.fingerprint() + endpoints.joinToString("|")
+        val results = arrayOfNulls<TranslationResult>(texts.size)
+        data class Pending(val index: Int, val clean: String, val input: String, val key: String, val shielded: app.yomu.domain.translation.ShieldedText)
+        val misses = mutableListOf<Pending>()
+        for (i in texts.indices) {
+            val clean = texts[i].trim()
+            if (clean.isEmpty()) {
+                results[i] = TranslationResult(texts[i], texts[i], source, target, "none")
+                continue
+            }
+            val shielded = activeShield.protect(clean)
+            val input = shielded.maskedText
+            val key = cacheKey(primary.id, source, target, input, fingerprint)
+            val hit = if (useCache) db.translationCache().get(key) else null
+            if (hit != null) {
+                results[i] = TranslationResult(clean, activeShield.restore(hit.result, shielded), source, target, primary.id, fromCache = true)
+            } else if (input.length > CHUNK) {
+                results[i] = translate(clean, source, target, engineId, shield)
+            } else {
+                misses += Pending(i, clean, input, key, shielded)
+            }
+        }
+        var offset = 0
+        while (offset < misses.size) {
+            val batch = mutableListOf<Pending>()
+            var chars = 0
+            while (offset < misses.size && batch.size < MAX_BATCH_ITEMS) {
+                val item = misses[offset]
+                if (batch.isNotEmpty() && chars + item.input.length > CHUNK) break
+                batch += item
+                chars += item.input.length
+                offset++
+            }
+            val translated = withRetry(primary) { primary.translateBatch(batch.map { it.input }, source, target) }
+            val now = System.currentTimeMillis()
+            batch.forEachIndexed { j, pending ->
+                val raw = translated[j]
+                if (useCache) {
+                    db.translationCache().put(TranslationCacheEntity(pending.key, primary.id, pending.input.take(2000), raw, now))
+                }
+                results[pending.index] = TranslationResult(
+                    pending.clean,
+                    activeShield.restore(raw, pending.shielded),
+                    source,
+                    target,
+                    primary.id,
+                )
+            }
+        }
+        return results.mapIndexed { i, r -> r ?: TranslationResult(texts[i], texts[i], source, target, primary.id) }
+    }
+
     private suspend fun translateChunked(engine: TranslationEngine, text: String, from: String?, to: String): String {
         val chunks = if (text.length <= CHUNK) listOf(text) else chunk(text)
         val parts = ArrayList<String>(chunks.size)
@@ -257,6 +356,7 @@ class TranslationService(
 
     companion object {
         const val CHUNK = 3500
+        const val MAX_BATCH_ITEMS = 50
         const val MIN_INTERVAL_MS = 250L
 
         fun cacheKey(engine: String, from: String?, to: String, text: String, shieldFingerprint: String? = null): String {

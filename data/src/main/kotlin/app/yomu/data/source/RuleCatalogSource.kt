@@ -141,6 +141,21 @@ class RuleCatalogSource(val spec: SourceRuleSpec) : HttpSource() {
         val rule = spec.details ?: return item.copy(initialized = true)
         val url = resolveUrl(item.url)
         val doc = Jsoup.parse(getText(url), url)
+        return parseDetails(doc, rule, item)
+    }
+
+    override suspend fun getDetailsAndChapters(item: SItem): Pair<SItem, List<SChapter>> {
+        val detailsRule = spec.details
+        val chaptersRule = spec.chapters
+        if (detailsRule == null && chaptersRule == null) return item.copy(initialized = true) to emptyList()
+        val url = resolveUrl(item.url)
+        val doc = Jsoup.parse(getText(url), url)
+        val details = if (detailsRule != null) parseDetails(doc, detailsRule, item) else item.copy(initialized = true)
+        val chapters = if (chaptersRule != null) parseChapters(doc, chaptersRule) else emptyList()
+        return details to chapters
+    }
+
+    private fun parseDetails(doc: org.jsoup.nodes.Document, rule: SourceRuleSpec.DetailsRule, item: SItem): SItem {
         val statusText = rule.status?.let { doc.selectFirst(it)?.text()?.trim()?.lowercase() }.orEmpty()
         val status = when {
             "ongoing" in statusText || "онгоинг" in statusText -> Status.ONGOING
@@ -165,6 +180,10 @@ class RuleCatalogSource(val spec: SourceRuleSpec) : HttpSource() {
         val rule = spec.chapters ?: return emptyList()
         val url = resolveUrl(item.url)
         val doc = Jsoup.parse(getText(url), url)
+        return parseChapters(doc, rule)
+    }
+
+    private fun parseChapters(doc: org.jsoup.nodes.Document, rule: SourceRuleSpec.ChaptersRule): List<SChapter> {
         val list = doc.select(rule.list).mapNotNull { el ->
             val link = extract(el, rule.link)?.let(::resolveUrl)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             val title = extract(el, rule.name)?.takeIf { it.isNotBlank() } ?: link.substringAfterLast('/')

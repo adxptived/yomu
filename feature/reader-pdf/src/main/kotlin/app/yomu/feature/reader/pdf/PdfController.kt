@@ -23,11 +23,11 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** Only crop and night mode affect the pixels returned by PdfSource. A null crop means automatic. */
-internal data class PdfRenderKey(val crop: CropMargins?, val night: Boolean)
+/** Only crop affects the pixels returned by PdfSource; night mode is applied on GPU via ColorFilter. */
+internal data class PdfRenderKey(val crop: CropMargins?)
 
 internal val PdfSettings.renderKey: PdfRenderKey
-    get() = PdfRenderKey(if (autoCrop) null else manualCrop, night)
+    get() = PdfRenderKey(if (autoCrop) null else manualCrop)
 
 /** Text selected on a PDF page; [rects] are in page points (origin top-left). */
 data class PdfSelection(val page: Int, val start: Int, val end: Int, val text: String, val rects: List<RectF>)
@@ -65,6 +65,7 @@ class PdfController(val pdf: PdfSource) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
     private val margins = LruCache<Int, RectF>(256)
+    private val ratioCache = LruCache<String, Float>(256)
     private val linkCache = LruCache<Int, List<PdfLink>>(128)
     private val renderLock = Mutex()
 
@@ -103,23 +104,66 @@ class PdfController(val pdf: PdfSource) {
     private suspend fun pageSize(index: Int): Pair<Int, Int> =
         runCatching { pdf.pageSize(index) }.getOrNull()?.takeIf { it.first > 0 && it.second > 0 } ?: (A4_WIDTH to A4_HEIGHT)
 
+    private fun currentCropFast(index: Int): RectF? {
+        val s = settings
+        if (s.autoCrop) return margins.get(index)
+        val m = s.manualCrop
+        return RectF(m.left, m.top, m.right, m.bottom)
+    }
+
+    private fun cacheKey(index: Int, renderWidth: Int, c: RectF): String =
+        "$index:$renderWidth:${c.left},${c.top},${c.right},${c.bottom}"
+
+    /** Non-suspending cache lookup for frame-0 rendering without a placeholder flash. */
+    fun peekBitmap(index: Int, width: Int): Bitmap? {
+        if (width <= 0) return null
+        val c = currentCropFast(index) ?: return null
+        val renderWidth = width.coerceIn(64, 4096)
+        return cache.get(cacheKey(index, renderWidth, c))
+    }
+
+    /** Non-suspending aspect-ratio lookup for frame-0 layout stability. */
+    fun peekRatio(index: Int): Float? {
+        val c = currentCropFast(index) ?: return null
+        return ratioCache.get("$index:${c.left},${c.top},${c.right},${c.bottom}")
+    }
+
     /** Aspect ratio (height / width) of the visible part of [index]. */
     suspend fun ratio(index: Int): Float {
-        val (w, h) = pageSize(index)
         val c = crop(index)
+        val key = "$index:${c.left},${c.top},${c.right},${c.bottom}"
+        ratioCache.get(key)?.let { return it }
+        val (w, h) = pageSize(index)
         val vw = (1f - c.left - c.right).coerceAtLeast(0.2f)
         val vh = (1f - c.top - c.bottom).coerceAtLeast(0.2f)
-        return (h * vh) / (w * vw)
+        return ((h * vh) / (w * vw)).also { ratioCache.put(key, it) }
     }
 
     suspend fun bitmap(index: Int, width: Int): Bitmap {
-        val night = settings.night
         val c = crop(index)
         val renderWidth = width.coerceIn(64, 4096)
-        val key = "$index:$renderWidth:$night:${c.left},${c.top},${c.right},${c.bottom}"
+        val key = cacheKey(index, renderWidth, c)
         cache.get(key)?.let { return it }
         return renderLock.withLock {
-            cache.get(key) ?: pdf.render(index, renderWidth, c, night).also { cache.put(key, it) }
+            // Render in RGB_565 (night = false); night mode is composited on GPU in PdfReaderView (2x cache capacity, 0ms CPU).
+            cache.get(key) ?: pdf.render(index, renderWidth, c, night = false).also { cache.put(key, it) }
+        }
+    }
+
+    /** Background prefetch for adjacent pages; skips pages already cached and never throws. */
+    suspend fun prefetch(index: Int, width: Int) {
+        if (index !in 0 until pageCount || width <= 0) return
+        val c = runCatching { crop(index) }.getOrNull() ?: return
+        val renderWidth = width.coerceIn(64, 4096)
+        val key = cacheKey(index, renderWidth, c)
+        if (cache.get(key) != null) return
+        runCatching {
+            renderLock.withLock {
+                if (cache.get(key) == null) {
+                    val bmp = pdf.render(index, renderWidth, c, night = false)
+                    cache.put(key, bmp)
+                }
+            }
         }
     }
 
@@ -128,6 +172,7 @@ class PdfController(val pdf: PdfSource) {
     fun clearCache() {
         cache.evictAll()
         margins.evictAll()
+        ratioCache.evictAll()
         linkCache.evictAll()
     }
 

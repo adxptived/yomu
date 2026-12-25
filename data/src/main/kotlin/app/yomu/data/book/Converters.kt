@@ -26,7 +26,7 @@ import java.util.zip.ZipInputStream
 class Converted(val builder: EpubBuilder, val cover: ByteArray?)
 
 object TextDecoding {
-    /** Decodes bytes using the BOM, strict UTF-8 or a Cyrillic/Latin fallback. */
+    /** Decodes bytes using BOM, strict UTF-8, CJK multibyte heuristics, or Cyrillic/Latin fallback. */
     fun decode(bytes: ByteArray): String {
         if (bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()) {
             return String(bytes, 3, bytes.size - 3, Charsets.UTF_8)
@@ -39,8 +39,23 @@ object TextDecoding {
         } catch (_: CharacterCodingException) {
             // fall through
         }
+        // Check common CJK encodings (Shift_JIS, GB18030, EUC-KR) on a bounded sample when multibyte patterns dominate.
+        val sample = if (bytes.size > 16_384) bytes.copyOf(16_384) else bytes
+        for (name in listOf("Shift_JIS", "GB18030", "EUC-KR")) {
+            val cs = runCatching { Charset.forName(name) }.getOrNull() ?: continue
+            val decoded = runCatching {
+                cs.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(sample)).toString()
+            }.getOrNull() ?: continue
+            val cjkChars = decoded.count { ch ->
+                ch in '\u3040'..'\u30FF' || ch in '\u4E00'..'\u9FFF' || ch in '\uAC00'..'\uD7AF'
+            }
+            if (cjkChars >= 8 && cjkChars * 5 >= decoded.length) {
+                return String(bytes, cs)
+            }
+        }
         val high = bytes.count { (it.toInt() and 0xFF) >= 0xC0 }
-        val charset = if (high > bytes.size / 20) Charset.forName("windows-1251") else Charsets.ISO_8859_1
+        val charset = if (high > bytes.size / 20) Charset.forName("windows-1251") else Charset.forName("windows-1252")
         return String(bytes, charset)
     }
 }
@@ -79,7 +94,14 @@ object TxtConverter {
         }
         flushPara()
         chapters += current
-        val finalChapters = if (chapters.size == 1 && chapters[0].second.sumOf { it.length } > SPLIT_SIZE) splitBySize(chapters[0].second) else chapters
+        val finalChapters = chapters.flatMap { (name, paras) ->
+            if (paras.sumOf { it.length } > SPLIT_SIZE) {
+                val baseTitle = if (chapters.size == 1) null else name
+                splitBySize(paras, baseTitle)
+            } else {
+                listOf(name to paras)
+            }
+        }
         finalChapters.forEach { (name, paragraphs) ->
             val body = buildString {
                 append("<h2>").append(Xhtml.escape(name)).append("</h2>")
@@ -90,20 +112,21 @@ object TxtConverter {
         return Converted(builder, null)
     }
 
-    private fun splitBySize(paragraphs: List<String>): List<Pair<String, MutableList<String>>> {
+    private fun splitBySize(paragraphs: List<String>, prefix: String? = null): List<Pair<String, MutableList<String>>> {
         val out = mutableListOf<Pair<String, MutableList<String>>>()
         var part = mutableListOf<String>()
         var size = 0
+        fun partTitle(n: Int) = if (prefix.isNullOrBlank()) "$n" else if (n == 1) prefix else "$prefix ($n)"
         paragraphs.forEach {
             part += it
             size += it.length
             if (size > SPLIT_SIZE) {
-                out += Pair("${out.size + 1}", part)
+                out += Pair(partTitle(out.size + 1), part)
                 part = mutableListOf()
                 size = 0
             }
         }
-        if (part.isNotEmpty()) out += Pair("${out.size + 1}", part)
+        if (part.isNotEmpty()) out += Pair(partTitle(out.size + 1), part)
         return out
     }
 
@@ -146,8 +169,24 @@ object HtmlConverter {
                     currentTitle = el.text().ifBlank { currentTitle }
                 }
                 buffer.append(el.outerHtml())
+                if (buffer.length > 80_000) {
+                    builder.addChapter(currentTitle, buffer.toString())
+                    buffer = StringBuilder()
+                }
             }
             if (buffer.isNotBlank()) builder.addChapter(currentTitle, buffer.toString())
+        } else if (body.text().length > 80_000 && body.children().size > 4) {
+            var buffer = StringBuilder()
+            var part = 1
+            body.children().forEach { el ->
+                buffer.append(el.outerHtml())
+                if (buffer.length > 60_000) {
+                    builder.addChapter(if (part == 1) title else "$title ($part)", buffer.toString())
+                    buffer = StringBuilder()
+                    part++
+                }
+            }
+            if (buffer.isNotBlank()) builder.addChapter(if (part == 1) title else "$title ($part)", buffer.toString())
         } else {
             builder.addChapter(title, body.html())
         }
@@ -205,17 +244,22 @@ object Fb2Converter {
         val main = bodies.firstOrNull { it.attr("name").isBlank() } ?: bodies.firstOrNull() ?: throw AppError.CorruptedFile("FB2 without body")
         val notes = bodies.filter { it !== main }
         val notesHref = if (notes.isNotEmpty()) "text/notes.xhtml" else null
-        val ctx = Ctx(binaries, notesHref)
-        val sections = main.childrenLocal("section")
+        val noteIds = notes.flatMap { nb -> nb.allLocal("section").mapNotNull { it.attr("id").takeIf(String::isNotBlank) } }.toHashSet()
+        val ctx = Ctx(binaries, notesHref, noteIds)
+        var sections = main.childrenLocal("section")
+        // Unwrap a single outer book-wrapper <section> that only wraps child <section>s.
+        while (sections.size == 1 && sections[0].childrenLocal("section").size > 1 && sections[0].childrenLocal("p").isEmpty()) {
+            sections = sections[0].childrenLocal("section")
+        }
         if (sections.isEmpty()) {
-            builder.addChapter(meta.title, render(main, ctx, 1), alreadyXhtml = false)
+            builder.addChapter(meta.title, render(main, ctx, 1), alreadyXhtml = true)
         } else {
             val intro = StringBuilder()
             main.children().filter { !it.tagName().endsWith("section") }.forEach { intro.append(render(it, ctx, 1)) }
             sections.forEachIndexed { i, s ->
                 val title = s.childrenLocal("title").firstOrNull()?.text()?.trim().orEmpty().ifBlank { "${i + 1}" }
                 val html = (if (i == 0) intro.toString() else "") + render(s, ctx, 1)
-                builder.addChapter(title, html)
+                builder.addChapter(title, html, alreadyXhtml = true)
                 // Nested sections are kept inside the chapter but listed in the table of contents only at top level.
             }
         }
@@ -230,12 +274,12 @@ object Fb2Converter {
                     }
                 }
             }
-            builder.addRawChapter(notes.first().attr("name").ifBlank { "Notes" }, notesHref, Xhtml.page("Notes", Xhtml.fromFragment(body), meta.language))
+            builder.addRawChapter(notes.first().attr("name").ifBlank { "Notes" }, notesHref, Xhtml.page("Notes", body, meta.language))
         }
         return Converted(builder, cover?.bytes)
     }
 
-    private class Ctx(val binaries: Map<String, String>, val notesHref: String?)
+    private class Ctx(val binaries: Map<String, String>, val notesHref: String?, val noteIds: Set<String> = emptySet())
 
     private fun href(el: Element): String = el.attributes().firstOrNull { it.key.endsWith("href") }?.value.orEmpty()
 
@@ -277,8 +321,8 @@ object Fb2Converter {
             }
             "a" -> {
                 val target = href(node)
-                if (target.startsWith("#") && ctx.notesHref != null) {
-                    "<a epub:type=\"noteref\" href=\"${ctx.notesHref.removePrefix("text/")}$target\">${children()}</a>"
+                if (target.startsWith("#") && ctx.notesHref != null && target.removePrefix("#") in ctx.noteIds) {
+                    "<a epub:type=\"noteref\" href=\"${ctx.notesHref.removePrefix("text/")}${Xhtml.escape(target)}\">${children()}</a>"
                 } else if (target.startsWith("http")) {
                     "<a href=\"${Xhtml.escape(target)}\">${children()}</a>"
                 } else {
@@ -336,11 +380,13 @@ object DocxConverter {
         val rels = resources.xml("word/_rels/document.xml.rels")?.let { EpubParser.parseXml(it) }
             ?.allLocal("Relationship")?.associate { it.attr("Id") to it.attr("Target") }.orEmpty()
         val images = HashMap<String, String>()
+        val skippedImageExts = setOf("emf", "wmf", "tif", "tiff")
         fun image(rid: String): String? = images.getOrPut(rid) {
             val target = rels[rid] ?: return null
             val path = EpubPaths.resolve("word/document.xml", target)
-            val bytes = resources.image(path) ?: return null
             val ext = path.substringAfterLast('.').lowercase()
+            if (ext in skippedImageExts) return null
+            val bytes = resources.image(path) ?: return null
             builder.addResource(path.substringAfterLast('/'), "image/" + if (ext == "jpg") "jpeg" else ext, bytes)
         }
         val body = doc.firstLocal("body") ?: throw AppError.CorruptedFile("Empty DOCX")
@@ -378,7 +424,7 @@ object DocxConverter {
                 append(text)
             }
         }
-        body.children().forEach { block ->
+        fun renderBlock(block: Element, target: StringBuilder) {
             when (block.tagName()) {
                 "w:p" -> {
                     val style = block.firstLocal("pStyle")?.attr("w:val").orEmpty().lowercase()
@@ -394,27 +440,53 @@ object DocxConverter {
                             val id = "yomu-h1-${++heading}"
                             val title = Jsoup.parse(content).text().ifBlank { meta.title }
                             outline += Triple(title, id, 0)
-                            html.append("<h1 id=\"").append(id).append("\">").append(content).append("</h1>")
+                            target.append("<h1 id=\"").append(id).append("\">").append(content).append("</h1>")
                         }
-                        level > 1 -> html.append("<h$level>").append(content).append("</h$level>")
-                        block.firstLocal("numPr") != null -> html.append("<p class=\"li\">• ").append(content).append("</p>")
+                        level > 1 -> target.append("<h$level>").append(content).append("</h$level>")
+                        block.firstLocal("numPr") != null -> target.append("<p class=\"li\">• ").append(content).append("</p>")
                         content.isBlank() -> Unit
-                        else -> html.append("<p>").append(content).append("</p>")
+                        else -> target.append("<p>").append(content).append("</p>")
                     }
                 }
                 "w:tbl" -> {
-                    html.append("<table>")
+                    target.append("<table>")
                     block.childrenLocal("tr").forEach { tr ->
-                        html.append("<tr>")
-                        tr.childrenLocal("tc").forEach { tc -> html.append("<td>").append(tc.childrenLocal("p").joinToString("<br/>") { runs(it) }).append("</td>") }
-                        html.append("</tr>")
+                        target.append("<tr>")
+                        tr.childrenLocal("tc").forEach { tc ->
+                            target.append("<td>")
+                            var first = true
+                            tc.children().forEach { child ->
+                                when (child.tagName()) {
+                                    "w:p" -> {
+                                        if (!first) target.append("<br/>")
+                                        first = false
+                                        target.append(runs(child))
+                                    }
+                                    "w:tbl", "w:sdt", "w:ins" -> {
+                                        first = false
+                                        renderBlock(child, target)
+                                    }
+                                }
+                            }
+                            target.append("</td>")
+                        }
+                        target.append("</tr>")
                     }
-                    html.append("</table>")
+                    target.append("</table>")
+                }
+                "w:sdt" -> {
+                    block.childrenLocal("sdtContent").forEach { content ->
+                        content.children().forEach { renderBlock(it, target) }
+                    }
+                }
+                "w:ins" -> {
+                    block.children().forEach { renderBlock(it, target) }
                 }
             }
         }
+        body.children().forEach { renderBlock(it, html) }
         if (html.isBlank()) html.append("<p></p>")
-        val href = builder.addChapter(meta.title, html.toString())
+        val href = builder.addChapter(meta.title, html.toString(), alreadyXhtml = true)
         outline.forEach { (title, id, level) -> builder.addTocEntry(title, href, id, level) }
         return Converted(builder, null)
     }
@@ -422,38 +494,53 @@ object DocxConverter {
 
 /** MOBI (PalmDOC compressed MOBI 6, best effort for KF8 text). HUFF/CDIC compression and DRM are not supported. */
 object MobiConverter {
+    private const val MAX_DECOMPRESSED_BYTES = 128 * 1024 * 1024
+
     fun convert(data: ByteArray, fileName: String): Converted {
+        if (data.size < 78) throw AppError.CorruptedFile("Truncated MOBI header")
         val buf = ByteBuffer.wrap(data)
         val numRecords = buf.getShort(76).toInt() and 0xFFFF
+        if (numRecords < 1 || 78L + numRecords.toLong() * 8L > data.size.toLong()) {
+            throw AppError.CorruptedFile("Invalid MOBI record table")
+        }
         val offsets = IntArray(numRecords) { buf.getInt(78 + it * 8) }
         fun record(i: Int): ByteArray {
-            val start = offsets[i]
-            val end = if (i + 1 < numRecords) offsets[i + 1] else data.size
-            return data.copyOfRange(start, end.coerceAtLeast(start))
+            val start = offsets[i].coerceIn(0, data.size)
+            val rawEnd = if (i + 1 < numRecords) offsets[i + 1] else data.size
+            val end = rawEnd.coerceIn(start, data.size)
+            return data.copyOfRange(start, end)
         }
-        val r0 = ByteBuffer.wrap(record(0))
+        val rec0 = record(0)
+        if (rec0.size < 14) throw AppError.CorruptedFile("Truncated PalmDOC header")
+        val r0 = ByteBuffer.wrap(rec0)
         val compression = r0.getShort(0).toInt() and 0xFFFF
         val textRecords = r0.getShort(8).toInt() and 0xFFFF
         val encryption = r0.getShort(12).toInt() and 0xFFFF
         if (encryption != 0) throw AppError.UnsupportedFormat("MOBI (DRM)")
         if (compression == 17480) throw AppError.UnsupportedFormat("MOBI (HUFF/CDIC)")
-        val hasMobi = r0.capacity() > 20 && String(record(0), 16, 4, Charsets.ISO_8859_1) == "MOBI"
-        val headerLength = if (hasMobi) r0.getInt(20) else 0
+        val hasMobi = rec0.size >= 32 && String(rec0, 16, 4, Charsets.ISO_8859_1) == "MOBI"
+        val headerLength = if (hasMobi) r0.getInt(20).coerceAtLeast(0) else 0
         val encoding = if (hasMobi) r0.getInt(28) else 1252
-        val firstImage = if (hasMobi && headerLength >= 0x5C) r0.getInt(108) else -1
-        val extraFlags = if (hasMobi && headerLength >= 0xE4) r0.getShort(242).toInt() and 0xFFFF else 0
-        val exth = if (hasMobi && (r0.getInt(128) and 0x40) != 0) parseExth(record(0), 16 + headerLength) else emptyMap()
-        val fullName = if (hasMobi) runCatching {
+        val firstImage = if (hasMobi && headerLength >= 0x5C && rec0.size >= 112) r0.getInt(108) else -1
+        val extraFlags = if (hasMobi && headerLength >= 0xE4 && rec0.size >= 244) r0.getShort(242).toInt() and 0xFFFF else 0
+        val hasExth = hasMobi && rec0.size >= 132 && (r0.getInt(128) and 0x40) != 0
+        val exth = if (hasExth && 16L + headerLength.toLong() <= rec0.size.toLong()) parseExth(rec0, 16 + headerLength) else emptyMap()
+        val fullName = if (hasMobi && rec0.size >= 92) runCatching {
             val off = r0.getInt(84)
             val len = r0.getInt(88)
-            String(record(0), off, len, if (encoding == 65001) Charsets.UTF_8 else Charset.forName("windows-1252"))
+            if (off < 0 || len < 0 || len > rec0.size - off) null
+            else String(rec0, off, len, if (encoding == 65001) Charsets.UTF_8 else Charset.forName("windows-1252"))
         }.getOrNull() else null
         val out = java.io.ByteArrayOutputStream()
         for (i in 1..textRecords.coerceAtMost(numRecords - 1)) {
             val rec = record(i)
             val size = rec.size - trailingSize(rec, extraFlags)
             val chunk = rec.copyOf(size.coerceAtLeast(0))
-            out.write(if (compression == 2) palmDoc(chunk) else chunk)
+            val decoded = if (compression == 2) palmDoc(chunk, MAX_DECOMPRESSED_BYTES - out.size()) else chunk
+            if (out.size().toLong() + decoded.size.toLong() > MAX_DECOMPRESSED_BYTES) {
+                throw AppError.ImportTooLarge(AppError.ImportTooLarge.Kind.BYTES, MAX_DECOMPRESSED_BYTES.toLong())
+            }
+            out.write(decoded)
         }
         val charset = if (encoding == 65001) Charsets.UTF_8 else Charset.forName("windows-1252")
         val html = String(out.toByteArray(), charset)
@@ -526,14 +613,14 @@ object MobiConverter {
     private fun parseExth(rec: ByteArray, offset: Int): Map<Int, String> {
         val b = ByteBuffer.wrap(rec)
         if (offset + 12 > rec.size || String(rec, offset, 4, Charsets.ISO_8859_1) != "EXTH") return emptyMap()
-        val count = b.getInt(offset + 8)
+        val count = b.getInt(offset + 8).coerceIn(0, 10_000)
         var pos = offset + 12
         val out = HashMap<Int, String>()
         repeat(count) {
-            if (pos + 8 > rec.size) return out
+            if (pos > rec.size - 8) return out
             val type = b.getInt(pos)
             val len = b.getInt(pos + 4)
-            if (len < 8 || pos + len > rec.size) return out
+            if (len < 8 || len > rec.size - pos) return out
             val value = rec.copyOfRange(pos + 8, pos + len)
             out[type] = if (type == 201 || type == 202) ByteBuffer.wrap(value.copyOf(4)).int.toString() else String(value, Charsets.UTF_8)
             pos += len
@@ -565,34 +652,42 @@ object MobiConverter {
         return num.coerceAtMost(data.size)
     }
 
-    fun palmDoc(input: ByteArray): ByteArray {
-        val out = java.io.ByteArrayOutputStream(input.size * 2)
-        val buffer = ArrayList<Byte>(input.size * 2)
+    fun palmDoc(input: ByteArray, maxOutputBytes: Int = MAX_DECOMPRESSED_BYTES): ByteArray {
+        val cap = maxOutputBytes.coerceAtLeast(0)
+        var buf = ByteArray((input.size * 2).coerceIn(64, cap.coerceAtLeast(64)))
+        var size = 0
+        fun append(b: Byte) {
+            if (size >= cap) throw AppError.ImportTooLarge(AppError.ImportTooLarge.Kind.BYTES, MAX_DECOMPRESSED_BYTES.toLong())
+            if (size == buf.size) {
+                val nextSize = minOf(cap, maxOf(buf.size * 2, size + 1024))
+                buf = buf.copyOf(nextSize)
+            }
+            buf[size++] = b
+        }
         var i = 0
         while (i < input.size) {
             val c = input[i++].toInt() and 0xFF
             when {
                 c in 1..8 -> {
-                    repeat(c) { if (i < input.size) buffer.add(input[i++]) }
+                    repeat(c) { if (i < input.size) append(input[i++]) }
                 }
-                c < 128 -> buffer.add(c.toByte())
+                c < 128 -> append(c.toByte())
                 c >= 192 -> {
-                    buffer.add(' '.code.toByte())
-                    buffer.add((c xor 0x80).toByte())
+                    append(' '.code.toByte())
+                    append((c xor 0x80).toByte())
                 }
                 else -> if (i < input.size) {
                     val pair = (c shl 8) or (input[i++].toInt() and 0xFF)
                     val distance = (pair shr 3) and 0x07FF
                     val length = (pair and 7) + 3
-                    if (distance in 1..buffer.size) {
-                        val start = buffer.size - distance
-                        repeat(length) { buffer.add(buffer[start + it]) }
+                    if (distance in 1..size) {
+                        val start = size - distance
+                        repeat(length) { append(buf[start + it]) }
                     }
                 }
             }
         }
-        out.write(buffer.toByteArray())
-        return out.toByteArray()
+        return buf.copyOf(size)
     }
 }
 

@@ -62,6 +62,7 @@ object ResumablePageFetcher {
 
         val raf = RandomAccessFile(part, "rw")
         var published = false
+        var keepPartialOnExit = false
         try {
             var pos = raf.length()
             // Without a validator there is no way to prove the bytes on disk match the remote file: fail closed.
@@ -108,7 +109,10 @@ object ResumablePageFetcher {
                     // The server has already been given MAX_RESTARTS chances; do not loop through them again.
                     throw e
                 } catch (e: Throwable) {
-                    if (!SourceCalls.isTransient(e) || attempt + 1 >= attempts) throw e
+                    if (!SourceCalls.isTransient(e) || attempt + 1 >= attempts) {
+                        keepPartialOnExit = SourceCalls.isTransient(e) && state.validator != null && raf.length() > 0L
+                        throw e
+                    }
                     Timber.d(e, "Page image attempt ${attempt + 1} failed, retrying")
                     delay(SourceCalls.backoff(RETRY_BASE_MS, attempt))
                     attempt++
@@ -137,8 +141,8 @@ object ResumablePageFetcher {
             return@withContext ext
         } finally {
             runCatching { raf.close() }
-            if (!published) {
-                // The page being fetched is dropped; pages that finished earlier stay where they are.
+            if (!published && !keepPartialOnExit) {
+                // Corrupt or non-resumable partials are dropped; valid partials with a validator survive cancel/retry.
                 part.delete()
                 meta.delete()
             }
@@ -177,7 +181,7 @@ object ResumablePageFetcher {
 
         // Extensions can use an opaque page token and construct the actual HTTP request themselves.
         val sourceResponse = source.fetchImage(page, url)
-        val response = sourceResponse ?: run {
+        val call = if (sourceResponse == null) {
             val request = Request.Builder().url(url).apply {
                 source.imageHeaders().forEach { (k, v) -> header(k, v) }
                 if (pos > 0) {
@@ -185,29 +189,35 @@ object ResumablePageFetcher {
                     state.validator?.let { header("If-Range", it) }
                 }
             }.build()
-            client.newCall(request).await()
-        }
-        return response.use { r ->
-            if (r.code == 416) {
-                // Either everything is already here or the partial belongs to another version of the file.
-                if (knownLength != null && pos == knownLength) Outcome.Progress(knownLength, state.validator, state.mime) else Outcome.Restart
-            } else {
-                if (!r.isSuccessful) throw HttpStatusException(r.code, url, RetryAfter.parse(r.header("Retry-After"), System.currentTimeMillis()))
-                val managed = sourceResponse != null
-                val append = !managed && pos > 0 && r.code == 206 &&
-                    rangeStartMatches(r.header("Content-Range"), pos, knownLength) && !validatorChanged(r, state.validator)
-                if (!managed && pos > 0 && r.code == 206 && !append) {
-                    // A 206 from another position or another version: never append.
-                    Timber.i("Page image 206 cannot be appended (range=${r.header("Content-Range")}), restarting")
-                    Outcome.Restart
-                } else if (managed && pos > 0) {
-                    // A source-owned client cannot send our Range: its body is the whole image, so rewrite from 0.
-                    Timber.i("Page image is fetched by the source, restarting from byte 0")
-                    writeBody(r, raf, 0L, meta, state)
+            client.newCall(request)
+        } else null
+        val handle = call?.let { c -> coroutineContext[kotlinx.coroutines.Job]?.invokeOnCompletion { c.cancel() } }
+        return try {
+            val response = sourceResponse ?: call!!.await()
+            response.use { r ->
+                if (r.code == 416) {
+                    // Either everything is already here or the partial belongs to another version of the file.
+                    if (knownLength != null && pos == knownLength) Outcome.Progress(knownLength, state.validator, state.mime) else Outcome.Restart
                 } else {
-                    writeBody(r, raf, if (append) pos else 0L, meta, state)
+                    if (!r.isSuccessful) throw HttpStatusException(r.code, url, RetryAfter.parse(r.header("Retry-After"), System.currentTimeMillis()))
+                    val managed = sourceResponse != null
+                    val append = !managed && pos > 0 && r.code == 206 &&
+                        rangeStartMatches(r.header("Content-Range"), pos, knownLength) && !validatorChanged(r, state.validator)
+                    if (!managed && pos > 0 && r.code == 206 && !append) {
+                        // A 206 from another position or another version: never append.
+                        Timber.i("Page image 206 cannot be appended (range=${r.header("Content-Range")}), restarting")
+                        Outcome.Restart
+                    } else if (managed && pos > 0) {
+                        // A source-owned client cannot send our Range: its body is the whole image, so rewrite from 0.
+                        Timber.i("Page image is fetched by the source, restarting from byte 0")
+                        writeBody(r, raf, 0L, meta, state)
+                    } else {
+                        writeBody(r, raf, if (append) pos else 0L, meta, state)
+                    }
                 }
             }
+        } finally {
+            handle?.dispose()
         }
     }
 

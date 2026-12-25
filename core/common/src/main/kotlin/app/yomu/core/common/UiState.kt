@@ -10,10 +10,71 @@ sealed interface UiState<out T> {
 
 fun <T> List<T>.toUiState(): UiState<List<T>> = if (isEmpty()) UiState.Empty else UiState.Data(this)
 
+/** Structured origin metadata attached to an [AppError] so the user sees what failed, where and why. */
+data class ErrorDiagnosticContext(
+    val sourceName: String? = null,
+    val stage: String? = null,
+    val url: String? = null,
+    val host: String? = null,
+    val httpCode: Int? = null,
+    val durationMs: Long? = null,
+    val extensionPkg: String? = null,
+) {
+    fun mergeWith(fallback: ErrorDiagnosticContext?): ErrorDiagnosticContext {
+        if (fallback == null) return this
+        return ErrorDiagnosticContext(
+            sourceName = sourceName ?: fallback.sourceName,
+            stage = stage ?: fallback.stage,
+            url = url ?: fallback.url,
+            host = host ?: fallback.host,
+            httpCode = httpCode ?: fallback.httpCode,
+            durationMs = durationMs ?: fallback.durationMs,
+            extensionPkg = extensionPkg ?: fallback.extensionPkg,
+        )
+    }
+
+    val effectiveHost: String?
+        get() = host?.takeIf { it.isNotBlank() } ?: extractHost(url)
+}
+
+/** Wrapper exception that attaches [diagnostic] context without obscuring the underlying cause. */
+class DiagnosticException(
+    val diagnostic: ErrorDiagnosticContext,
+    cause: Throwable,
+) : Exception(cause.message, cause)
+
 /** Errors that the UI knows how to describe with a localized message. */
 sealed class AppError(message: String? = null, cause: Throwable? = null) : Exception(message, cause) {
+    /** Optional diagnostic metadata attached by catalog/network/reader layers. */
+    @Volatile
+    var diagnostic: ErrorDiagnosticContext? = null
+
+    fun withDiagnostic(ctx: ErrorDiagnosticContext): AppError {
+        diagnostic = diagnostic?.mergeWith(ctx) ?: ctx
+        return this
+    }
+
     class NoNetwork(cause: Throwable? = null) : AppError("No network", cause)
-    class Http(val code: Int, message: String? = null) : AppError(message ?: "HTTP $code")
+
+    /** The device is online, but DNS could not resolve [host] (ISP block, DoH failure, or dead domain). */
+    class DnsFailure(val host: String? = null, cause: Throwable? = null) :
+        AppError(if (host.isNullOrBlank()) "DNS resolution failed" else "DNS resolution failed for $host", cause)
+
+    /** The device is online, but TCP connection to [host] was refused or reset (DPI block or server down). */
+    class ConnectionBlocked(val host: String? = null, cause: Throwable? = null) :
+        AppError(if (host.isNullOrBlank()) "Connection refused or reset" else "Connection refused by $host", cause)
+
+    /** TLS/SSL handshake or certificate verification failed (MITM/DPI interception, expired cert, wrong clock). */
+    class SslError(val host: String? = null, cause: Throwable? = null) :
+        AppError(if (host.isNullOrBlank()) "SSL/TLS handshake failed" else "SSL/TLS error for $host", cause)
+
+    class Http(
+        val code: Int,
+        message: String? = null,
+        val url: String? = null,
+        val retryAfterSec: Int? = null,
+    ) : AppError(message ?: "HTTP $code")
+
     class NeedsWebView(val url: String) : AppError("Verification required: $url")
     class CorruptedFile(message: String? = null, cause: Throwable? = null) : AppError(message, cause)
 
@@ -76,9 +137,63 @@ sealed class AppError(message: String? = null, cause: Throwable? = null) : Excep
         @Volatile
         var mapper: ((Throwable) -> AppError?)? = null
 
-        fun from(t: Throwable): AppError = when (t) {
-            is AppError -> t
-            else -> mapper?.invoke(t) ?: fallback(t)
+        /** Hook reporting whether the device currently has an active internet connection; wired by YomuApp. */
+        @Volatile
+        var isOnlineProvider: () -> Boolean = { false }
+
+        /** Hook returning a concise human-readable network/DoH/DataSaver status for error diagnostics; wired by YomuApp. */
+        @Volatile
+        var networkSummaryProvider: (() -> String)? = null
+
+        fun from(t: Throwable): AppError {
+            var collectedCtx: ErrorDiagnosticContext? = null
+            var unwrapped: Throwable = t
+            var hops = 0
+            while (unwrapped is DiagnosticException && hops < 6) {
+                collectedCtx = collectedCtx?.mergeWith(unwrapped.diagnostic) ?: unwrapped.diagnostic
+                unwrapped = unwrapped.cause ?: break
+                hops++
+            }
+            // Also inspect deeper causes in case a wrapper (e.g. SourceException) wrapped a DiagnosticException.
+            if (collectedCtx == null) {
+                generateSequence(unwrapped) { it.cause }.take(6)
+                    .firstOrNull { it is DiagnosticException }
+                    ?.let { collectedCtx = (it as DiagnosticException).diagnostic }
+            }
+            val mapped = when (unwrapped) {
+                is AppError -> unwrapped
+                else -> mapper?.invoke(unwrapped) ?: fallback(unwrapped)
+            }
+            if (collectedCtx != null) mapped.withDiagnostic(collectedCtx)
+            enrichImplicitDiagnostic(mapped)
+            return mapped
+        }
+
+        private fun enrichImplicitDiagnostic(error: AppError) {
+            when (error) {
+                is Http -> {
+                    val u = error.url ?: extractUrl(error.message)
+                    val h = extractHost(u)
+                    if (u != null || h != null) {
+                        error.withDiagnostic(ErrorDiagnosticContext(url = u, host = h, httpCode = error.code))
+                    } else if (error.diagnostic?.httpCode == null) {
+                        error.withDiagnostic(ErrorDiagnosticContext(httpCode = error.code))
+                    }
+                }
+                is NeedsWebView -> {
+                    error.withDiagnostic(ErrorDiagnosticContext(url = error.url, host = extractHost(error.url)))
+                }
+                is DnsFailure -> {
+                    error.host?.let { error.withDiagnostic(ErrorDiagnosticContext(host = it)) }
+                }
+                is ConnectionBlocked -> {
+                    error.host?.let { error.withDiagnostic(ErrorDiagnosticContext(host = it)) }
+                }
+                is SslError -> {
+                    error.host?.let { error.withDiagnostic(ErrorDiagnosticContext(host = it)) }
+                }
+                else -> Unit
+            }
         }
 
         /** "HTTP 404 for …" (Yomu), "HTTP error 403" (Mihon/Tachiyomi extensions' HttpException). */
@@ -89,20 +204,28 @@ sealed class AppError(message: String? = null, cause: Throwable? = null) : Excep
             generateSequence(t) { it.cause }.take(8).firstOrNull { it is LinkageError }?.let { return Incompatible(it) }
             if (generateSequence(t) { it.cause }.take(8).any { it.isBadData() }) return BadData(t)
             val code = t.message?.let { HTTP_MESSAGE.find(it.trim()) }?.groupValues?.get(1)?.toIntOrNull()
-            if (code != null && code >= 400) return Http(code, t.message)
+            if (code != null && code >= 400) return Http(code, t.message, url = extractUrl(t.message))
             if (generateSequence(t) { it.cause }.take(8).any(::isNoSpace)) return NoSpace()
+            generateSequence(t) { it.cause }.take(6).firstOrNull { it is javax.net.ssl.SSLException || it is java.security.cert.CertPathValidatorException }?.let {
+                return SslError(extractHostFromThrowable(t), it)
+            }
             return fallbackByType(t)
         }
 
-        private fun fallbackByType(t: Throwable): AppError = when (t) {
-            is java.net.SocketTimeoutException -> Timeout(t)
-            is java.net.UnknownHostException, is java.net.ConnectException -> NoNetwork(t)
-            is java.util.zip.ZipException -> CorruptedFile(t.message, t)
-            is SecurityException -> NoPermission(t.message)
-            is java.io.FileNotFoundException -> FileMissing(t.message)
-            is java.nio.file.NoSuchFileException -> FileMissing(t.file)
-            is java.io.IOException -> Unknown(t)
-            else -> Unknown(t)
+        private fun fallbackByType(t: Throwable): AppError {
+            val online = runCatching { isOnlineProvider() }.getOrDefault(false)
+            return when (t) {
+                is java.net.SocketTimeoutException -> Timeout(t)
+                is java.net.UnknownHostException -> if (online) DnsFailure(extractHostFromThrowable(t), t) else NoNetwork(t)
+                is java.net.ConnectException -> if (online) ConnectionBlocked(extractHostFromThrowable(t), t) else NoNetwork(t)
+                is javax.net.ssl.SSLException -> SslError(extractHostFromThrowable(t), t)
+                is java.util.zip.ZipException -> CorruptedFile(t.message, t)
+                is SecurityException -> NoPermission(t.message)
+                is java.io.FileNotFoundException -> FileMissing(t.message)
+                is java.nio.file.NoSuchFileException -> FileMissing(t.file)
+                is java.io.IOException -> Unknown(t)
+                else -> Unknown(t)
+            }
         }
     }
 }
@@ -113,6 +236,43 @@ inline fun <T> runCatchingApp(block: () -> T): Result<T> = try {
     throw e
 } catch (e: Throwable) {
     Result.failure(AppError.from(e))
+}
+
+private val URL_REGEX = Regex("""https?://[^\s"'<>)]+""", RegexOption.IGNORE_CASE)
+private val DNS_HOST_REGEX = Regex("""(?:Unable to resolve host|host)\s+"?([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})"?""", RegexOption.IGNORE_CASE)
+private val BARE_HOST_REGEX = Regex("""^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$""")
+
+private fun extractUrl(message: String?): String? =
+    message?.let { URL_REGEX.find(it)?.value?.trimEnd('.', ',', ';', ')') }
+
+internal fun extractHost(url: String?): String? {
+    val raw = url?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val afterScheme = if ("://" in raw) raw.substringAfter("://") else raw
+    val host = afterScheme.substringBefore('/').substringBefore('?').substringBefore('#').substringBefore(':').trim().lowercase()
+    return host.takeIf { it.isNotEmpty() && '.' in it }
+}
+
+private fun extractHostFromThrowable(t: Throwable): String? {
+    for (cur in generateSequence(t) { it.cause }.take(6)) {
+        val msg = cur.message?.trim() ?: continue
+        extractUrl(msg)?.let { extractHost(it) }?.let { return it }
+        DNS_HOST_REGEX.find(msg)?.groupValues?.getOrNull(1)?.lowercase()?.let { return it }
+        val token = msg.substringBefore(':').trim().trim('"')
+        if (BARE_HOST_REGEX.matches(token) && !looksLikeJavaClass(token)) return token.lowercase()
+    }
+    return null
+}
+
+private fun looksLikeJavaClass(token: String): Boolean {
+    val lower = token.lowercase()
+    if (lower.endsWith("exception") || lower.endsWith("error") || lower.endsWith("throwable")) return true
+    if (lower.startsWith("java.") || lower.startsWith("javax.") || lower.startsWith("android.") ||
+        lower.startsWith("androidx.") || lower.startsWith("kotlin.") || lower.startsWith("kotlinx.") ||
+        lower.startsWith("okhttp3.") || lower.startsWith("okio.") || lower.startsWith("com.android.")
+    ) return true
+    // Java class names have a capitalized final segment (e.g., FooBar), real hostnames do not.
+    val lastSeg = token.substringAfterLast('.')
+    return lastSeg.firstOrNull()?.isUpperCase() == true
 }
 
 /** A write failed because the storage is full: file systems report ENOSPC, SQLite a "disk is full" error. */

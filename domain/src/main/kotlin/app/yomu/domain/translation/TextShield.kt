@@ -15,7 +15,7 @@ class TextShield(
     private val retainHonorifics: Boolean = false,
     private val privacy: TranslationPrivacy = TranslationPrivacy(),
 ) {
-    private data class Rule(val source: String, val target: String, val regex: Regex)
+    private data class Rule(val source: String, val target: String, val pattern: String)
     private data class Match(val end: Int, val replacement: String)
 
     private val rules: List<Rule> = run {
@@ -35,8 +35,16 @@ class TextShield(
             .map { term ->
                 val escaped = Regex.escape(term.source)
                 val pattern = if (cjk.containsMatchIn(term.source)) escaped else "$WORD_START$escaped$WORD_END"
-                Rule(term.source, term.target, Regex(pattern))
+                Rule(term.source, term.target, pattern)
             }
+    }
+
+    private val ruleTargets: Map<String, String> = rules.associate { it.source to it.target }
+    // Single combined alternation matcher (sorted longest-first) turns O(rules * text) scans into a single O(text) pass.
+    private val combinedRulesRegex: Regex? = if (rules.isEmpty()) {
+        null
+    } else {
+        Regex(rules.joinToString("|") { "(?:${it.pattern})" })
     }
 
     fun withPrivacy(next: TranslationPrivacy): TextShield =
@@ -44,22 +52,26 @@ class TextShield(
 
     fun protect(text: String): ShieldedText {
         val matches = TreeMap<Int, Match>()
+        fun reserveMatch(start: Int, end: Int, replacement: String) {
+            if ((matches.floorEntry(start)?.value?.end ?: 0) <= start &&
+                (matches.ceilingKey(start) ?: text.length) >= end
+            ) {
+                matches[start] = Match(end, replacement)
+            }
+        }
         fun reserve(pattern: Regex, replacement: String? = null) {
             pattern.findAll(text).forEach { match ->
-                val start = match.range.first
-                val end = match.range.last + 1
-                if ((matches.floorEntry(start)?.value?.end ?: 0) <= start &&
-                    (matches.ceilingKey(start) ?: text.length) >= end
-                ) {
-                    matches[start] = Match(end, replacement ?: match.value)
-                }
+                reserveMatch(match.range.first, match.range.last + 1, replacement ?: match.value)
             }
         }
         // Match against the original text, never against previously generated markers.
         if (privacy.redactLinks) reserve(links)
         if (privacy.redactNumbers) reserve(numbers)
         reserve(marker) // Input may already contain text that looks like a marker.
-        rules.forEach { reserve(it.regex, it.target) }
+        combinedRulesRegex?.findAll(text)?.forEach { match ->
+            val replacement = ruleTargets[match.value] ?: return@forEach
+            reserveMatch(match.range.first, match.range.last + 1, replacement)
+        }
 
         var cursor = 0
         val masked = buildString {

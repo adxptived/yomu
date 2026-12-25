@@ -12,6 +12,7 @@ import app.yomu.source.SourceContent
 import app.yomu.source.SourceFactory
 import app.yomu.source.SourceNetwork
 import app.yomu.source.Status
+import app.yomu.source.await
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
@@ -22,6 +23,9 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import okhttp3.Headers
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.time.LocalDateTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -111,10 +115,14 @@ class MangaDexSource(
     private fun okhttp3.HttpUrl.Builder.ratings(list: List<String>) = apply { list.forEach { addQueryParameter("contentRating[]", it) } }
 
     suspend fun warmTagCatalog() {
+        val rawTags = remoteRawTagCatalogCache[apiUrl] ?: run {
+            val res = json.decodeFromString(MdList.serializer(), getJsonText("$apiUrl/manga/tag"))
+            if (res.data.isNotEmpty()) remoteRawTagCatalogCache[apiUrl] = res.data
+            res.data
+        }
         val key = "$apiUrl|$lang"
         if (remoteTagCatalogCache.containsKey(key)) return
-        val res = json.decodeFromString(MdList.serializer(), getJsonText("$apiUrl/manga/tag"))
-        val defs = res.data.mapNotNull { t ->
+        val defs = rawTags.mapNotNull { t ->
             val tagName = localized(t.attributes?.name).trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             val group = t.attributes?.group?.trim()?.lowercase().orEmpty()
             MdTagDef(id = t.id, name = tagName, group = group)
@@ -241,9 +249,12 @@ class MangaDexSource(
         return out
     }
 
-    override suspend fun getPages(chapter: SChapter): List<Page> {
+    override suspend fun getPages(chapter: SChapter): List<Page> = getPages(chapter, forcePort443 = false)
+
+    suspend fun getPages(chapter: SChapter, forcePort443: Boolean): List<Page> {
         val id = chapter.url.substringAfterLast('/')
-        val home = json.decodeFromString(MdAtHome.serializer(), getJsonText("$apiUrl/at-home/server/$id"))
+        val query = if (forcePort443) "?forcePort443=true" else ""
+        val home = json.decodeFromString(MdAtHome.serializer(), getJsonText("$apiUrl/at-home/server/$id$query"))
         val useDataSaver = preferDataSaver() && home.chapter.dataSaver.isNotEmpty()
         val files = when {
             useDataSaver -> home.chapter.dataSaver
@@ -252,6 +263,21 @@ class MangaDexSource(
         }
         val quality = if (files === home.chapter.dataSaver) "data-saver" else "data"
         return files.mapIndexed { i, file -> Page(i, imageUrl = "${home.baseUrl}/$quality/${home.chapter.hash}/$file") }
+    }
+
+    /** Best-effort MD@H node health report as required by the MangaDex@Home API (never throws). */
+    suspend fun reportAtHome(url: String, success: Boolean, bytes: Long, durationMs: Long, cached: Boolean = false) {
+        if (!url.startsWith("https://", ignoreCase = true)) return
+        if (url.contains("uploads.mangadex.org", ignoreCase = true) || url.contains("localhost") || url.contains("127.0.0.1")) return
+        runCatching {
+            val payload = """{"url":${JsonPrimitive(url)},"success":$success,"cached":$cached,"bytes":${bytes.coerceAtLeast(0L)},"duration":${durationMs.coerceAtLeast(0L)}}"""
+            val req = Request.Builder()
+                .url("https://api.mangadex.network/report")
+                .headers(headers)
+                .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+            app.yomu.source.SourceNetwork.client.newCall(req).await().close()
+        }
     }
 
     private fun toItem(e: MdEntity): SItem {
@@ -352,15 +378,21 @@ class MangaDexSource(
         private val MANGADEX_GENRE_UUIDS: Map<String, String> = MANGADEX_GENRE_TAGS.toMap()
         private val MANGADEX_GENRE_UUID_SET: Set<String> = MANGADEX_GENRE_TAGS.map { it.second }.toSet()
         private val MANGADEX_GENRE_NAMES_LOWER: Set<String> = MANGADEX_GENRE_TAGS.map { it.first.lowercase() }.toSet()
+        private val remoteRawTagCatalogCache = ConcurrentHashMap<String, List<MdEntity>>()
         private val remoteTagCatalogCache = ConcurrentHashMap<String, List<MdTagDef>>()
+        private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         val languages =
             listOf("en", "ru", "uk", "es", "es-la", "fr", "de", "it", "pt-br", "pl", "id", "vi", "tr", "zh", "zh-hk", "ko", "ja")
     }
 }
 
 /** One source per translation language, like in Mihon. */
-class MangaDexFactory : SourceFactory {
-    override fun createSources(): List<Source> = MangaDexSource.languages.map { MangaDexSource(it) }
+class MangaDexFactory(
+    private val preferDataSaver: () -> Boolean = { false },
+) : SourceFactory {
+    override fun createSources(): List<Source> = MangaDexSource.languages.map {
+        MangaDexSource(it, preferDataSaver = preferDataSaver)
+    }
 }
 
 private data class MdTagDef(val id: String, val name: String, val group: String)

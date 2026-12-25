@@ -33,7 +33,7 @@ fun YomuRevealOverlay(visible: Boolean, modifier: Modifier = Modifier, onFinishe
             return@LaunchedEffect
         }
         progress.snapTo(0f)
-        progress.animateTo(1f, tween(420, easing = GlassEase))
+        progress.animateTo(1f, tween(180, easing = GlassEase))
         onFinished()
     }
     if (!visible || reduceMotion) return

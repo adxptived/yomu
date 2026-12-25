@@ -138,7 +138,7 @@ fun CoverImage(
             CoverFallbackLabel(title)
         }
         if (showImage && !blocked) {
-            key(revision) {
+            key(revision, headers) {
                 AsyncImage(
                     model = model,
                     contentDescription = null,

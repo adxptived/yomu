@@ -52,6 +52,7 @@ import androidx.compose.material.icons.outlined.LocalLibrary
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.DataUsage
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material.icons.outlined.SmartDisplay
@@ -543,7 +544,8 @@ private fun SettingsRoot(
             }
             if (update != null) item(key = "update") { UpdateCard(update, ready = updateReady, onClick = onUpdate) }
             item(key = "quick") {
-                SettingsGroup(active = incognito) {
+                val ds by app.yomu.core.network.DataSaver.state.collectAsStateWithLifecycle()
+                SettingsGroup(active = incognito || ds.active) {
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 64.dp).toggleable(value = incognito, role = Role.Switch, onValueChange = onIncognito).padding(horizontal = Dimens.l, vertical = Dimens.s),
                         verticalAlignment = Alignment.CenterVertically,
@@ -556,6 +558,21 @@ private fun SettingsRoot(
                         }
                         YomuSwitch(checked = incognito, onCheckedChange = null)
                     }
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 68.dp, end = Dimens.l),
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                    )
+                    val dsSummary = when {
+                        ds.active -> stringResource(R.string.set_ds_status_active)
+                        ds.mode == app.yomu.core.network.DataSaverMode.MOBILE_ONLY -> stringResource(R.string.set_ds_status_standby)
+                        else -> stringResource(R.string.set_ds_status_off)
+                    }
+                    SettingsRow(
+                        icon = Icons.Outlined.DataUsage,
+                        title = stringResource(R.string.set_ds_header),
+                        summary = dsSummary,
+                        onClick = { onOpen(SettingsSection.NETWORK) },
+                    )
                 }
             }
             ROOT_GROUPS.forEach { (title, sections) ->

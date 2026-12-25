@@ -92,6 +92,7 @@ import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.BookmarkAdded
 import androidx.compose.material.icons.outlined.CollectionsBookmark
+import androidx.compose.material.icons.outlined.DataUsage
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.NewReleases
@@ -288,6 +289,7 @@ fun CatalogSmartFeedScreen(
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     var showMenu by remember { mutableStateOf(false) }
+    var showDataSaverQuick by remember { mutableStateOf(false) }
     var sourcesEditing by rememberSaveable { mutableStateOf(false) }
     var sourcesSelected by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var sourcesShowBulk by remember { mutableStateOf(false) }
@@ -1193,6 +1195,7 @@ fun CatalogSmartFeedScreen(
                                                 viewModel.clearSearch()
                                             },
                                             onToggleIncognito = { showMenu = false; viewModel.setIncognito(!state.isIncognito) },
+                                            onOpenDataSaver = { showMenu = false; showDataSaverQuick = true },
                                             onOpenLibrary = { showMenu = false; onOpenLibrary() },
                                             onOpenDownloads = { showMenu = false; onOpenDownloads() },
                                             onPickLocalFolder = { showMenu = false; pickFolder.launch(null) },
@@ -1393,6 +1396,19 @@ fun CatalogSmartFeedScreen(
         )
     }
 
+    if (showDataSaverQuick) {
+        val ds by app.yomu.core.network.DataSaver.state.collectAsStateWithLifecycle()
+        val traffic by app.yomu.core.network.TrafficMeter.stats.collectAsStateWithLifecycle()
+        LaunchedEffect(Unit) { app.yomu.core.network.TrafficMeter.refresh() }
+        app.yomu.core.ui.components.DataSaverQuickDialog(
+            mode = ds.mode.name,
+            preset = ds.preset.name,
+            sessionBytes = traffic.sessionTotal,
+            onSelectMode = viewModel::setDataSaverMode,
+            onSelectPreset = viewModel::applyDataSaverPreset,
+            onDismiss = { showDataSaverQuick = false },
+        )
+    }
     if (showSourcesGuide) {
         SourcesGuideSheet(
             onDismiss = { showSourcesGuide = false },
@@ -2174,6 +2190,7 @@ private fun CatalogCompactTopBar(
     onClearQuery: () -> Unit,
     onCloseSearch: () -> Unit,
     onToggleIncognito: () -> Unit,
+    onOpenDataSaver: () -> Unit = {},
     onOpenLibrary: () -> Unit,
     onOpenDownloads: () -> Unit,
     onPickLocalFolder: () -> Unit,
@@ -2355,6 +2372,13 @@ private fun CatalogCompactTopBar(
                     icon = if (isIncognito) Icons.Filled.VisibilityOff else Icons.Outlined.Visibility,
                     selected = isIncognito,
                     onClick = onToggleIncognito,
+                )
+                val dsActive = app.yomu.core.network.DataSaver.state.collectAsStateWithLifecycle().value.active
+                YomuMenuItem(
+                    text = stringResource(CoreR.string.data_saver_badge),
+                    icon = Icons.Outlined.DataUsage,
+                    selected = dsActive,
+                    onClick = onOpenDataSaver,
                 )
                 YomuMenuItem(
                     text = stringResource(R.string.catalog_tab_library),

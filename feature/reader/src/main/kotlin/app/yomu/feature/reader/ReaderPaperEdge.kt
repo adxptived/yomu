@@ -37,8 +37,9 @@ import kotlinx.coroutines.withContext
 internal data class PaperPreview(val bitmap: ImageBitmap, val bounds: Rect)
 
 /**
- * A small, in-memory blurred sample of the EPUB WebView for paged mode.
- * Never called during continuous scrolling so Chromium's compositor stays 100% stall-free.
+ * Lightweight paper preview hook. Avoids synchronous software `view.draw(canvas)` captures of Chromium WebView
+ * on the main thread (which stall page turns and bar animations by 30-120ms); returns `null` so controls use
+ * the zero-cost frosted paper backing (`paperPanel` / `paperEdge`).
  */
 @Composable
 internal fun rememberPaperPreview(
@@ -47,43 +48,7 @@ internal fun rememberPaperPreview(
     chapter: Int,
     settings: TextReaderSettings,
     bounds: Rect,
-): PaperPreview? {
-    val sizeKey = IntSize(bounds.width.roundToInt(), bounds.height.roundToInt())
-    val scrollX = view?.scrollX ?: 0
-    val scrollY = view?.scrollY ?: 0
-    val preview by produceState<ImageBitmap?>(null, view, page, chapter, scrollX, scrollY, settings, sizeKey) {
-        if (view == null || !view.isLaidOut || view.width == 0 || view.height == 0) {
-            value = null
-            return@produceState
-        }
-        val scale = 320f / maxOf(view.width, view.height)
-        val sample = createBitmap(
-            (view.width * scale).roundToInt().coerceAtLeast(1),
-            (view.height * scale).roundToInt().coerceAtLeast(1),
-        )
-        val canvas = Canvas(sample)
-        canvas.drawColor(Color(settings.background).toArgb())
-        canvas.scale(scale, scale)
-        canvas.translate(-scrollX.toFloat(), -scrollY.toFloat())
-        try {
-            try {
-                view.draw(canvas)
-            } catch (_: RuntimeException) {
-                value = null
-                return@produceState
-            }
-            value = withContext(Dispatchers.Default) {
-                val pass1 = ReaderBackgroundStorage.blurBitmap(sample, 9)
-                val pass2 = ReaderBackgroundStorage.blurBitmap(pass1, 9)
-                if (pass2 !== pass1) pass1.recycle()
-                pass2.asImageBitmap()
-            }
-        } finally {
-            sample.recycle()
-        }
-    }
-    return preview?.let { PaperPreview(it, bounds) }
-}
+): PaperPreview? = null
 
 /** Only the floating controls sample the page. Falls back to a clean frosted paper backing in scroll mode (0 ms cost). */
 internal fun Modifier.paperPanel(

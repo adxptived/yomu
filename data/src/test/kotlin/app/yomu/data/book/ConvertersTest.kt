@@ -120,6 +120,45 @@ class ConvertersTest {
         assertNotNull(conv.builder.toc[1].anchor)
     }
 
+    @Test
+    fun `docx unwraps sdt content controls and tracked insertions`() {
+        val xml = """
+            <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+            <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+              <w:body>
+                <w:sdt><w:sdtContent><w:p><w:r><w:t>Inside SDT.</w:t></w:r></w:p></w:sdtContent></w:sdt>
+                <w:p><w:r><w:t>Before </w:t></w:r><w:ins><w:r><w:t>Inserted</w:t></w:r></w:ins></w:p>
+              </w:body>
+            </w:document>
+        """.trimIndent()
+        val conv = DocxConverter.convert(MapContainer(mapOf("word/document.xml" to xml.toByteArray())), "sdt.docx")
+        val body = conv.builder.chapters.single().xhtml
+        assertTrue(body.contains("Inside SDT."), body)
+        assertTrue(body.contains("Inserted"), body)
+    }
+
+    @Test
+    fun `shift jis text is decoded without mojibake`() {
+        val original = "吾輩は猫である。名前はまだ無い。"
+        val encoded = original.toByteArray(charset("Shift_JIS"))
+        assertEquals(original, TextDecoding.decode(encoded))
+    }
+
+    @Test
+    fun `mobi converter rejects truncated or corrupted record offsets cleanly`() {
+        val bad = ByteArray(100)
+        // 2 PDB records at offset 76: count = 2, record0 offset = 0x7FFF_0000 (out of bounds)
+        bad[76] = 0
+        bad[77] = 2
+        bad[78] = 0x7F
+        bad[79] = 0xFF.toByte()
+        bad[80] = 0
+        bad[81] = 0
+        assertThrows(AppError.CorruptedFile::class.java) {
+            MobiConverter.convert(bad, "broken.mobi")
+        }
+    }
+
     private class MapContainer(private val files: Map<String, ByteArray>) : ResourceContainer {
         override val entries: List<String> = files.keys.toList()
         override val entrySet: Set<String> = files.keys

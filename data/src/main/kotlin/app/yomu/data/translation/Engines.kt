@@ -89,6 +89,17 @@ class MlKitEngine(private val context: Context) : TranslationEngine {
     override val isOffline = true
     private val modelDownloads = ModelDownloads()
     private val modelManager by lazy { RemoteModelManager.getInstance() }
+    @Volatile
+    private var cachedModels: Pair<Long, Set<String>>? = null
+    private val translatorCache = object : LinkedHashMap<Pair<String, String>, com.google.mlkit.nl.translate.Translator>(4, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<String, String>, com.google.mlkit.nl.translate.Translator>?): Boolean {
+            if (size > 2) {
+                runCatching { eldest?.value?.close() }
+                return true
+            }
+            return false
+        }
+    }
 
     private fun code(lang: String): String = TranslateLanguage.fromLanguageTag(lang)
         ?: throw TranslationException("Language $lang is not supported offline", TranslationException.Kind.UNSUPPORTED_LANGUAGE)
@@ -101,10 +112,14 @@ class MlKitEngine(private val context: Context) : TranslationEngine {
         val downloaded = downloadedModels()
         val missing = listOf(source, target).filter { it != TranslateLanguage.ENGLISH && it !in downloaded }
         if (missing.isNotEmpty()) throw TranslationException("Offline model missing: ${missing.joinToString()}", TranslationException.Kind.MODEL_MISSING)
-        val translator = Translation.getClient(
-            TranslatorOptions.Builder().setSourceLanguage(source).setTargetLanguage(target).build(),
-        )
-        return sdkTask(translator::close) { translator.translate(text) }.awaitTask()
+        val translator = synchronized(translatorCache) {
+            translatorCache.getOrPut(source to target) {
+                Translation.getClient(
+                    TranslatorOptions.Builder().setSourceLanguage(source).setTargetLanguage(target).build(),
+                )
+            }
+        }
+        return translator.translate(text).awaitTask()
     }
 
     override suspend fun detectLanguage(text: String): String? = try {
@@ -118,13 +133,21 @@ class MlKitEngine(private val context: Context) : TranslationEngine {
 
     override suspend fun supportedLanguages(): List<String> = TranslateLanguage.getAllLanguages().toList()
 
-    suspend fun downloadedModels(): Set<String> = try {
-        modelManager.getDownloadedModels(TranslateRemoteModel::class.java).awaitTask().map { it.language }.toSet()
-    } catch (cancelled: CancellationException) {
-        throw cancelled
-    } catch (error: Exception) {
-        Timber.e(error, "Offline model inventory failed (ML Kit code %s)", (error as? MlKitException)?.errorCode)
-        throw TranslationException("Could not check installed offline models", TranslationException.Kind.MODEL_CHECK_FAILED, error)
+    suspend fun downloadedModels(forceRefresh: Boolean = false): Set<String> {
+        val now = System.currentTimeMillis()
+        if (!forceRefresh) {
+            cachedModels?.takeIf { now - it.first < 30_000L }?.let { return it.second }
+        }
+        return try {
+            modelManager.getDownloadedModels(TranslateRemoteModel::class.java).awaitTask().map { it.language }.toSet().also {
+                cachedModels = now to it
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Timber.e(error, "Offline model inventory failed (ML Kit code %s)", (error as? MlKitException)?.errorCode)
+            throw TranslationException("Could not check installed offline models", TranslationException.Kind.MODEL_CHECK_FAILED, error)
+        }
     }
 
     suspend fun download(lang: String, wifiOnly: Boolean) {
@@ -141,6 +164,8 @@ class MlKitEngine(private val context: Context) : TranslationEngine {
             modelDownloads.getOrStart(language, wifiOnly) {
                 modelManager.download(TranslateRemoteModel.Builder(language).build(), conditions)
             }.awaitTask()
+        }.onSuccess {
+            cachedModels = null
         }.onFailure { error ->
             if (error is MlKitException) Timber.e(error, "Offline model download failed for %s (ML Kit code %d)", language, error.errorCode)
         }.getOrThrow()
@@ -148,6 +173,11 @@ class MlKitEngine(private val context: Context) : TranslationEngine {
 
     suspend fun delete(lang: String) {
         modelManager.deleteDownloadedModel(TranslateRemoteModel.Builder(code(lang)).build()).awaitTask()
+        cachedModels = null
+        synchronized(translatorCache) {
+            translatorCache.values.forEach { runCatching { it.close() } }
+            translatorCache.clear()
+        }
     }
 
     companion object {
@@ -217,16 +247,27 @@ class DeepLEngine(
         else -> lang.uppercase()
     }
 
-    override suspend fun translate(text: String, from: String?, to: String): String {
+    override suspend fun translate(text: String, from: String?, to: String): String =
+        translateBatch(listOf(text), from, to).first()
+
+    override suspend fun translateBatch(texts: List<String>, from: String?, to: String): List<String> {
+        if (texts.isEmpty()) return emptyList()
         val key = settings.deeplKey.get().trim()
         if (key.isEmpty()) throw TranslationException("DeepL API key is not set", TranslationException.Kind.NOT_CONFIGURED)
         val host = (if (key.endsWith(":fx")) freeBaseUrl else proBaseUrl).trimEnd('/')
-        val form = FormBody.Builder().add("text", text).add("target_lang", target(to)).apply { from?.let { add("source_lang", it.uppercase()) } }.build()
+        val form = FormBody.Builder().apply {
+            texts.forEach { add("text", it) }
+            add("target_lang", target(to))
+            from?.let { add("source_lang", it.uppercase()) }
+        }.build()
         val req = Request.Builder().url("$host/v2/translate").header("Authorization", "DeepL-Auth-Key $key").post(form).build()
         val json = Parser.parseToJsonElement(client().call(req)).jsonObject
         val translations = json["translations"] as? JsonArray
             ?: throw TranslationException("Unexpected DeepL response: missing translations", TranslationException.Kind.SERVER)
-        return translations.joinToString("\n") {
+        if (translations.size != texts.size) {
+            throw TranslationException("Unexpected DeepL response count: ${translations.size} != ${texts.size}", TranslationException.Kind.SERVER)
+        }
+        return translations.map {
             (it as? JsonObject)?.get("text")?.jsonPrimitive?.contentOrNull
                 ?: throw TranslationException("Unexpected DeepL response: missing translation text", TranslationException.Kind.SERVER)
         }

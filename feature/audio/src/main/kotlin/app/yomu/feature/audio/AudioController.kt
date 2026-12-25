@@ -115,22 +115,36 @@ class AudioController(
                     _state.value = null
                 }
             })
-            .buildAsync().also { future = it }
-        val c = suspendCancellableCoroutine { cont ->
+            .buildAsync().also { created ->
+                future = created
+                created.addListener({
+                    runCatching { created.get() }.onSuccess { c ->
+                        if (controller !== c) {
+                            c.addListener(listener)
+                            controller = c
+                        }
+                        refresh()
+                    }.onFailure {
+                        if (future === created) future = null
+                        runCatching { MediaController.releaseFuture(created) }
+                    }
+                }, ContextCompat.getMainExecutor(context))
+            }
+        return suspendCancellableCoroutine { cont ->
             f.addListener({
-                runCatching { f.get() }.onSuccess { cont.resume(it) }.onFailure { cont.resumeWithException(it) }
+                runCatching { f.get() }.onSuccess { c ->
+                    if (cont.isActive) cont.resume(c)
+                }.onFailure { err ->
+                    if (future === f) future = null
+                    runCatching { MediaController.releaseFuture(f) }
+                    if (cont.isActive) cont.resumeWithException(err)
+                }
             }, ContextCompat.getMainExecutor(context))
         }
-        if (controller !== c) {
-            c.addListener(listener)
-            controller = c
-        }
-        refresh()
-        return c
     }
 
     /** Loads [bookId] into the player (keeping it if it is already there) and starts it when [play]. */
-    suspend fun open(bookId: Long, play: Boolean) {
+    suspend fun open(bookId: Long, play: Boolean, videoEnabled: Boolean? = null) {
         stopping = false
         stoppingSinceMs = 0L
         val c = connect()
@@ -139,6 +153,7 @@ class AudioController(
             Bundle().apply {
                 putLong(AudioPlaybackService.KEY_BOOK, bookId)
                 putBoolean(AudioPlaybackService.KEY_PLAY, play)
+                if (videoEnabled != null) putBoolean(AudioPlaybackService.KEY_VIDEO_ENABLED, videoEnabled)
             },
         )
     }

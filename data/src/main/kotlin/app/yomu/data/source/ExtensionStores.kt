@@ -96,7 +96,21 @@ class ExtensionStores(private val client: () -> OkHttpClient) {
         return if (last.contains('.') && !u.substringAfter("://").substringBefore('/').endsWith(last)) u else "$u/index.min.json"
     }
 
-    suspend fun fetch(url: String): Pair<StoreInfo, List<AvailableExtension>> = resolve(url, url, depth = 0)
+    private val resolvedIndexV2 = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    suspend fun fetch(url: String): Pair<StoreInfo, List<AvailableExtension>> {
+        val target = resolvedIndexV2[url] ?: url
+        return try {
+            resolve(url, target, depth = 0)
+        } catch (e: IOException) {
+            if (target != url) {
+                resolvedIndexV2.remove(url)
+                resolve(url, url, depth = 0)
+            } else {
+                throw e
+            }
+        }
+    }
 
     private suspend fun resolve(original: String, indexUrl: String, depth: Int): Pair<StoreInfo, List<AvailableExtension>> {
         if (depth > 3) throw IOException("Too many redirects in store index")
@@ -108,7 +122,9 @@ class ExtensionStores(private val client: () -> OkHttpClient) {
                 val base = indexUrl.substringBeforeLast('/')
                 val meta = runCatching { json.decodeFromString<LegacyRepo>(get("$base/repo.json").decodeToString()) }.getOrNull()
                 if (meta?.indexV2 != null && depth == 0) {
-                    runCatching { return resolve(original, meta.indexV2, depth + 1) }
+                    runCatching {
+                        return resolve(original, meta.indexV2, depth + 1).also { resolvedIndexV2[original] = meta.indexV2 }
+                    }
                 }
                 val store = StoreInfo(
                     url = original, indexUrl = indexUrl,

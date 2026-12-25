@@ -127,7 +127,7 @@ class EpubTextDocument(private val container: ResourceContainer, val pkg: EpubPa
         if (item.isImage) {
             val src = item.path.split('/').joinToString("/") { java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
             """<html><head><meta name="viewport" content="width=1024,height=768"/></head><body style="margin:0;width:1024px;height:768px"><img src="/$src" style="width:100%;height:100%;object-fit:contain"/></body></html>"""
-        } else String(bytes, Charsets.UTF_8)
+        } else decodeHtmlBytes(bytes)
     }
 
     override fun resource(path: String): ByteArray? = container.read(path)
@@ -135,6 +135,26 @@ class EpubTextDocument(private val container: ResourceContainer, val pkg: EpubPa
     override fun close() = container.close()
 
     companion object {
-        fun open(container: ResourceContainer): EpubTextDocument = EpubTextDocument(container, EpubParser.parse(container))
+        fun open(container: ResourceContainer): EpubTextDocument = try {
+            EpubTextDocument(container, EpubParser.parse(container, needCover = false))
+        } catch (t: Throwable) {
+            runCatching { container.close() }
+            throw t
+        }
+
+        private fun decodeHtmlBytes(bytes: ByteArray): String {
+            if (bytes.size >= 2) {
+                val b0 = bytes[0].toInt() and 0xFF
+                val b1 = bytes[1].toInt() and 0xFF
+                if (b0 == 0xFE && b1 == 0xFF) return String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
+                if (b0 == 0xFF && b1 == 0xFE) return String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)
+            }
+            val head = String(bytes, 0, minOf(bytes.size, 512), Charsets.ISO_8859_1)
+            val match = Regex("""(?:encoding|charset)\s*=\s*["']?([A-Za-z0-9._-]+)""", RegexOption.IGNORE_CASE).find(head)
+            val charset = match?.groupValues?.getOrNull(1)?.let { name ->
+                runCatching { java.nio.charset.Charset.forName(name) }.getOrNull()
+            } ?: Charsets.UTF_8
+            return String(bytes, charset)
+        }
     }
 }

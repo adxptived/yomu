@@ -65,7 +65,9 @@ class PdfFile(val bytes: PdfBytes) {
     var usesXrefStream = false
         private set
 
-    private val objectStreams = HashMap<Int, Pair<IntArray, ByteArray>>()
+    private val objectStreams = object : LinkedHashMap<Int, Pair<IntArray, ByteArray>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, Pair<IntArray, ByteArray>>?): Boolean = size > MAX_OBJECT_STREAMS
+    }
     private val cache = HashMap<Int, PdfObject?>()
 
     fun load(): PdfFile {
@@ -158,7 +160,7 @@ class PdfFile(val bytes: PdfBytes) {
     private fun rawStreamData(stream: PdfStream): ByteArray {
         val declared = (resolve(stream.dictionary["Length"]) as? PdfNumber)?.long ?: -1
         val total = bytes.length
-        if (declared >= 0 && stream.dataStart + declared <= total) {
+        if (declared >= 0 && declared <= MAX_DECODED && stream.dataStart + declared <= total) {
             val data = readAt(stream.dataStart, declared.toInt())
             // The declared length is right when "endstream" follows (after an end of line).
             val after = readAt(stream.dataStart + declared, minOf(32L, total - stream.dataStart - declared).toInt())
@@ -200,6 +202,7 @@ class PdfFile(val bytes: PdfBytes) {
             if (w == "trailer") break
             val start = lx.readWord().toIntOrNull() ?: throw PdfFormatException("Bad subsection")
             val count = lx.readWord().toIntOrNull() ?: throw PdfFormatException("Bad subsection")
+            if (count < 0 || count > MAX_XREF_ENTRIES) throw PdfFormatException("Bad subsection count $count")
             for (i in 0 until count) {
                 val off = lx.readWord().toLongOrNull() ?: throw PdfFormatException("Bad entry")
                 val gen = lx.readWord().toIntOrNull() ?: throw PdfFormatException("Bad entry")
@@ -217,12 +220,13 @@ class PdfFile(val bytes: PdfBytes) {
         val stream = readIndirectRaw(offset).third as? PdfStream ?: throw PdfFormatException("No cross-reference at $offset")
         val d = stream.dictionary
         if (d.name("Type") != "XRef") throw PdfFormatException("No cross-reference stream at $offset")
-        val w = (d["W"] as? PdfArray)?.items?.map { (it as PdfNumber).int } ?: throw PdfFormatException("No /W")
-        if (w.size < 3) throw PdfFormatException("Bad /W")
+        val w = (d["W"] as? PdfArray)?.items?.map { (it as? PdfNumber)?.int ?: throw PdfFormatException("Bad /W entry") } ?: throw PdfFormatException("No /W")
+        if (w.size < 3 || w.any { it < 0 || it > 8 }) throw PdfFormatException("Bad /W")
         val size = (d["Size"] as? PdfNumber)?.int ?: 0
-        val index = (d["Index"] as? PdfArray)?.items?.map { (it as PdfNumber).int } ?: listOf(0, size)
+        val index = (d["Index"] as? PdfArray)?.items?.map { (it as? PdfNumber)?.int ?: throw PdfFormatException("Bad /Index entry") } ?: listOf(0, size)
         val data = streamData(stream)
         val row = w.sum()
+        if (row <= 0) throw PdfFormatException("Bad /W sum")
         val out = HashMap<Int, XrefEntry>()
         var p = 0
         fun field(width: Int, default: Long): Long {
@@ -235,6 +239,7 @@ class PdfFile(val bytes: PdfBytes) {
         while (i + 1 < index.size) {
             val start = index[i]
             val count = index[i + 1]
+            if (count < 0 || count > MAX_XREF_ENTRIES) throw PdfFormatException("Bad xref index count $count")
             for (k in 0 until count) {
                 if (p + row > data.size) break
                 val type = field(w[0], 1)
@@ -275,10 +280,11 @@ class PdfFile(val bytes: PdfBytes) {
             val s = getObject(streamNumber) as? PdfStream ?: throw PdfFormatException("No object stream $streamNumber")
             val n = (resolve(s.dictionary["N"]) as? PdfNumber)?.int ?: 0
             val first = (resolve(s.dictionary["First"]) as? PdfNumber)?.int ?: 0
+            if (n < 0 || n > MAX_OBJSTM_N || first < 0) throw PdfFormatException("Bad object stream header")
             val decoded = streamData(s)
             val lx = PdfLexer(decoded)
             val header = IntArray(n * 2)
-            for (k in 0 until n * 2) header[k] = lx.readWord().toInt()
+            for (k in 0 until n * 2) header[k] = lx.readWord().toIntOrNull() ?: throw PdfFormatException("Bad object stream index")
             // Offsets are relative to /First.
             for (k in 0 until n) header[k * 2 + 1] += first
             header to decoded
@@ -367,14 +373,17 @@ class PdfFile(val bytes: PdfBytes) {
         }
     }
 
-    private fun unpredict(data: ByteArray, params: PdfDictionary?): ByteArray {
+    internal fun unpredict(data: ByteArray, params: PdfDictionary?): ByteArray {
         val predictor = (params?.get("Predictor") as? PdfNumber)?.int ?: 1
         if (predictor < 2) return data
         val colors = (params?.get("Colors") as? PdfNumber)?.int ?: 1
         val bpc = (params?.get("BitsPerComponent") as? PdfNumber)?.int ?: 8
         val columns = (params?.get("Columns") as? PdfNumber)?.int ?: 1
+        if (colors !in 1..64 || bpc !in 1..16 || columns !in 1..1_000_000) throw PdfFormatException("Bad predictor params")
         val bpp = maxOf(1, colors * bpc / 8)
-        val rowLen = (colors * bpc * columns + 7) / 8
+        val rowLenLong = (colors.toLong() * bpc.toLong() * columns.toLong() + 7L) / 8L
+        if (rowLenLong !in 1L..MAX_DECODED.toLong()) throw PdfFormatException("Bad predictor row length")
+        val rowLen = rowLenLong.toInt()
         if (predictor == 2) {
             if (bpc != 8) throw PdfFormatException("Unsupported TIFF predictor")
             val out = data.copyOf()
@@ -426,7 +435,10 @@ class PdfFile(val bytes: PdfBytes) {
         const val WINDOW = 4096
         const val MAX_WINDOW = 64 * 1024 * 1024
         const val MAX_STREAM_SCAN = 256L * 1024 * 1024
-        const val MAX_DECODED = 256 * 1024 * 1024
+        const val MAX_DECODED = 32 * 1024 * 1024
         const val MAX_TREE_DEPTH = 64
+        const val MAX_XREF_ENTRIES = 1_000_000
+        const val MAX_OBJSTM_N = 100_000
+        const val MAX_OBJECT_STREAMS = 16
     }
 }

@@ -41,4 +41,17 @@ class TextShieldTest {
         assertEquals("QZ0ZQ QZ1ZQ", protected.maskedText)
         assertEquals("QZ1ZQ 1234567", shield.restore(protected.maskedText, protected))
     }
+
+    @Test
+    fun `combined alternation matches longest overlapping terms`() {
+        val shield = TextShield(
+            listOf(
+                ShieldTerm("Dark", "Shadow"),
+                ShieldTerm("Dark Lord", "Overlord"),
+                ShieldTerm("Lord", "Ruler"),
+            ),
+        )
+        val protected = shield.protect("The Dark Lord met a Dark figure and a Lord.")
+        assertEquals("The Overlord met a Shadow figure and a Ruler.", shield.restore(protected.maskedText, protected))
+    }
 }

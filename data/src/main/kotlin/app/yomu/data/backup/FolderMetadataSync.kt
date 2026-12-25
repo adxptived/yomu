@@ -49,6 +49,12 @@ internal suspend fun mergeFolderMetadataAndWrite(
     val ids = FolderMetadataSnapshotCodec.folderHashes(outcome.state)
     val qualified = ids.sorted().map { id -> byId[id] ?: throw IOException("Folder metadata has no known revision: $id") }
     val snapshot = FolderMetadataSnapshot(state = outcome.state, revisions = qualified)
+    if (previous != null && remote != null &&
+        snapshot.revisions == remote.revisions &&
+        snapshot.state.copy(updatedAt = 0L, device = "") == remote.state.copy(updatedAt = 0L, device = "")
+    ) {
+        return outcome
+    }
     backend.write(FolderMetadataSnapshotCodec.encode(snapshot), previous)
     return outcome
 }

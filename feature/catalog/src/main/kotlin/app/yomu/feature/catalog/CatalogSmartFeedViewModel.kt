@@ -68,8 +68,10 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -1094,14 +1096,19 @@ class CatalogSmartFeedViewModel(
             }
         }
         if (!startInSourceScope) {
-            // Instant frame-1 hydration from persistent Room cache and source metadata snapshot.
+            // Instant frame-1 hydration: load source snapshot and persisted Room shelves in parallel.
             viewModelScope.launch {
                 val cache = hubFeedCache ?: return@launch
-                val cachedSources = cache.loadSourceSnapshot()
-                if (cachedSources.isNotEmpty() && sources.infos.value.isEmpty()) {
-                    snapshotSources.value = cachedSources
+                val cachedSources = coroutineScope {
+                    val snapDeferred = async(Dispatchers.IO) { cache.loadSourceSnapshot() }
+                    val hydrateDeferred = async(Dispatchers.IO) { cache.hydrateFromDisk() }
+                    val loadedSources = snapDeferred.await()
+                    if (loadedSources.isNotEmpty() && sources.infos.value.isEmpty()) {
+                        snapshotSources.value = loadedSources
+                    }
+                    hydrateDeferred.await()
+                    loadedSources
                 }
-                cache.hydrateFromDisk()
                 val effectiveSources = sources.infos.value.ifEmpty { cachedSources }
                 var hydratedAny = false
                 for (info in effectiveSources) {
@@ -1156,10 +1163,11 @@ class CatalogSmartFeedViewModel(
                 ) { targets, request -> targets to request }
                     .collectLatest { (targets, request) ->
                         val now = clockMs()
+                        val effectiveTtl = if (DataSaver.active || network.isMetered) HUB_CACHE_TTL_MS * 3 else HUB_CACHE_TTL_MS
                         val jobs = targets.mapNotNull { key ->
                             val cached = hubSectionCache[key]
                             val fresh = !request.force &&
-                                cached != null && cached.error == null && now - cached.fetchedAtMs < HUB_CACHE_TTL_MS
+                                cached != null && cached.error == null && now - cached.fetchedAtMs < effectiveTtl
                             if (fresh) null else scheduleHubSectionLoad(key, force = request.force)
                         }
                         try {
@@ -1196,7 +1204,7 @@ class CatalogSmartFeedViewModel(
             ) { slides, incognito, online ->
                 Triple(slides, incognito, online)
             }.collect { (slides, incognito, online) ->
-                if (incognito || !online || slides.isEmpty()) return@collect
+                if (incognito || !online || DataSaver.active || slides.isEmpty()) return@collect
                 slides.forEach { slide ->
                     val key = heroKey(slide.source.id, slide.item.url)
                     if (slide.source.content != SourceContent.MANGA && slide.source.content != SourceContent.NOVEL) return@forEach
@@ -1499,9 +1507,6 @@ class CatalogSmartFeedViewModel(
         hubLoadJobs.clear()
         // Keep existing cached items on screen while fetching fresh data.
         hubReloadNonce.update { HubReloadRequest(it.nonce + 1, force = true) }
-        if (!uiState.value.isOnlineLibraryEmpty && uiState.value.isOnline) {
-            checkUpdates(showMessage = false)
-        }
     }
 
     fun setSearchQuery(query: String) {
@@ -1735,7 +1740,7 @@ class CatalogSmartFeedViewModel(
     fun requestDetailPreview(sourceId: Long, item: SItem) {
         if (item.isNavigation) return
         if (item.initialized && !item.description.isNullOrBlank() && item.genres.isNotEmpty()) return
-        if (DataSaver.enabled || uiState.value.isIncognito) return
+        if (DataSaver.active || uiState.value.isIncognito) return
         val key = detailPreviewKey(sourceId, item.url)
         if (key in _enrichedItems.value) return
         val added = synchronized(detailEnrichAttempted) {
@@ -1754,14 +1759,14 @@ class CatalogSmartFeedViewModel(
             if (cached != null && !cached.description.isNullOrBlank() && cached.genres.isNotEmpty()) {
                 return@launch
             }
-            if (!network.online.value || DataSaver.enabled || settings.incognito.get()) {
+            if (!network.online.value || DataSaver.active || settings.incognito.get()) {
                 detailEnrichAttempted.remove(key)
                 return@launch
             }
             val src = sources.get(sourceId) ?: return@launch
             val details = detailEnrichSemaphore.withPermit {
                 if ((_mode.value as? CatalogMode.SourceScope)?.sourceId != sourceId ||
-                    DataSaver.enabled ||
+                    DataSaver.active ||
                     settings.incognito.get()
                 ) {
                     detailEnrichAttempted.remove(key)
@@ -1789,6 +1794,7 @@ class CatalogSmartFeedViewModel(
                     thumbnailUrl = details.thumbnailUrl?.takeIf { it.isNotBlank() } ?: item.thumbnailUrl,
                     initialized = true,
                 )
+                runCatching { catalog.upsert(sourceId, merged) }
                 _enrichedItems.update { current ->
                     val base = if (current.size >= MAX_DETAIL_ENRICH_CACHE) {
                         current.entries.drop(current.size - MAX_DETAIL_ENRICH_CACHE + 1).associate { it.key to it.value }
@@ -1921,6 +1927,8 @@ class CatalogSmartFeedViewModel(
     }
     fun unhideAllSources() = viewModelScope.launch(ScreenErrors) { sources.unhideAll() }
     fun setIncognito(value: Boolean) = viewModelScope.launch(ScreenErrors) { settings.incognito.set(value) }
+    fun setDataSaverMode(mode: String) = viewModelScope.launch(ScreenErrors) { settings.setDataSaverMode(mode) }
+    fun applyDataSaverPreset(preset: String) = viewModelScope.launch(ScreenErrors) { settings.applyDataSaverPreset(preset) }
     val removedBuiltIns: StateFlow<List<RemovedBuiltInSource>> = sources.removedBuiltIns
 
     fun removeOpds(id: Long) = removeSource(id)
@@ -2070,12 +2078,17 @@ class CatalogSmartFeedViewModel(
         _sourceSchema.value = null
         filterTask {
             try {
-                val list = freshFilters(sourceId) ?: FilterList()
-                val defaults = list.deepCopy()
+                // Fast path: if there are no saved filters to restore, unblock page 1 network fetch immediately
+                // so browsing a source never stalls behind extension getFilterList() / schema building.
                 val restoredJson = if (!restoreSaved) null else cachedSavedJson ?: withContext(Dispatchers.IO) {
                     val file = filtersFile(sourceId)
                     runCatching { if (file.isFile) file.readText() else null }.getOrNull()
                 }
+                if (restoredJson.isNullOrBlank()) {
+                    ready.complete(Unit)
+                }
+                val list = freshFilters(sourceId) ?: FilterList()
+                val defaults = list.deepCopy()
                 if (!restoredJson.isNullOrBlank()) {
                     withContext(Dispatchers.Default) {
                         runCatching { list.restoreState(Json.parseToJsonElement(restoredJson)) }

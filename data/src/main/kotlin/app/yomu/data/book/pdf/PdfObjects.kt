@@ -408,7 +408,7 @@ internal object PdfWriter {
         out.write('/'.code)
         name.forEach { ch ->
             val c = ch.code and 0xFF
-            if (c < 0x21 || c > 0x7E || c == '#'.code || PdfLexer.isDelimiter(c)) out.ascii("#%02X".format(c)) else out.write(c)
+            if (c < 0x21 || c > 0x7E || c == '#'.code || PdfLexer.isDelimiter(c)) out.ascii(String.format(java.util.Locale.ROOT, "#%02X", c)) else out.write(c)
         }
     }
 
@@ -416,7 +416,7 @@ internal object PdfWriter {
         val printable = bytes.all { val c = it.toInt() and 0xFF; c in 0x20..0x7E || c == 10 || c == 13 || c == 9 }
         if (!printable) {
             out.write('<'.code)
-            bytes.forEach { out.ascii("%02X".format(it.toInt() and 0xFF)) }
+            bytes.forEach { out.ascii(String.format(java.util.Locale.ROOT, "%02X", it.toInt() and 0xFF)) }
             out.write('>'.code)
             return
         }

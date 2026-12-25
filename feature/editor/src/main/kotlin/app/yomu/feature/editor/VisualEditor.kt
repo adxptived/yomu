@@ -328,6 +328,16 @@ internal fun VisualEditorScreen(
                             override fun onPageFinished(view: WebView, url: String?) {
                                 view.evaluateJavascript(ENABLE_EDITING, null)
                             }
+
+                            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                                if (webView === view) webView = null
+                                runCatching {
+                                    view.stopLoading()
+                                    view.removeJavascriptInterface("YomuEditor")
+                                    view.destroy()
+                                }
+                                return true
+                            }
                         }
                         loadUrl(pageUrl)
                         WebViewLocaleFix.restoreIfReset(ctx)

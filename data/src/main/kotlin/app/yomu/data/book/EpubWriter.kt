@@ -87,7 +87,10 @@ class EpubBuilder(var meta: EpubMeta) {
             zip.text("META-INF/container.xml", CONTAINER_XML)
             zip.text("OEBPS/styles.css", css)
             chapters.forEach { zip.text("OEBPS/${it.href}", it.xhtml) }
-            resources.forEach { zip.bytes("OEBPS/${it.href}", it.bytes) }
+            resources.forEach { res ->
+                if (res.mediaType in PRECOMPRESSED_MIME_TYPES) zip.stored("OEBPS/${res.href}", res.bytes)
+                else zip.bytes("OEBPS/${res.href}", res.bytes)
+            }
             zip.text("OEBPS/nav.xhtml", nav())
             zip.text("OEBPS/toc.ncx", ncx(id))
             zip.text("OEBPS/content.opf", opf(id))
@@ -218,10 +221,26 @@ class EpubBuilder(var meta: EpubMeta) {
             zip.closeEntry()
         }
 
+        private val PRECOMPRESSED_MIME_TYPES = setOf(
+            "image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif", "image/avif", "font/woff2",
+        )
+
         private fun ZipOutputStream.text(name: String, text: String) = bytes(name, text.toByteArray())
 
         private fun ZipOutputStream.bytes(name: String, bytes: ByteArray) {
             putNextEntry(ZipEntry(name))
+            write(bytes)
+            closeEntry()
+        }
+
+        private fun ZipOutputStream.stored(name: String, bytes: ByteArray) {
+            val entry = ZipEntry(name).apply {
+                method = ZipEntry.STORED
+                size = bytes.size.toLong()
+                compressedSize = bytes.size.toLong()
+                crc = CRC32().also { it.update(bytes) }.value
+            }
+            putNextEntry(entry)
             write(bytes)
             closeEntry()
         }

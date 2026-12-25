@@ -34,8 +34,10 @@ class AutoSync(private val context: Context, private val settings: AppSettings) 
                 if (!onStart && !settings.syncOnExit.get()) return@launch
                 if (!SyncManager.isConfigured(settings)) return@launch
                 val network = SyncManager.needsNetwork(settings.syncBackend.get())
-                // Coming back after a minute is not a reason for another sync.
-                if (onStart && System.currentTimeMillis() - settings.lastSyncAt.get() < MIN_GAP_MS) return@launch
+                val elapsed = System.currentTimeMillis() - settings.lastSyncAt.get()
+                // Coming back or switching apps rapidly must not trigger redundant full syncs.
+                val gap = if (onStart) MIN_GAP_MS else EXIT_GAP_MS
+                if (elapsed < gap) return@launch
                 SyncWorker.runSoon(context, needsNetwork = network, wifiOnly = settings.syncWifiOnly.get())
             }
         }
@@ -43,5 +45,6 @@ class AutoSync(private val context: Context, private val settings: AppSettings) 
 
     private companion object {
         const val MIN_GAP_MS = 3 * 60_000L
+        const val EXIT_GAP_MS = 2 * 60_000L
     }
 }

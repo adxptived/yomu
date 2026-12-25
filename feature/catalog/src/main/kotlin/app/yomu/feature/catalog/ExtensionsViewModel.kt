@@ -235,7 +235,7 @@ class ExtensionsViewModel(
 
     fun refreshRepository(url: String, novel: Boolean) = viewModelScope.launch(ScreenErrors) {
         runCatchingApp {
-            if (novel) refreshLnRepos(listOf(url)) else extensions.refreshStores(url)
+            if (novel) refreshLnRepos(listOf(url), force = true) else extensions.refreshStores(url)
         }.onFailure { _events.send(CatalogEvent.Failure(it)) }
     }
 
@@ -405,15 +405,15 @@ class ExtensionsViewModel(
         runCatchingApp { extensions.reload() }
         refreshStores()
         val savedLn = lnRepos.value - pausedLn.value
-        if (savedLn.isNotEmpty()) refreshLnRepos(savedLn)
-        runCatchingApp { catalogPacks?.refreshAll() }
+        if (savedLn.isNotEmpty()) refreshLnRepos(savedLn, force = true)
+        runCatchingApp { catalogPacks?.refreshAll(force = true) }
     }
 
-    private suspend fun refreshLnRepos(urls: Collection<String>) {
+    private suspend fun refreshLnRepos(urls: Collection<String>, force: Boolean = false) {
         val manager = lnPlugins ?: return
         urls.forEach { url ->
             if (url in settings.pausedLnRepos.get() || url !in settings.lnReaderRepos.get()) return@forEach
-            val result = runCatchingApp { manager.fetchRepositoryIndex(url) }
+            val result = runCatchingApp { manager.fetchRepositoryIndex(url, force = force) }
             if (url in settings.pausedLnRepos.get() || url !in settings.lnReaderRepos.get()) return@forEach
             result.onSuccess { plugins ->
                 _lnRepoCatalogs.update { it + (url to plugins) }

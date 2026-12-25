@@ -296,6 +296,14 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 .build()
             WorkManager.getInstance(context).enqueueUniqueWork(NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
         }
+
+        /** Replaces any pending/running download work with updated Wi-Fi-only constraints immediately. */
+        fun reschedule(context: Context, wifiOnly: Boolean) {
+            val request = OneTimeWorkRequestBuilder<DownloadWorker>()
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED).build())
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(NAME, ExistingWorkPolicy.REPLACE, request)
+        }
     }
 }
 
@@ -373,7 +381,13 @@ class AudioSubscriptionWorker(context: Context, params: WorkerParameters) : Coro
         const val NAME = "audio_subscriptions"
 
         fun runNow(context: Context) = WorkManager.getInstance(context)
-            .enqueueUniqueWork("${NAME}_now", ExistingWorkPolicy.KEEP, OneTimeWorkRequestBuilder<AudioSubscriptionWorker>().build())
+            .enqueueUniqueWork(
+                "${NAME}_now",
+                ExistingWorkPolicy.KEEP,
+                OneTimeWorkRequestBuilder<AudioSubscriptionWorker>()
+                    .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                    .build(),
+            )
     }
 }
 
@@ -389,7 +403,11 @@ class UpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val result = runWorkerStep { catalog.checkUpdates(force = inputData.getBoolean(KEY_FORCE, false)) }
             .onFailure { Timber.w(it, "Catalog update check failed") }
             .getOrElse { return if (runAttemptCount >= 3) Result.failure() else Result.retry() }
-        val queued = runWorkerStep { downloads.autoDownloadNew(result) }.onFailure { Timber.w(it, "Auto download failed") }.getOrDefault(0)
+        val queued = if (inputData.getBoolean(KEY_AUTO_DOWNLOAD, true)) {
+            runWorkerStep { downloads.autoDownloadNew(result) }.onFailure { Timber.w(it, "Auto download failed") }.getOrDefault(0)
+        } else {
+            0
+        }
         // The result is persisted before the notification: a later screen must not depend on the notification surviving.
         runWorkerStep {
             runs.record(
@@ -428,13 +446,14 @@ class UpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     companion object {
         const val NAME = "catalog_updates"
         const val KEY_FORCE = "force"
+        const val KEY_AUTO_DOWNLOAD = "auto_download"
 
-        fun runNow(context: Context) = WorkManager.getInstance(context)
+        fun runNow(context: Context, wifiOnly: Boolean = false, autoDownload: Boolean = true) = WorkManager.getInstance(context)
             .enqueueUniqueWork(
                 "${NAME}_now", ExistingWorkPolicy.KEEP,
                 OneTimeWorkRequestBuilder<UpdateWorker>()
-                    .setInputData(workDataOf(KEY_FORCE to true))
-                    .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                    .setInputData(workDataOf(KEY_FORCE to true, KEY_AUTO_DOWNLOAD to autoDownload))
+                    .setConstraints(Constraints.Builder().setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED).build())
                     .build(),
             )
     }
@@ -511,7 +530,7 @@ internal fun syncFailureOf(error: Throwable): SyncFailureInfo = when {
     }
     error is SecurityException -> SyncFailureInfo(SyncFailure.PERMISSION)
     else -> when (val app = AppError.from(error)) {
-        is AppError.NoNetwork, is AppError.Timeout -> SyncFailureInfo(SyncFailure.NETWORK)
+        is AppError.NoNetwork, is AppError.DnsFailure, is AppError.ConnectionBlocked, is AppError.SslError, is AppError.Timeout -> SyncFailureInfo(SyncFailure.NETWORK)
         is AppError.NoPermission -> SyncFailureInfo(SyncFailure.PERMISSION)
         is AppError.Http -> when (app.code) {
             401, 403 -> SyncFailureInfo(SyncFailure.AUTH, app.code)
@@ -734,8 +753,9 @@ class WorkScheduler(private val context: Context, private val settings: AppSetti
             wm.cancelUniqueWork(AudioSubscriptionWorker.NAME)
             return
         }
+        val network = if (settings.updateWifiOnly.get()) NetworkType.UNMETERED else NetworkType.CONNECTED
         val request = PeriodicWorkRequestBuilder<AudioSubscriptionWorker>(24, TimeUnit.HOURS)
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).setRequiresBatteryNotLow(true).build())
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(network).setRequiresBatteryNotLow(true).build())
             .build()
         wm.enqueueUniquePeriodicWork(AudioSubscriptionWorker.NAME, ExistingPeriodicWorkPolicy.UPDATE, request)
     }
@@ -796,7 +816,12 @@ class WorkScheduler(private val context: Context, private val settings: AppSetti
             return
         }
         val request = PeriodicWorkRequestBuilder<SyncWorker>(hours.coerceAtLeast(1).toLong(), TimeUnit.HOURS)
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(syncNetwork(network, settings.syncWifiOnly.get())).build())
+            .setConstraints(
+                Constraints.Builder()
+                    .setRequiredNetworkType(syncNetwork(network, settings.syncWifiOnly.get()))
+                    .setRequiresBatteryNotLow(true)
+                    .build(),
+            )
             .build()
         wm.enqueueUniquePeriodicWork(SyncWorker.NAME, ExistingPeriodicWorkPolicy.UPDATE, request)
     }

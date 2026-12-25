@@ -16,11 +16,51 @@ object EmbeddedChapters {
     private const val MAX_CHAPTER_TRAK = 4L * 1024 * 1024
     private const val MAX_BOXES = 4096
 
+    private const val READ_WINDOW_BYTES = 32 * 1024
+
+    /** Sliding 32 KiB buffer over a SeekableByteChannel so sequential ID3/MP4 box scans avoid 10-byte syscalls. */
+    private class BufferedReader(private val channel: SeekableByteChannel) {
+        private val fileSize = channel.size()
+        private var bufStart = -1L
+        private var bufLen = 0
+        private val buf = ByteArray(READ_WINDOW_BYTES)
+
+        fun size(): Long = fileSize
+
+        fun readAt(position: Long, length: Int): ByteBuffer? {
+            if (length < 0 || position < 0 || position + length > fileSize) return null
+            if (length <= READ_WINDOW_BYTES) {
+                if (bufStart < 0L || position < bufStart || position + length > bufStart + bufLen) {
+                    val toRead = minOf(READ_WINDOW_BYTES.toLong(), fileSize - position).toInt()
+                    val dst = ByteBuffer.wrap(buf, 0, toRead)
+                    channel.position(position)
+                    var readTotal = 0
+                    while (readTotal < toRead) {
+                        val n = channel.read(dst)
+                        if (n < 0) break
+                        readTotal += n
+                    }
+                    bufStart = position
+                    bufLen = readTotal
+                    if (bufLen < length) return null
+                }
+                val off = (position - bufStart).toInt()
+                return ByteBuffer.wrap(buf.copyOfRange(off, off + length))
+            }
+            val out = ByteBuffer.allocate(length)
+            channel.position(position)
+            while (out.hasRemaining()) if (channel.read(out) < 0) return null
+            out.flip()
+            return out
+        }
+    }
+
     fun read(channel: SeekableByteChannel): List<AudioChapter> {
-        val head = readAt(channel, 0, 12) ?: return emptyList()
+        val reader = BufferedReader(channel)
+        val head = reader.readAt(0, 12) ?: return emptyList()
         val chapters = when {
-            head.ascii(0, 3) == "ID3" -> id3(channel)
-            head.ascii(4, 4) == "ftyp" -> mp4(channel)
+            head.ascii(0, 3) == "ID3" -> id3(reader)
+            head.ascii(4, 4) == "ftyp" -> mp4(reader)
             else -> emptyList()
         }
         return normalize(chapters)
@@ -37,7 +77,7 @@ object EmbeddedChapters {
 
     private class Box(val type: String, val start: Int, val end: Int)
 
-    private fun mp4(channel: SeekableByteChannel): List<AudioChapter> {
+    private fun mp4(channel: BufferedReader): List<AudioChapter> {
         val moov = boxesAt(channel, 0, channel.size()).firstOrNull { it.type == "moov" } ?: return emptyList()
         // Only the boxes chapters live in are read: a long book's sample tables and its cover art take megabytes.
         val kids = boxesAt(channel, moov.bodyStart, moov.end)
@@ -80,11 +120,11 @@ object EmbeddedChapters {
     private class FileBox(val type: String, val start: Long, val bodyStart: Long, val end: Long)
 
     /** The boxes between [from] and [to], found by reading their headers only. */
-    private fun boxesAt(channel: SeekableByteChannel, from: Long, to: Long): List<FileBox> {
+    private fun boxesAt(channel: BufferedReader, from: Long, to: Long): List<FileBox> {
         val out = mutableListOf<FileBox>()
         var pos = from
         while (pos + 8 <= to && out.size < MAX_BOXES) {
-            val h = readAt(channel, pos, minOf(16L, to - pos).toInt()) ?: break
+            val h = channel.readAt(pos, minOf(16L, to - pos).toInt()) ?: break
             var size = h.getInt(0).toLong() and 0xFFFFFFFFL
             var header = 8
             if (size == 1L) {
@@ -100,8 +140,8 @@ object EmbeddedChapters {
         return out
     }
 
-    private fun raw(channel: SeekableByteChannel, box: FileBox): ByteArray? =
-        readAt(channel, box.start, (box.end - box.start).toInt())?.let { b -> ByteArray(b.limit()).also { b.get(it) } }
+    private fun raw(channel: BufferedReader, box: FileBox): ByteArray? =
+        channel.readAt(box.start, (box.end - box.start).toInt())?.let { b -> ByteArray(b.limit()).also { b.get(it) } }
 
     private fun wrap(type: String, body: ByteArray): ByteArray =
         ByteBuffer.allocate(8 + body.size).putInt(8 + body.size).put(type.toByteArray(Charsets.ISO_8859_1)).put(body).array()
@@ -154,7 +194,7 @@ object EmbeddedChapters {
     }
 
     /** QuickTime chapters: a text track referenced by an audio track's `tref/chap`; one text sample per chapter. */
-    private fun quickTimeChapters(moov: ByteBuffer, channel: SeekableByteChannel): List<AudioChapter> {
+    private fun quickTimeChapters(moov: ByteBuffer, channel: BufferedReader): List<AudioChapter> {
         val root = Box("moov", 0, moov.limit())
         val traks = children(moov, root.start, root.end).filter { it.type == "trak" }
         val chapterIds = traks.mapNotNull { child(moov, it, "tref", "chap") }
@@ -224,9 +264,9 @@ object EmbeddedChapters {
     }
 
     /** A text sample: a 16-bit length, then UTF-8 or UTF-16 (with a byte-order mark) text. */
-    private fun sampleText(channel: SeekableByteChannel, offset: Long, size: Int): String? {
+    private fun sampleText(channel: BufferedReader, offset: Long, size: Int): String? {
         if (size < 2) return null
-        val b = readAt(channel, offset, size.coerceAtMost(MAX_TEXT_SAMPLE)) ?: return null
+        val b = channel.readAt(offset, size.coerceAtMost(MAX_TEXT_SAMPLE)) ?: return null
         val len = (b.getShort(0).toInt() and 0xFFFF).coerceAtMost(b.limit() - 2)
         if (len <= 0) return null
         val utf16 = len >= 2 && (b.get(2).toInt() and 0xFF) == 0xFE && (b.get(3).toInt() and 0xFF) == 0xFF
@@ -235,8 +275,8 @@ object EmbeddedChapters {
 
     // ---------------------------------------------------------------- ID3v2
 
-    private fun id3(channel: SeekableByteChannel): List<AudioChapter> {
-        val h = readAt(channel, 0, 10) ?: return emptyList()
+    private fun id3(channel: BufferedReader): List<AudioChapter> {
+        val h = channel.readAt(0, 10) ?: return emptyList()
         val major = h.get(3).toInt()
         val flags = h.get(5).toInt()
         // ID3v2.2 has no chapters; a whole-tag unsynchronised tag is rare and not worth decoding.
@@ -246,17 +286,17 @@ object EmbeddedChapters {
         val end = minOf(10 + size, channel.size())
         var pos = 10L
         if (flags and 0x40 != 0) {
-            val ext = readAt(channel, pos, 4) ?: return emptyList()
+            val ext = channel.readAt(pos, 4) ?: return emptyList()
             pos += if (major == 4) syncsafe(ext, 0).toLong() else (ext.getInt(0).toLong() and 0xFFFFFFFFL) + 4
         }
         // Frame headers are read one by one and only CHAP frames are loaded: the cover picture can be megabytes.
         val chaps = ByteArrayOutputStream()
         while (pos + 10 <= end) {
-            val f = readAt(channel, pos, 10) ?: break
+            val f = channel.readAt(pos, 10) ?: break
             if (f.get(0).toInt() == 0) break
             val frameSize = if (major == 4) syncsafe(f, 4).toLong() else f.getInt(4).toLong() and 0xFFFFFFFFL
             if (frameSize < 0 || pos + 10 + frameSize > end) break
-            if (f.ascii(0, 4) == "CHAP") readAt(channel, pos, (10 + frameSize).toInt())?.let { b -> chaps.write(b.array(), 0, b.limit()) }
+            if (f.ascii(0, 4) == "CHAP") channel.readAt(pos, (10 + frameSize).toInt())?.let { b -> chaps.write(b.array(), 0, b.limit()) }
             pos += 10 + frameSize
         }
         val tag = ByteBuffer.wrap(chaps.toByteArray())
@@ -307,15 +347,6 @@ object EmbeddedChapters {
     private fun syncsafe(b: ByteBuffer, at: Int): Int = (0 until 4).fold(0) { acc, i -> (acc shl 7) or (b.get(at + i).toInt() and 0x7F) }
 
     // ---------------------------------------------------------------- bytes
-
-    private fun readAt(channel: SeekableByteChannel, position: Long, length: Int): ByteBuffer? {
-        if (length < 0 || position < 0 || position + length > channel.size()) return null
-        val buffer = ByteBuffer.allocate(length)
-        channel.position(position)
-        while (buffer.hasRemaining()) if (channel.read(buffer) < 0) return null
-        buffer.flip()
-        return buffer
-    }
 
     private fun ByteBuffer.ascii(at: Int, length: Int): String = text(at, length, Charsets.ISO_8859_1)
 

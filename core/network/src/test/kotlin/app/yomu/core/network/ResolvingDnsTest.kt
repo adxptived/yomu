@@ -35,4 +35,42 @@ class ResolvingDnsTest {
         assertTrue(DohProvider.of("GONE") == DohProvider.OFF)
         assertTrue(DohProvider.of("GOOGLE") == DohProvider.GOOGLE)
     }
+
+    @Test
+    fun nxdomainDoesNotTripGlobalCooldownAndValidLookupIsCached() {
+        var dohCalls = 0
+        var systemCalls = 0
+        val addr = java.net.InetAddress.getByAddress("example.org", byteArrayOf(93, 184.toByte(), 216.toByte(), 34))
+        val fakeDoh = okhttp3.Dns { host ->
+            dohCalls++
+            if (host == "missing.example.org") throw java.net.UnknownHostException(host)
+            listOf(addr)
+        }
+        val fakeSystem = okhttp3.Dns { host ->
+            systemCalls++
+            throw java.net.UnknownHostException(host)
+        }
+        val resolving = ResolvingDns(
+            provider = { DohProvider.CLOUDFLARE },
+            client = { error("not used") },
+            dohFactory = { fakeDoh },
+            systemDns = fakeSystem,
+        )
+
+        // Clean NXDOMAIN falls back to system, must NOT trip the global 60s DoH cooldown.
+        runCatching { resolving.lookup("missing.example.org") }
+        org.junit.Assert.assertEquals(1, dohCalls)
+        org.junit.Assert.assertEquals(1, systemCalls)
+
+        // Next public lookup still uses DoH, then is served from the in-memory TTL cache.
+        org.junit.Assert.assertEquals(listOf(addr), resolving.lookup("example.org"))
+        org.junit.Assert.assertEquals(listOf(addr), resolving.lookup("example.org"))
+        org.junit.Assert.assertEquals(2, dohCalls)
+        org.junit.Assert.assertEquals(1, systemCalls)
+
+        // Clearing cache forces a fresh DoH lookup.
+        resolving.clearCache()
+        org.junit.Assert.assertEquals(listOf(addr), resolving.lookup("example.org"))
+        org.junit.Assert.assertEquals(3, dohCalls)
+    }
 }

@@ -126,7 +126,7 @@ object PdfAnnotationWriter {
                 out.ascii("$start $count\n")
                 for (n in start until start + count) {
                     val (off, gen) = offsets.getValue(n)
-                    out.ascii("%010d %05d n\r\n".format(off, gen))
+                    out.ascii(String.format(java.util.Locale.ROOT, "%010d %05d n\r\n", off, gen))
                 }
             }
             trailer["Size"] = PdfNumber.of(next)
@@ -139,6 +139,25 @@ object PdfAnnotationWriter {
 
     /** Yomu annotations in [bytes] (written by this or another device). */
     fun read(bytes: PdfBytes): List<PdfFoundMarkup> {
+        // Fast-path: Yomu annotations are always appended with MARKER (`%Yomu annotations`) and `/NM (yomu-...)`.
+        // Skip parsing huge unmodified PDFs when neither marker appears anywhere in the tail window.
+        val tailStart = (bytes.length - FAST_SCAN_BYTES).coerceAtLeast(0L)
+        val tailLen = (bytes.length - tailStart).toInt()
+        if (tailLen > 0) {
+            val tail = ByteArray(tailLen)
+            var got = 0
+            while (got < tailLen) {
+                val n = bytes.read(tailStart + got, tail, got, tailLen - got)
+                if (n <= 0) break
+                got += n
+            }
+            val slice = if (got == tailLen) tail else tail.copyOf(got)
+            if (!containsAscii(slice, MARKER_BYTES) && !containsAscii(slice, ID_PREFIX_BYTES)) {
+                return emptyList()
+            }
+        } else {
+            return emptyList()
+        }
         val pdf = PdfFile(bytes).load()
         if (pdf.encrypted) return emptyList()
         val out = ArrayList<PdfFoundMarkup>()
@@ -261,6 +280,22 @@ object PdfAnnotationWriter {
         out.ascii("\nstream\n")
         out.write(data)
         out.ascii("\nendstream")
+    }
+
+    private const val FAST_SCAN_BYTES = 2L * 1024 * 1024
+    private val MARKER_BYTES = MARKER.toByteArray(Charsets.ISO_8859_1)
+    private val ID_PREFIX_BYTES = ID_PREFIX.toByteArray(Charsets.ISO_8859_1)
+
+    private fun containsAscii(haystack: ByteArray, needle: ByteArray): Boolean {
+        if (needle.isEmpty() || haystack.size < needle.size) return false
+        val limit = haystack.size - needle.size
+        outer@ for (i in 0..limit) {
+            for (j in needle.indices) {
+                if (haystack[i + j] != needle[j]) continue@outer
+            }
+            return true
+        }
+        return false
     }
 
     private val dateFormat = DateTimeFormatter.ofPattern("yyyyMMddHHmmss").withZone(ZoneOffset.UTC)

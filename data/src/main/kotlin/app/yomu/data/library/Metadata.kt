@@ -60,16 +60,25 @@ object MetadataExtractor {
                     rtl = pkg.rtl,
                 )
             }
-            BookFormat.PDF -> PdfSource.open(context, uri).use { pdf ->
-                val meta = kotlinx.coroutines.runBlocking { pdf.meta() }
-                val cover = kotlinx.coroutines.runBlocking { pdf.render(0, 480) }.let { toJpeg(it) }
-                ExtractedMeta(
-                    title = meta.title?.takeIf { it.isNotBlank() && !it.startsWith("Microsoft Word") } ?: fallbackTitle,
-                    authors = listOfNotNull(meta.author?.takeIf { it.isNotBlank() }),
-                    description = meta.subject?.takeIf { it.isNotBlank() },
-                    subjects = meta.keywords?.split(',', ';')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty(),
-                    cover = cover,
-                )
+            BookFormat.PDF -> try {
+                PdfSource.open(context, uri).use { pdf ->
+                    val meta = kotlinx.coroutines.runBlocking { pdf.meta() }
+                    val cover = if (pdf.pageCount > 0) {
+                        kotlinx.coroutines.runBlocking { runCatching { pdf.render(0, 480) }.getOrNull() }?.let { toJpeg(it) }
+                    } else {
+                        null
+                    }
+                    ExtractedMeta(
+                        title = meta.title?.takeIf { it.isNotBlank() && !it.startsWith("Microsoft Word") } ?: fallbackTitle,
+                        authors = listOfNotNull(meta.author?.takeIf { it.isNotBlank() }),
+                        description = meta.subject?.takeIf { it.isNotBlank() },
+                        subjects = meta.keywords?.split(',', ';')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty(),
+                        cover = cover,
+                    )
+                }
+            } catch (_: app.yomu.data.book.PdfPasswordRequired) {
+                // Allow importing password-protected PDFs; the reader prompts for the password on open.
+                ExtractedMeta(title = fallbackTitle)
             }
             BookFormat.CBZ, BookFormat.CBR, BookFormat.CB7, BookFormat.FOLDER -> Containers.open(context, uri, format).use { c ->
                 comicMeta(c, fallbackTitle)

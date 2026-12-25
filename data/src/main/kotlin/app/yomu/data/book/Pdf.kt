@@ -31,7 +31,12 @@ data class PdfLine(val text: String, val left: Float, val top: Float, val right:
 data class PdfTextHit(val page: Int, val start: Int, val length: Int, val snippet: String)
 
 /** Thread safe wrapper around a pdfium document. All calls are serialised because pdfium is not re-entrant. */
-class PdfSource private constructor(private val core: PdfiumCore, private val doc: PdfDocument, private val pfd: ParcelFileDescriptor) : Closeable {
+class PdfSource private constructor(
+    private val core: PdfiumCore,
+    private val doc: PdfDocument,
+    private val pfd: ParcelFileDescriptor,
+    private val limited: Closeable? = null,
+) : Closeable {
     private val mutex = Mutex()
     val pageCount: Int = doc.getPageCount()
 
@@ -41,12 +46,12 @@ class PdfSource private constructor(private val core: PdfiumCore, private val do
     private val texts = BoundedCache<String>(32)
     private val lines = BoundedCache<List<PdfLine>>(32)
 
-    @Volatile private var closed = false
+    private val closed = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /** Runs [block] on the document; fails with [IllegalStateException] once the document is closed. */
     suspend fun <T> withDoc(block: (PdfDocument) -> T): T = withContext(Dispatchers.IO) {
         mutex.withLock {
-            check(!closed) { "The PDF document is closed" }
+            check(!closed.get()) { "The PDF document is closed" }
             block(doc)
         }
     }
@@ -62,9 +67,9 @@ class PdfSource private constructor(private val core: PdfiumCore, private val do
     suspend fun render(index: Int, width: Int, crop: RectF? = null, night: Boolean = false, annotations: Boolean = true): Bitmap {
         val (pw, ph) = pageSize(index)
         val c = crop ?: RectF(0f, 0f, 0f, 0f)
-        val visibleW = 1f - c.left - c.right
-        val visibleH = 1f - c.top - c.bottom
-        val fullW = (width / visibleW.coerceAtLeast(0.2f)).toInt()
+        val visibleW = (1f - c.left - c.right).coerceAtLeast(0.2f)
+        val visibleH = (1f - c.top - c.bottom).coerceAtLeast(0.2f)
+        val fullW = (width / visibleW).toInt()
         val fullH = (fullW.toFloat() * ph / pw).toInt()
         var outH = (fullH * visibleH).toInt().coerceAtLeast(1)
         // A tall page at a large width can request a bitmap of hundreds of megabytes. Cap the area instead of
@@ -77,14 +82,27 @@ class PdfSource private constructor(private val core: PdfiumCore, private val do
         val renderH = (fullH * scale).toInt().coerceAtLeast(1)
         // Night mode inverts every pixel: RGB_565 halves the memory of pages that are only displayed.
         val config = if (night) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565
-        val bmp = Bitmap.createBitmap(outW, outH, config)
-        bmp.eraseColor(Color.WHITE)
-        withDoc { d ->
-            d.openPage(index).use { p ->
-                p.renderPageBitmap(bmp, -(renderW * c.left).toInt(), -(renderH * c.top).toInt(), renderW, renderH, annotations, false, Color.WHITE, Color.WHITE)
+        val bmp = withDoc { d ->
+            val target = Bitmap.createBitmap(outW, outH, config)
+            try {
+                target.eraseColor(Color.WHITE)
+                d.openPage(index).use { p ->
+                    p.renderPageBitmap(target, -(renderW * c.left).toInt(), -(renderH * c.top).toInt(), renderW, renderH, annotations, false, Color.WHITE, Color.WHITE)
+                }
+                target
+            } catch (t: Throwable) {
+                target.recycle()
+                throw t
             }
         }
-        if (night) invert(bmp)
+        if (night) {
+            try {
+                invert(bmp)
+            } catch (t: Throwable) {
+                bmp.recycle()
+                throw t
+            }
+        }
         return bmp
     }
 
@@ -153,6 +171,25 @@ class PdfSource private constructor(private val core: PdfiumCore, private val do
             p.openTextPage().use { t ->
                 val count = t.textPageCountRects(start, length)
                 (0 until count).mapNotNull { i -> t.textPageGetRect(i)?.let { r -> RectF(r.left, h - r.top, r.right, h - r.bottom) } }
+            }
+        }
+    }
+
+    /** Batches multiple character ranges on the same page under a single PDFium page/text-page open. */
+    suspend fun rectsBatch(index: Int, ranges: List<Pair<Int, Int>>): List<List<RectF>> {
+        if (ranges.isEmpty()) return emptyList()
+        return withDoc { d ->
+            d.openPage(index).use { p ->
+                val h = p.getPageHeightPoint().toFloat()
+                p.openTextPage().use { t ->
+                    ranges.map { (start, length) ->
+                        if (length <= 0) emptyList()
+                        else {
+                            val count = t.textPageCountRects(start, length)
+                            (0 until count).mapNotNull { i -> t.textPageGetRect(i)?.let { r -> RectF(r.left, h - r.top, r.right, h - r.bottom) } }
+                        }
+                    }
+                }
             }
         }
     }
@@ -251,8 +288,7 @@ class PdfSource private constructor(private val core: PdfiumCore, private val do
      * running call would crash the whole app). Later calls fail with [IllegalStateException] instead of reaching pdfium.
      */
     override fun close() {
-        if (closed) return
-        closed = true
+        if (!closed.compareAndSet(false, true)) return
         if (mutex.tryLock()) {
             try {
                 release()
@@ -266,6 +302,7 @@ class PdfSource private constructor(private val core: PdfiumCore, private val do
 
     private fun release() {
         runCatching { doc.close() }
+        runCatching { limited?.close() }
         runCatching { pfd.close() }
     }
 
@@ -297,21 +334,24 @@ class PdfSource private constructor(private val core: PdfiumCore, private val do
                 throw missingOrDenied(context, uri, e)
             }
             val c = core(context)
+            val limitedSource = if (limit != null) LimitedSource(pfd, limit) else null
             val doc = try {
                 when {
-                    limit != null && password != null -> c.newDocument(LimitedSource(pfd, limit), password)
-                    limit != null -> c.newDocument(LimitedSource(pfd, limit))
+                    limitedSource != null && password != null -> c.newDocument(limitedSource, password)
+                    limitedSource != null -> c.newDocument(limitedSource)
                     password != null -> c.newDocument(pfd, password)
                     else -> c.newDocument(pfd)
                 }
             } catch (e: PdfPasswordException) {
+                runCatching { limitedSource?.close() }
                 pfd.close()
                 throw PdfPasswordRequired(e)
             } catch (e: Exception) {
+                runCatching { limitedSource?.close() }
                 pfd.close()
                 throw AppError.CorruptedFile(e.message, e)
             }
-            return PdfSource(c, doc, pfd)
+            return PdfSource(c, doc, pfd, limitedSource)
         }
 
         /**
@@ -370,8 +410,9 @@ private class BoundedCache<V>(private val max: Int) {
 }
 
 /** The first [limit] bytes of the file behind [pfd], for pdfium. */
-private class LimitedSource(pfd: ParcelFileDescriptor, private val limit: Long) : io.legere.pdfiumandroid.PdfiumSource {
-    private val channel = java.io.FileInputStream(pfd.fileDescriptor).channel
+private class LimitedSource(pfd: ParcelFileDescriptor, private val limit: Long) : io.legere.pdfiumandroid.PdfiumSource, Closeable {
+    private val stream = java.io.FileInputStream(pfd.fileDescriptor)
+    private val channel = stream.channel
 
     override val length: Long get() = minOf(limit, runCatching { channel.size() }.getOrDefault(limit))
 
@@ -387,6 +428,7 @@ private class LimitedSource(pfd: ParcelFileDescriptor, private val limit: Long) 
         return done
     }
 
-    // The file descriptor belongs to the PdfSource, which closes it.
-    override fun close() = Unit
+    override fun close() {
+        runCatching { stream.close() }
+    }
 }

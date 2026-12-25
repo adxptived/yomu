@@ -62,12 +62,16 @@ fun ReaderWindowEffects(common: CommonReaderSettings, chromeVisible: Boolean, la
         }
     }
 
-    DisposableEffect(common.fullscreen, chromeVisible) {
+    LaunchedEffect(common.fullscreen, chromeVisible) {
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         if (common.fullscreen && !chromeVisible) controller.hide(WindowInsetsCompat.Type.systemBars())
         else controller.show(WindowInsetsCompat.Type.systemBars())
-        onDispose { controller.show(WindowInsetsCompat.Type.systemBars()) }
+    }
+    DisposableEffect(window) {
+        onDispose {
+            WindowCompat.getInsetsController(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
+        }
     }
 
     // Split-screen and freeform windows own their size: the platform refuses a requested orientation there and a

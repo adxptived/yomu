@@ -226,7 +226,14 @@ class DocxLayoutViewModel(
         viewModelScope.launch(ScreenErrors) {
             val sentences = withContext(Dispatchers.IO) {
                 val html = File(dir, INDEX)
-                if (!html.isFile) emptyList() else extractSentences(Jsoup.parse(html, "UTF-8").body().text())
+                if (!html.isFile) {
+                    emptyList()
+                } else {
+                    val doc = Jsoup.parse(html, "UTF-8")
+                    // Exclude hidden templates, footnote stores, headers/footers and scripts from TTS narration.
+                    doc.select("template, #fnstore, script, style, .hf").remove()
+                    extractSentences(doc.body().text())
+                }
             }
             if (sentences.isEmpty()) return@launch
             ttsSentences = sentences
@@ -342,13 +349,17 @@ class DocxLayoutViewModel(
             } finally {
                 stage.deleteRecursively()
             }
-            // Only the last few completed documents stay cached.
-            root.listFiles()?.filter { it != dir }?.sortedByDescending { it.lastModified() }?.drop(2)?.forEach { it.deleteRecursively() }
+            // Keep the last 6 completed documents cached to avoid re-running DOCX layout on recently opened files.
+            root.listFiles()?.filter { it != dir }?.sortedByDescending { it.lastModified() }?.drop(6)?.forEach { it.deleteRecursively() }
             dir
         }
     }
 
     // ------------------------------------------------------------------ bridge (called on the WebView's JavaBridge thread)
+
+    internal fun resetLayoutState() {
+        _laidOut.value = false
+    }
 
     internal fun onProgress(pages: Int) {
         if (!_laidOut.value) _pages.value = pages
@@ -630,23 +641,36 @@ fun DocxLayoutScreen(viewModel: DocxLayoutViewModel, onBack: () -> Unit, onOpenT
                 is UiState.Data -> {
                     val dir = s.value
                     val context = LocalContext.current
+                    var webGeneration by remember(dir) { androidx.compose.runtime.mutableIntStateOf(0) }
                     Box(Modifier.matchParentSize()) {
                         RequireWebView {
-                            AndroidView(
-                                factory = { ctx ->
-                                    layoutWebView(ctx, dir, viewModel, background) { url -> Share.openUrl(context, url) }.also { view ->
-                                        web = view
-                                        val query = "?dark=${if (dark) 1 else 0}&top=${documentInset.value}"
-                                        view.loadUrl("https://${DocxLayoutViewModel.HOST}/${DocxLayoutViewModel.INDEX}$query#p=${viewModel.startPage()}")
-                                        WebViewLocaleFix.restoreIfReset(ctx)
-                                    }
-                                },
-                                onRelease = { view ->
-                                    if (web === view) web = null
-                                    view.destroy()
-                                },
-                                modifier = Modifier.fillMaxSize(),
-                            )
+                            androidx.compose.runtime.key(webGeneration) {
+                                AndroidView(
+                                    factory = { ctx ->
+                                        viewModel.resetLayoutState()
+                                        layoutWebView(
+                                            ctx,
+                                            dir,
+                                            viewModel,
+                                            background,
+                                            onExternal = { url -> Share.openUrl(context, url) },
+                                            onRendererGone = { webGeneration++ },
+                                        ).also { view ->
+                                            web = view
+                                            val query = "?dark=${if (dark) 1 else 0}&top=${documentInset.value}"
+                                            view.loadUrl("https://${DocxLayoutViewModel.HOST}/${DocxLayoutViewModel.INDEX}$query#p=${viewModel.startPage()}")
+                                            WebViewLocaleFix.restoreIfReset(ctx)
+                                        }
+                                    },
+                                    onRelease = { view ->
+                                        if (web === view) web = null
+                                        view.stopLoading()
+                                        view.removeJavascriptInterface("YomuLayout")
+                                        view.destroy()
+                                    },
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
                         }
                     }
                     if (!laidOut) {
@@ -721,7 +745,14 @@ fun DocxLayoutScreen(viewModel: DocxLayoutViewModel, onBack: () -> Unit, onOpenT
 }
 
 @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
-private fun layoutWebView(context: Context, dir: File, viewModel: DocxLayoutViewModel, background: Int, onExternal: (String) -> Unit): WebView =
+private fun layoutWebView(
+    context: Context,
+    dir: File,
+    viewModel: DocxLayoutViewModel,
+    background: Int,
+    onExternal: (String) -> Unit,
+    onRendererGone: () -> Unit,
+): WebView =
     WebViewLocaleFix.guardLocale(context) { WebView(context) }.apply {
         settings.apply {
             javaScriptEnabled = true
@@ -740,26 +771,40 @@ private fun layoutWebView(context: Context, dir: File, viewModel: DocxLayoutView
         overScrollMode = View.OVER_SCROLL_NEVER
         setBackgroundColor(background)
         addJavascriptInterface(LayoutBridge(viewModel), "YomuLayout")
-        webViewClient = LayoutClient(context, dir, onExternal)
+        webViewClient = LayoutClient(context, dir, onExternal, onRendererGone)
     }
 
 private class LayoutBridge(private val viewModel: DocxLayoutViewModel) {
-    @JavascriptInterface
-    fun onProgress(pages: Int) = viewModel.onProgress(pages)
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
 
     @JavascriptInterface
-    fun onReady(pages: Int) = viewModel.onReady(pages)
+    fun onProgress(pages: Int) {
+        main.post { viewModel.onProgress(pages) }
+    }
 
     @JavascriptInterface
-    fun onPage(index: Int, label: String?) = viewModel.onPage(index)
+    fun onReady(pages: Int) {
+        main.post { viewModel.onReady(pages) }
+    }
+
+    @JavascriptInterface
+    fun onPage(index: Int, label: String?) {
+        main.post { viewModel.onPage(index) }
+    }
 }
 
 /** Serves the rendered document from the cache and the layout script, styles and fonts from the assets. */
-private class LayoutClient(private val context: Context, private val dir: File, private val onExternal: (String) -> Unit) : WebViewClient() {
+private class LayoutClient(
+    private val context: Context,
+    private val dir: File,
+    private val onExternal: (String) -> Unit,
+    private val onRendererGone: () -> Unit,
+) : WebViewClient() {
     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
         val url = request.url
         if (url.host != DocxLayoutViewModel.HOST) return notFound()
-        val path = URLDecoder.decode(url.encodedPath.orEmpty().removePrefix("/"), "UTF-8")
+        val rawPath = url.encodedPath.orEmpty().removePrefix("/")
+        val path = runCatching { URLDecoder.decode(rawPath.replace("+", "%2B"), "UTF-8") }.getOrDefault(rawPath)
         return try {
             when {
                 path == DocxLayoutViewModel.INDEX -> WebResourceResponse("text/html", "UTF-8", FileInputStream(File(dir, path)))
@@ -786,6 +831,19 @@ private class LayoutClient(private val context: Context, private val dir: File, 
         if (url.host != DocxLayoutViewModel.HOST) {
             val scheme = url.scheme?.lowercase()
             if (scheme == "http" || scheme == "https" || scheme == "mailto" || scheme == "tel") onExternal(url.toString())
+        }
+        return true
+    }
+
+    override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+        Timber.w("DocxLayout WebView render process gone (didCrash=%s)", detail.didCrash())
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            runCatching {
+                view.stopLoading()
+                view.removeJavascriptInterface("YomuLayout")
+                view.destroy()
+            }
+            onRendererGone()
         }
         return true
     }

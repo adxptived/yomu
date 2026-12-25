@@ -51,13 +51,20 @@ class CookieLedger(private val file: File? = null) {
     private val entries = LinkedHashSet<CookieKey>()
     private val paths = LinkedHashSet<Pair<String, String>>()
     private val saveScheduled = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile private var loaded = false
 
-    init {
-        load()
+    private fun ensureLoaded() {
+        if (loaded) return
+        synchronized(this) {
+            if (loaded) return
+            loaded = true
+            load()
+        }
     }
 
     @Synchronized
     fun record(domain: String, path: String, name: String) {
+        ensureLoaded()
         val host = hostKey(domain)
         if (host.isBlank() || name.isBlank()) return
         val p = normalizePath(path)
@@ -77,6 +84,7 @@ class CookieLedger(private val file: File? = null) {
     /** Records the host and the candidate paths of a page loaded in a WebView; its cookies are read back by the jar. */
     @Synchronized
     fun recordUrl(url: String) {
+        ensureLoaded()
         val uri = runCatching { URI(url) }.getOrNull() ?: return
         val host = uri.host?.let(::hostKey)?.takeIf { it.isNotBlank() } ?: return
         val path = uri.path?.takeIf { it.startsWith("/") } ?: "/"
@@ -93,18 +101,21 @@ class CookieLedger(private val file: File? = null) {
 
     @Synchronized
     fun keys(host: String): Set<CookieKey> {
+        ensureLoaded()
         val h = hostKey(host)
         return entries.filterTo(LinkedHashSet()) { it.host == h }
     }
 
     @Synchronized
     fun paths(host: String): Set<String> {
+        ensureLoaded()
         val h = hostKey(host)
         return paths.filterTo(LinkedHashSet()) { it.first == h }.mapTo(LinkedHashSet()) { it.second }
     }
 
     @Synchronized
     fun forget(hosts: Collection<String>): Int {
+        ensureLoaded()
         val wanted = hosts.map(::hostKey).toSet()
         val before = entries.size
         entries.removeAll { it.host in wanted }
@@ -115,6 +126,7 @@ class CookieLedger(private val file: File? = null) {
 
     @Synchronized
     fun clear() {
+        loaded = true
         entries.clear()
         paths.clear()
         save()
@@ -179,7 +191,7 @@ class CookieLedger(private val file: File? = null) {
     private companion object {
         const val MAX_ENTRIES = 4096
         const val MAX_PATHS = 2048
-        const val SAVE_DEBOUNCE_MS = 250L
+        const val SAVE_DEBOUNCE_MS = 2_500L
         val saveExecutor: java.util.concurrent.ScheduledExecutorService =
             java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r ->
                 Thread(r, "yomu-cookie-ledger").apply { isDaemon = true }

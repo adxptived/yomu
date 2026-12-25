@@ -10,19 +10,28 @@ import java.io.IOException
 
 /** Stages every page before publication. Callers publish the manifest only after upload completes. */
 internal object FolderFileTransfer {
-    suspend fun upload(context: Context, uri: Uri, entry: FolderEntry, transport: FolderFilesTransport) {
+    suspend fun upload(
+        context: Context,
+        uri: Uri,
+        entry: FolderEntry,
+        transport: FolderFilesTransport,
+        skipHashes: Set<String> = emptySet(),
+    ) {
         FolderManifestCodec.validate(FolderManifest(folders = listOf(entry)))
         val sources = FolderSnapshot.enumerate(context, uri)
         if (sources.map { it.path } != entry.pages.map { it.path }) throw IOException("Image folder changed during upload")
         val tempDir = File(context.cacheDir, "folder-sync").apply { mkdirs() }
+        val uploaded = HashSet<String>(skipHashes)
         for ((page, source) in entry.pages.zip(sources)) {
             currentCoroutineContext().ensureActive()
+            if (page.sha256 in uploaded) continue
             val temp = File.createTempFile("page-", ".part", tempDir)
             try {
                 Files.open(context, source.uri).use { input ->
                     temp.outputStream().use { out -> BookFileSync.copyVerified(input, out, page.sha256, page.size) }
                 }
                 transport.uploadBook(page.sha256, temp)
+                uploaded.add(page.sha256)
             } finally { temp.delete() }
         }
         if (FolderSnapshot.snapshot(context, uri, entry.id, entry.title).pages != entry.pages)

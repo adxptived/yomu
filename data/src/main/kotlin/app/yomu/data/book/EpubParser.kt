@@ -39,8 +39,11 @@ class EpubPackage(
     val navPath: String?,
     val ncxPath: String?,
 ) {
-    fun spineIndexOf(path: String): Int = spine.indexOfFirst { it.path == path.substringBefore('#') }
-    fun item(path: String): EpubItem? = manifest.firstOrNull { it.path == path }
+    private val spineIndexByPath: Map<String, Int> = spine.mapIndexed { i, item -> item.path to i }.toMap()
+    private val manifestByPath: Map<String, EpubItem> = manifest.associateBy { it.path }
+
+    fun spineIndexOf(path: String): Int = spineIndexByPath[path.substringBefore('#')] ?: -1
+    fun item(path: String): EpubItem? = manifestByPath[path]
 }
 
 object EpubPaths {
@@ -89,7 +92,7 @@ object EpubParser {
     private fun readMetadata(container: ResourceContainer, path: String): ByteArray? =
         container.open(path)?.use { it.readBounded(MAX_METADATA_BYTES) }
 
-    fun parse(container: ResourceContainer): EpubPackage {
+    fun parse(container: ResourceContainer, needCover: Boolean = true): EpubPackage {
         // EPUBs may obfuscate fonts without DRM; encrypted content, however, cannot be read by this engine.
         readMetadata(container, "META-INF/encryption.xml")?.let { encryption ->
             val encrypted = parseXml(encryption).allLocal("EncryptedData")
@@ -127,10 +130,14 @@ object EpubParser {
         val meta = parseMeta(metadata)
         val metaTags = metadata?.allLocal("meta").orEmpty()
         val coverId = metaTags.firstOrNull { it.attr("name") == "cover" }?.attr("content")
-        val coverPath = manifest.firstOrNull { "cover-image" in it.properties }?.path
-            ?: coverId?.let { byId[it] }?.takeIf { it.isImage }?.path
-            ?: manifest.firstOrNull { it.isImage && (it.id.contains("cover", true) || it.path.contains("cover", true)) }?.path
-            ?: firstImageOf(container, spine.first())
+        val coverPath = if (!needCover) {
+            null
+        } else {
+            manifest.firstOrNull { "cover-image" in it.properties }?.path
+                ?: coverId?.let { byId[it] }?.takeIf { it.isImage }?.path
+                ?: manifest.firstOrNull { it.isImage && (it.id.contains("cover", true) || it.path.contains("cover", true)) }?.path
+                ?: firstImageOf(container, spine.first())
+        }
         val fixed = metaTags.any { it.attr("property") == "rendition:layout" && it.text() == "pre-paginated" }
         val rtl = spineEl?.attr("page-progression-direction") == "rtl"
         val navItem = manifest.firstOrNull { "nav" in it.properties.split(' ') }
