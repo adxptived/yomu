@@ -21,6 +21,18 @@ import org.jsoup.nodes.Element
  */
 class LnDomBridge(private val maxHtmlBytes: Int = MAX_HTML_BYTES) {
     private val json = Json { ignoreUnknownKeys = true }
+    private val cacheLock = Any()
+    private val parsedCache = object : LinkedHashMap<String, Document>(4, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Document>?): Boolean = size > 4
+    }
+
+    private fun parseCached(html: String, mutate: Boolean): Document {
+        val cached = synchronized(cacheLock) { parsedCache[html] }
+        if (cached != null) return if (mutate) cached.clone() else cached
+        val doc = Jsoup.parse(html)
+        synchronized(cacheLock) { parsedCache[html] = doc }
+        return if (mutate) doc.clone() else doc
+    }
 
     fun handle(requestJson: String): String {
         val obj = runCatching { json.parseToJsonElement(requestJson) as? JsonObject }.getOrNull() ?: return "{}"
@@ -29,7 +41,7 @@ class LnDomBridge(private val maxHtmlBytes: Int = MAX_HTML_BYTES) {
         require(html.encodeToByteArray().size <= maxHtmlBytes) { "HTML input exceeds $maxHtmlBytes bytes" }
         val selector = obj["selector"]?.jsonPrimitive?.contentOrNull.orEmpty()
         val isFullDoc = html.contains("<html", ignoreCase = true)
-        val doc = Jsoup.parse(html)
+        val doc = parseCached(html, mutate = op == "remove")
 
         return when (op) {
             "select" -> selectResult(doc, selector).toString()

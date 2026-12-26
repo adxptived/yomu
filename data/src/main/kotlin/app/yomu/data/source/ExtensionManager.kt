@@ -220,7 +220,7 @@ class ExtensionManager(
             }
             val pm = context.packageManager
             var trusted = settings.trustedExtensions.get()
-            val storeKeys = db.sources().repos().mapNotNull { it.signingKey?.lowercase() }.toSet()
+            val storeKeys = db.sources().reposByKind(REPO_KIND_MIHON).mapNotNull { it.signingKey?.lowercase() }.toSet()
             val bundledPkgs = bundledIndex().map { it.pkg }.toSet()
             val previous = _installed.value.associateBy { it.pkg }
 
@@ -439,7 +439,7 @@ class ExtensionManager(
         val failed = mutableListOf<ExtensionUpdateReport.ExtensionFailure>()
         updates.forEach { update ->
             try {
-                install(update.available)
+                install(update.available, reloadAfter = false)
                 updated += update.installed.name
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -449,6 +449,7 @@ class ExtensionManager(
                 failed += ExtensionUpdateReport.ExtensionFailure(update.installed.name, null, e.message)
             }
         }
+        if (updated.isNotEmpty()) reload()
         return ExtensionUpdateReport(updated, failed)
     }
 
@@ -476,7 +477,7 @@ class ExtensionManager(
         val cached = previewCache.remove(normalized)?.takeIf { System.currentTimeMillis() - it.first < PREVIEW_TTL_MS }?.second
         val (info, list) = cached ?: preview(normalized)
         previewCache.remove(info.url)
-        val existing = db.sources().repos()
+        val existing = db.sources().reposByKind(REPO_KIND_MIHON)
         if (existing.any { it.url == info.url || it.url == info.indexUrl }) throw ExtensionException(ExtensionException.Reason.STORE_EXISTS)
         if (info.signingKey != null && existing.any { it.signingKey.equals(info.signingKey, ignoreCase = true) }) {
             throw ExtensionException(ExtensionException.Reason.STORE_SAME_KEY, existing.first { it.signingKey.equals(info.signingKey, true) }.name)
@@ -491,7 +492,7 @@ class ExtensionManager(
     }
 
     suspend fun removeStore(url: String) {
-        db.sources().deleteRepo(url)
+        db.sources().deleteRepoByKind(url, REPO_KIND_MIHON)
         settings.pausedApkRepos.update { it - url }
         syncedAt.remove(url)
         storeCache.remove(url)
@@ -510,7 +511,7 @@ class ExtensionManager(
     suspend fun refreshStores(only: String? = null) = withContext(Dispatchers.IO) {
         _refreshing.value = true
         try {
-            val repos = db.sources().repos()
+            val repos = db.sources().reposByKind(REPO_KIND_MIHON)
             val paused = settings.pausedApkRepos.get()
             storeCache.keys.retainAll(repos.map { it.url }.toSet())
             val semaphore = kotlinx.coroutines.sync.Semaphore(4)
@@ -555,7 +556,7 @@ class ExtensionManager(
 
     private suspend fun publishStores() {
         val paused = settings.pausedApkRepos.get()
-        val repos = db.sources().repos().sortedBy { it.addedAt }
+        val repos = db.sources().reposByKind(REPO_KIND_MIHON).sortedBy { it.addedAt }
         _stores.value = repos.map { r ->
             val cached = storeCache[r.url]
             StoreState(
@@ -588,18 +589,18 @@ class ExtensionManager(
     // region install
 
     /** Downloads [ext] from its store and keeps it privately (no system installer needed). */
-    suspend fun install(ext: AvailableExtension) = withContext(Dispatchers.IO) {
+    suspend fun install(ext: AvailableExtension, reloadAfter: Boolean = true) = withContext(Dispatchers.IO) {
         if (ext.storeUrl in settings.pausedApkRepos.get()) throw ExtensionException(ExtensionException.Reason.STORE_INVALID)
         if (!ext.isSupported) throw ExtensionException(ExtensionException.Reason.UNSUPPORTED_LIB, ext.libVersion?.toString())
         // The package name comes from a remote index: it must never take part in a file path unvalidated.
         if (!PACKAGE.matches(ext.pkg)) throw ExtensionException(ExtensionException.Reason.STORE_INVALID, ext.pkg)
         if (!isSafeApkUrl(ext.apkUrl)) throw ExtensionException(ExtensionException.Reason.STORE_INVALID, ext.apkUrl)
-        val pinnedKey = db.sources().repos().firstOrNull { it.url == ext.storeUrl }?.signingKey?.lowercase()
+        val pinnedKey = db.sources().reposByKind(REPO_KIND_MIHON).firstOrNull { it.url == ext.storeUrl }?.signingKey?.lowercase()
         _installing.update { it + (ext.pkg to null) }
         val tmp = File.createTempFile("ext-", ".tmp", context.cacheDir)
         try {
             download(ext.apkUrl, tmp) { p -> _installing.update { it + (ext.pkg to p) } }
-            installFile(tmp, ext.pkg, trustSigner = pinnedKey != null, expectedSigner = pinnedKey)
+            installFile(tmp, ext.pkg, trustSigner = pinnedKey != null, expectedSigner = pinnedKey, reloadAfter = reloadAfter)
         } finally {
             tmp.delete()
             _installing.update { it - ext.pkg }
@@ -634,7 +635,13 @@ class ExtensionManager(
         }
     }
 
-    private suspend fun installFile(tmp: File, expectedPkg: String?, trustSigner: Boolean, expectedSigner: String? = null): String = installMutex.withLock {
+    private suspend fun installFile(
+        tmp: File,
+        expectedPkg: String?,
+        trustSigner: Boolean,
+        expectedSigner: String? = null,
+        reloadAfter: Boolean = true,
+    ): String = installMutex.withLock {
         val pm = context.packageManager
         val info = archiveInfo(pm, tmp) ?: throw ExtensionException(ExtensionException.Reason.NOT_AN_APK)
         if (!PACKAGE.matches(info.packageName)) throw ExtensionException(ExtensionException.Reason.NOT_AN_EXTENSION, info.packageName)
@@ -667,7 +674,7 @@ class ExtensionManager(
             settings.trustedExtensions.update { it + "${info.packageName}:$hash" }
         }
         settings.removedBundledExtensions.update { it - info.packageName }
-        reload()
+        if (reloadAfter) reload()
         info.packageName
     }
 
@@ -781,6 +788,7 @@ class ExtensionManager(
     // endregion
 
     companion object {
+        private const val REPO_KIND_MIHON = "MIHON"
         const val Y_META_CLASS = "yomu.extension.class"
         const val Y_META_API = "yomu.extension.api"
         const val Y_META_NSFW = "yomu.extension.nsfw"

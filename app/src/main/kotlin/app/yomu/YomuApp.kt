@@ -131,6 +131,7 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
                 val net = org.koin.core.context.GlobalContext.getOrNull()?.getOrNull<NetworkClients>()
                 if (net != null) {
                     builder.connectionPool(net.sharedPool)
+                    builder.dispatcher(net.sharedDispatcher)
                     builder.dns(net.resolvingDns)
                 }
             },
@@ -209,15 +210,39 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
 
         val settings = get<AppSettings>()
         val externalControlsAllowed = kotlinx.coroutines.flow.MutableStateFlow(false)
+        val externalControlsReady = kotlinx.coroutines.CompletableDeferred<Unit>()
         val canUseExternalControls = { appLock.locked.value == false && externalControlsAllowed.value }
         AudioWidgetContract.canExposePlayback = canUseExternalControls
         app.yomu.data.work.DownloadActionReceiver.canControlDownloads = canUseExternalControls
+        app.yomu.data.work.DownloadActionReceiver.awaitReady = { externalControlsReady.await() }
         appScope.launch(Dispatchers.IO) {
-            combine(settings.incognito.flow, appLock.locked) { incognito, _ -> incognito }.collect { incognito ->
+            combine(settings.incognito.flow, appLock.locked) { incognito, locked -> incognito to locked }.collect { (incognito, locked) ->
                 externalControlsAllowed.value = !incognito
+                if (locked != null && !externalControlsReady.isCompleted) {
+                    externalControlsReady.complete(Unit)
+                }
                 AudioWidgetProvider().render(this@YomuApp)
             }
         }
+        // Resume any pending download tasks when the user brings the app back to the foreground.
+        registerActivityLifecycleCallbacks(object : android.app.Application.ActivityLifecycleCallbacks {
+            private var startedActivities = 0
+            override fun onActivityStarted(activity: android.app.Activity) {
+                if (startedActivities++ == 0) {
+                    appScope.launch(Dispatchers.IO) {
+                        runCatching { get<app.yomu.data.download.DownloadRepository>().resumePending() }
+                    }
+                }
+            }
+            override fun onActivityStopped(activity: android.app.Activity) {
+                startedActivities = (startedActivities - 1).coerceAtLeast(0)
+            }
+            override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) = Unit
+            override fun onActivityResumed(a: android.app.Activity) = Unit
+            override fun onActivityPaused(a: android.app.Activity) = Unit
+            override fun onActivitySaveInstanceState(a: android.app.Activity, b: android.os.Bundle) = Unit
+            override fun onActivityDestroyed(a: android.app.Activity) = Unit
+        })
         appScope.launch { runCatching { settings.migrate() }.onFailure { Timber.w(it, "Settings migration failed") } }
         // Clean leftover crash temp files/dirs on cold start before readers or imports open.
         app.yomu.core.common.CacheHooks.registerHttpEvictor { TachiyomiCompat.evictCacheIfInitialized() }

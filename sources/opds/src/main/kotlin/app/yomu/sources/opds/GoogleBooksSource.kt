@@ -1,7 +1,9 @@
 package app.yomu.sources.opds
 
+import app.yomu.source.ConfigurableSource
 import app.yomu.source.FilterList
 import app.yomu.source.HttpSource
+import app.yomu.source.HttpStatusException
 import app.yomu.source.ItemsPage
 import app.yomu.source.SBookLink
 import app.yomu.source.SItem
@@ -15,21 +17,53 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.net.URLEncoder
+import java.time.LocalDate
+import java.time.ZoneOffset
 
 /**
  * Google Books volumes that are available through the public volumes API.
  *
- * The API is useful as a metadata provider even when a volume has no download.  We only expose
- * download links returned by Google's `accessInfo` object; no guessed or scraped URLs are made.
- * This keeps the source useful for discovery and lets the user open a preview when the publisher
- * does not permit a file download.
+ * Supports an optional user-supplied API key (`api_key`) and tracks daily 429 quota exhaustion so the Discover
+ * hub can hide the source until the quota resets the next UTC day.
  */
-class GoogleBooksSource(private val api: String = "https://www.googleapis.com/books/v1/volumes") : HttpSource() {
+class GoogleBooksSource(private val api: String = "https://www.googleapis.com/books/v1/volumes") : HttpSource(), ConfigurableSource {
     override val name = "Google Books"
     override val lang = "all"
     override val baseUrl = api
     override val content = SourceContent.BOOK
     override val supportsLatest = true
+    override val configKeys = listOf(KEY_API_KEY)
+
+    @Volatile
+    private var apiKey: String? = null
+
+    @Volatile
+    private var quotaExhaustedUtcDay: Long = -1L
+
+    override fun configure(values: Map<String, String>) {
+        val next = values[KEY_API_KEY]?.trim()?.takeIf { it.isNotEmpty() }
+        if (next != apiKey) {
+            apiKey = next
+            quotaExhaustedUtcDay = -1L
+        }
+    }
+
+    /** True when Google Books returned HTTP 429 today (UTC) and no new API key has been configured since. */
+    val isQuotaExhaustedToday: Boolean
+        get() = quotaExhaustedUtcDay == LocalDate.now(ZoneOffset.UTC).toEpochDay()
+
+    private suspend fun fetchJson(url: String): JsonObject = try {
+        val fullUrl = apiKey?.let { key ->
+            val sep = if ('?' in url) '&' else '?'
+            "$url${sep}key=${enc(key)}"
+        } ?: url
+        json.parseToJsonElement(getJsonText(fullUrl)).jsonObject
+    } catch (e: HttpStatusException) {
+        if (e.code == 429) {
+            quotaExhaustedUtcDay = LocalDate.now(ZoneOffset.UTC).toEpochDay()
+        }
+        throw e
+    }
 
     private suspend fun list(query: String, page: Int, orderBy: String? = null): ItemsPage {
         val start = (page - 1).coerceAtLeast(0) * PAGE
@@ -41,7 +75,7 @@ class GoogleBooksSource(private val api: String = "https://www.googleapis.com/bo
             append("&filter=free-ebooks")
             orderBy?.let { append("&orderBy=").append(enc(it)) }
         }
-        val root = json.parseToJsonElement(getJsonText(api + params)).jsonObject
+        val root = fetchJson(api + params)
         val items = parse(root["items"] as? JsonArray ?: JsonArray(emptyList()))
         val total = root["totalItems"]?.jsonPrimitive?.intOrNull ?: 0
         return ItemsPage(items, start + items.size < total && items.size == PAGE)
@@ -58,11 +92,12 @@ class GoogleBooksSource(private val api: String = "https://www.googleapis.com/bo
         // fetch one volume only when its URL contains a Google volume ID.
         if (book.links.isNotEmpty()) return book.links
         val id = book.url.substringAfter("?id=", "").substringBefore('&').takeIf { it.isNotBlank() } ?: return emptyList()
-        val root = json.parseToJsonElement(getJsonText("$api/${enc(id)}")).jsonObject
+        val root = fetchJson("$api/${enc(id)}")
         return links(root["accessInfo"] as? JsonObject)
     }
 
     companion object {
+        const val KEY_API_KEY = "api_key"
         private const val PAGE = 40
 
         internal fun parse(items: JsonArray): List<SItem> = items.mapNotNull { (it as? JsonObject)?.let(::item) }

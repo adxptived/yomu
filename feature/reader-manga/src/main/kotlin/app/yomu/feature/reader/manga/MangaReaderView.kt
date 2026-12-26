@@ -1,6 +1,13 @@
 package app.yomu.feature.reader.manga
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.BitmapRegionDecoder
+import android.graphics.Canvas
+import android.graphics.Rect as AndroidRect
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import coil3.request.maxBitmapSize
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -548,7 +555,8 @@ internal fun request(
         if (transforms.isNotEmpty()) transformations(transforms)
         // For split spreads, decode at 2x target width so SplitPageTransformation produces a full-resolution half.
         if (target != null) {
-            val decodeW = if (half != null) (target.width * 2).coerceAtMost(4096) else target.width
+            val decodeW = if (half != null) (target.width * 2).coerceAtMost(deviceMaxBitmapDimension()) else target.width
+            maxBitmapSize(Size(maxOf(4096, decodeW), maxOf(4096, target.height)))
             size(Size(decodeW, target.height))
         }
         if (onError != null) {
@@ -717,7 +725,16 @@ private fun PageImage(
         size = boxSize
         val f = file
         when {
-            error != null -> PageError(error, onBackground(s), onRetry = { attempt++ }, onMenu = listener::onMenu)
+            error != null -> PageError(
+                error,
+                onBackground(s),
+                onRetry = {
+                    file?.let { runCatching { it.delete() } }
+                    file = null
+                    attempt++
+                },
+                onMenu = listener::onMenu,
+            )
             f == null -> ExpressiveLoadingIndicator()
             else -> {
                 val rtl = s.direction == MangaDirection.RTL
@@ -935,8 +952,25 @@ private fun EdgePage(next: Boolean, available: Boolean, onGo: () -> Unit, onMenu
     }
 }
 
+private val cachedMaxBitmapDim: Int by lazy {
+    // Hardware canvas maximum bitmap height on Android reflects GPU texture limits (commonly 8192–16384 px).
+    runCatching {
+        val maxH = Canvas().maximumBitmapHeight
+        if (maxH > 0) maxH.coerceIn(MangaFit.MAX_DECODE_DIMENSION, 16_384) else 8_192
+    }.getOrDefault(8_192)
+}
+
+internal fun deviceMaxBitmapDimension(): Int = cachedMaxBitmapDim
+
 private fun stripDecodeSize(size: ImageSize, width: Int): ImageSize? =
-    MangaFit.decodeSize(size.width, size.height, (width * 1.5f).roundToInt().coerceIn(1, 2400), 0, ScaleType.FIT_WIDTH)
+    MangaFit.decodeSize(
+        imageWidth = size.width,
+        imageHeight = size.height,
+        viewportWidth = (width * 1.5f).roundToInt().coerceIn(1, 2400),
+        viewportHeight = 0,
+        scale = ScaleType.FIT_WIDTH,
+        maxDimension = deviceMaxBitmapDimension(),
+    )
 
 // Compose packs both dimensions into Constraints. Leave enough bits for the viewport width.
 internal fun stripHeight(width: Int, size: ImageSize): Int {
@@ -1336,32 +1370,59 @@ private fun Webtoon(controller: MangaController, listener: MangaListener, hasPre
                         }
                         if (error != null) {
                             Box(pageModifier, contentAlignment = Alignment.Center) {
-                                PageError(error, onBackground(s), onRetry = { file = null; attempt++ }, onMenu = listener::onMenu)
+                                PageError(
+                                    error,
+                                    onBackground(s),
+                                    onRetry = {
+                                        file?.let { runCatching { it.delete() } }
+                                        file = null
+                                        attempt++
+                                    },
+                                    onMenu = listener::onMenu,
+                                )
                             }
                         } else if (f == null) {
                             Box(pageModifier, contentAlignment = Alignment.Center) {
                                 ExpressiveLoadingIndicator()
                             }
                         } else {
-                            val model = remember(context, f, pageSize, widthPx, s.cropBorders) {
-                                val target = pageSize?.let { stripDecodeSize(it, widthPx) } ?: ImageSize(widthPx.coerceIn(1, 2048), 4096)
-                                request(context, f, s.cropBorders, target = target)
-                            }
-                            var loaded by remember(model) { mutableStateOf(false) }
+                            val maxDim = deviceMaxBitmapDimension()
+                            val needsTiling = !s.cropBorders &&
+                                pageSize != null &&
+                                (pageSize.height > maxDim || pageSize.width.toLong() * pageSize.height > MangaFit.MAX_DECODE_PIXELS)
                             var coordinates by remember(index) { mutableStateOf<LayoutCoordinates?>(null) }
+                            var loaded by remember(f, pageSize, widthPx, s.cropBorders) { mutableStateOf(false) }
                             DisposableEffect(images, index, loaded, coordinates) {
                                 if (loaded) coordinates?.let { images[index] = it }
                                 onDispose { images.remove(index) }
                             }
-                            AsyncImage(
-                                model = model,
-                                contentDescription = null,
-                                contentScale = if (pageSize == null) ContentScale.FillWidth else ContentScale.Fit,
-                                colorFilter = filter,
-                                modifier = pageModifier.onGloballyPositioned { coordinates = it },
-                                onSuccess = { loaded = true },
-                                onError = { error = it.result.throwable },
-                            )
+                            if (needsTiling && pageSize != null) {
+                                TiledWebtoonImage(
+                                    context = context,
+                                    file = f,
+                                    pageSize = pageSize,
+                                    widthPx = widthPx,
+                                    maxTileHeight = minOf(maxDim, (MangaFit.MAX_DECODE_PIXELS / pageSize.width.coerceAtLeast(1)).coerceAtLeast(2048)),
+                                    colorFilter = filter,
+                                    modifier = pageModifier.onGloballyPositioned { coordinates = it },
+                                    onLoaded = { loaded = true },
+                                    onError = { error = it },
+                                )
+                            } else {
+                                val model = remember(context, f, pageSize, widthPx, s.cropBorders) {
+                                    val target = pageSize?.let { stripDecodeSize(it, widthPx) } ?: ImageSize(widthPx.coerceIn(1, 2048), 4096)
+                                    request(context, f, s.cropBorders, target = target)
+                                }
+                                AsyncImage(
+                                    model = model,
+                                    contentDescription = null,
+                                    contentScale = if (pageSize == null) ContentScale.FillWidth else ContentScale.Fit,
+                                    colorFilter = filter,
+                                    modifier = pageModifier.onGloballyPositioned { coordinates = it },
+                                    onSuccess = { loaded = true },
+                                    onError = { error = it.result.throwable },
+                                )
+                            }
                         }
                     }
                 }
@@ -1372,6 +1433,117 @@ private fun Webtoon(controller: MangaController, listener: MangaListener, hasPre
 
 /** Short number shown on a rail marker, taken from the chapter title (a dot when it has none). */
 private fun chapterMarker(title: String): String = Regex("\\d+").findAll(title).lastOrNull()?.value ?: "•"
+
+/**
+ * Decodes a tall webtoon page (> GPU max texture height or > 12 MP) as vertical tiles via [BitmapRegionDecoder]
+ * so the horizontal width stays sharp without exceeding GL_MAX_TEXTURE_SIZE. Falls back to [AsyncImage] if the
+ * file format does not support region decoding.
+ */
+@Composable
+private fun TiledWebtoonImage(
+    context: android.content.Context,
+    file: File,
+    pageSize: ImageSize,
+    widthPx: Int,
+    maxTileHeight: Int,
+    colorFilter: androidx.compose.ui.graphics.ColorFilter?,
+    modifier: Modifier,
+    onLoaded: () -> Unit,
+    onError: (Throwable) -> Unit,
+) {
+    val ranges = remember(pageSize.height, maxTileHeight) { MangaFit.tileRanges(pageSize.height, maxTileHeight) }
+    var tiles by remember(file, ranges, widthPx) { mutableStateOf<List<Bitmap>?>(null) }
+    var fallback by remember(file, ranges, widthPx) { mutableStateOf(false) }
+
+    LaunchedEffect(file, ranges, widthPx) {
+        fallback = false
+        val decoded = withContext(Dispatchers.IO) {
+            runCatching {
+                // BitmapRegionDecoder uses raw unrotated coordinates; fall back to AsyncImage if EXIF rotation is present.
+                val orientation = runCatching {
+                    android.media.ExifInterface(file.path)
+                        .getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, android.media.ExifInterface.ORIENTATION_NORMAL)
+                }.getOrDefault(android.media.ExifInterface.ORIENTATION_NORMAL)
+                if (orientation != android.media.ExifInterface.ORIENTATION_NORMAL &&
+                    orientation != android.media.ExifInterface.ORIENTATION_UNDEFINED
+                ) {
+                    throw IllegalStateException("EXIF rotated image uses AsyncImage")
+                }
+                val decoder = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                    BitmapRegionDecoder.newInstance(file.absolutePath)
+                } else {
+                    @Suppress("DEPRECATION")
+                    BitmapRegionDecoder.newInstance(file.absolutePath, false)
+                }
+                val bitmaps = ArrayList<Bitmap>(ranges.size)
+                try {
+                    val targetW = (widthPx * 1.5f).roundToInt().coerceAtLeast(1)
+                    var sample = 1
+                    while (pageSize.width / (sample * 2) >= targetW) sample *= 2
+                    val opts = BitmapFactory.Options().apply {
+                        inSampleSize = sample
+                        inPreferredConfig = Bitmap.Config.RGB_565
+                    }
+                    for (band in ranges) {
+                        val rect = AndroidRect(0, band.first, pageSize.width, band.last + 1)
+                        val bmp = decoder.decodeRegion(rect, opts) ?: throw IllegalStateException("Region decode returned null")
+                        bitmaps += bmp
+                    }
+                    bitmaps
+                } catch (t: Throwable) {
+                    bitmaps.forEach { if (!it.isRecycled) it.recycle() }
+                    throw t
+                } finally {
+                    decoder.recycle()
+                }
+            }
+        }
+        decoded.onSuccess { list ->
+            tiles = list
+            onLoaded()
+        }.onFailure {
+            fallback = true
+        }
+    }
+
+    if (fallback) {
+        val model = remember(context, file, pageSize, widthPx) {
+            val target = stripDecodeSize(pageSize, widthPx) ?: ImageSize(widthPx.coerceIn(1, 2048), 4096)
+            request(context, file, crop = false, target = target)
+        }
+        AsyncImage(
+            model = model,
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            colorFilter = colorFilter,
+            modifier = modifier,
+            onSuccess = { onLoaded() },
+            onError = { onError(it.result.throwable) },
+        )
+        return
+    }
+
+    val loadedTiles = tiles
+    if (loadedTiles == null) {
+        Box(modifier, contentAlignment = Alignment.Center) {
+            ExpressiveLoadingIndicator()
+        }
+    } else {
+        Column(modifier) {
+            loadedTiles.forEachIndexed { idx, bmp ->
+                val band = ranges[idx]
+                val weight = (band.last - band.first + 1).toFloat().coerceAtLeast(1f)
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = ContentScale.FillBounds,
+                    colorFilter = colorFilter,
+                    modifier = Modifier.fillMaxWidth().weight(weight),
+                )
+            }
+        }
+    }
+}
 
 /** A slim vertical chapter rail for long strips: one 48dp target per chapter of the currently loaded window. */
 @Composable

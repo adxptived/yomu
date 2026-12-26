@@ -29,7 +29,11 @@ object SourceImageRegistry {
     fun registerUrl(url: String?, source: CatalogSource) {
         val host = hostOf(url)
         if (host.isEmpty()) return
-        registerHost(host, source)
+        registerHost(host, source, originUrl = url)
+    }
+
+    fun unregisterUrl(url: String?) {
+        HostHeaders.unregisterOrigin(url)
     }
 
     fun registerBaseUrls(sources: Iterable<CatalogSource>) {
@@ -52,13 +56,17 @@ object SourceImageRegistry {
         return clientsByHost[normalized]?.invoke()
     }
 
-    private fun registerHost(host: String, source: CatalogSource) {
+    private fun registerHost(host: String, source: CatalogSource, originUrl: String? = null) {
         var addedClient = false
         if (source is TachiyomiSource) {
             addedClient = clientsByHost.put(host) { source.client } == null
         }
         val headers = runCatching { source.imageHeaders() }.getOrNull().orEmpty()
         if (headers.isNotEmpty()) {
+            val origin = originUrl ?: source.homeUrl ?: (source as? HttpSource)?.baseUrl
+            if (origin != null) {
+                HostHeaders.registerOrigin(origin, headers)
+            }
             HostHeaders.register(host, headers)
         }
         if (addedClient) {

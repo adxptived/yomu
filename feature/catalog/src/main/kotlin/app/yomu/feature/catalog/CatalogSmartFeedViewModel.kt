@@ -384,11 +384,14 @@ class CatalogSmartFeedViewModel(
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Lazily, false)
 
     val updates: StateFlow<List<HistoryEntry>> = catalog.observeUpdates()
-        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val history: StateFlow<List<HistoryEntry>> = catalog.observeHistory()
-        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     private val favorites: StateFlow<List<CatalogEntry>> = catalog.homeFavorites
-        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     private val knownEntriesById: StateFlow<Map<Long, CatalogEntry>> = combine(
         favorites,
         catalog.observeRecentItems(HISTORY_ENTRY_LOOKUP_LIMIT).onStart { emit(emptyList()) },
@@ -397,7 +400,7 @@ class CatalogSmartFeedViewModel(
             recent.forEach { put(it.id, it) }
             favs.forEach { put(it.id, it) }
         }
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Lazily, emptyMap())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
     val searchSources = sources.infos
     val concealAdultTags = settings.concealAdultSearchTags.flow
     fun setConcealAdultTags(value: Boolean) = viewModelScope.launch(ScreenErrors) {
@@ -783,6 +786,7 @@ class CatalogSmartFeedViewModel(
         groups.filter { group ->
             val s = group.active
             s.enabled && !s.hidden &&
+                !sources.isTemporarilyHiddenFromHub(s.id) &&
                 (!hideNsfw || !group.isNsfw) &&
                 (s.kind != SourceInfo.Kind.LOCAL || sources.local.isConfigured) &&
                 (s.pinned || sources.isShown(s, langs)) &&
@@ -1155,6 +1159,7 @@ class CatalogSmartFeedViewModel(
             viewModelScope.launch {
                 firstHubVisit.await()
                 sources.ready.first { it }
+                var lastConsumedForceNonce = -1
                 combine(
                     hubTargetGroups.map { list ->
                         list.flatMap { it.shelfKeys() }.sortedBy { if (it.tab == BrowseTab.POPULAR) 0 else 1 }
@@ -1163,12 +1168,14 @@ class CatalogSmartFeedViewModel(
                 ) { targets, request -> targets to request }
                     .collectLatest { (targets, request) ->
                         val now = clockMs()
+                        val effectiveForce = request.force && request.nonce != lastConsumedForceNonce
+                        if (effectiveForce) lastConsumedForceNonce = request.nonce
                         val effectiveTtl = if (DataSaver.active || network.isMetered) HUB_CACHE_TTL_MS * 3 else HUB_CACHE_TTL_MS
                         val jobs = targets.mapNotNull { key ->
                             val cached = hubSectionCache[key]
-                            val fresh = !request.force &&
+                            val fresh = !effectiveForce &&
                                 cached != null && cached.error == null && now - cached.fetchedAtMs < effectiveTtl
-                            if (fresh) null else scheduleHubSectionLoad(key, force = request.force)
+                            if (fresh) null else scheduleHubSectionLoad(key, force = effectiveForce)
                         }
                         try {
                             if (jobs.isNotEmpty()) {
@@ -1736,7 +1743,9 @@ class CatalogSmartFeedViewModel(
         }
     }
 
-    /** Lazily fetches full item details (synopsis & genres) for rich list views with bounded concurrency. */
+    private val detailEnrichJobs = java.util.LinkedHashMap<String, Job>()
+
+    /** Lazily fetches full item details (synopsis & genres) for rich list views, cancelling scrolled-past rows. */
     fun requestDetailPreview(sourceId: Long, item: SItem) {
         if (item.isNavigation) return
         if (item.initialized && !item.description.isNullOrBlank() && item.genres.isNotEmpty()) return
@@ -1750,7 +1759,7 @@ class CatalogSmartFeedViewModel(
             detailEnrichAttempted.add(key)
         }
         if (!added) return
-        viewModelScope.launch(Dispatchers.IO) {
+        val job = viewModelScope.launch(Dispatchers.IO) {
             if ((_mode.value as? CatalogMode.SourceScope)?.sourceId != sourceId) {
                 detailEnrichAttempted.remove(key)
                 return@launch
@@ -1803,6 +1812,21 @@ class CatalogSmartFeedViewModel(
                     }
                     base + (key to merged)
                 }
+            }
+        }
+        synchronized(detailEnrichJobs) {
+            detailEnrichJobs.remove(key)?.cancel()
+            detailEnrichJobs[key] = job
+            while (detailEnrichJobs.size > MAX_CONCURRENT_DETAIL_ENRICH_QUEUE) {
+                val eldest = detailEnrichJobs.entries.iterator().next()
+                detailEnrichJobs.remove(eldest.key)
+                detailEnrichAttempted.remove(eldest.key)
+                eldest.value.cancel()
+            }
+        }
+        job.invokeOnCompletion {
+            synchronized(detailEnrichJobs) {
+                if (detailEnrichJobs[key] === job) detailEnrichJobs.remove(key)
             }
         }
     }
@@ -2305,6 +2329,7 @@ class CatalogSmartFeedViewModel(
         val job = viewModelScope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
             val browseMode = if (browseTab == BrowseTab.LATEST) BrowseMode.LATEST else BrowseMode.POPULAR
             val result = hubLoadSemaphore.withPermit {
+                if (force) catalog.invalidateBrowseCache(sourceId, browseMode)
                 runCatching { catalog.browsePreview(sourceId, browseMode) }
             }
             val now = clockMs()
@@ -2524,6 +2549,7 @@ class CatalogSmartFeedViewModel(
         private const val HISTORY_SEARCH_LIMIT = 30
         private const val HISTORY_ENTRY_LOOKUP_LIMIT = 300
         private const val MAX_DETAIL_ENRICH_CACHE = 256
+        private const val MAX_CONCURRENT_DETAIL_ENRICH_QUEUE = 10
         private const val CHECK_INDICATOR_MS = 1_500L
         private const val MAX_CACHED_SOURCE_ITEMS = 30
         private val RELOAD_DELAYS_MS = longArrayOf(1_500, 3_000, 5_000, 8_000, 12_000)

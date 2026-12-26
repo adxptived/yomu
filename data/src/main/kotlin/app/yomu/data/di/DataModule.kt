@@ -88,7 +88,14 @@ val dataModule = module {
             onSubscriptionsChanged = { runCatching { get<WorkScheduler>().scheduleSubscriptions() } },
         )
     }
-    single { AudiobookDownloader(androidContext(), get()) { get<NetworkClients>().downloadClient } }
+    single {
+        AudiobookDownloader(
+            context = androidContext(),
+            store = get(),
+            client = { get<NetworkClients>().downloadClient },
+            authHeadersForUrl = { url -> get<SourceManager>().authHeadersForUrl(url) },
+        )
+    }
     single { ImportService(androidContext(), get(), get(), get(), get()) }
     single { app.yomu.data.library.ImportReportStore(androidContext()) }
     single { app.yomu.data.library.ScanReportStore(get()) }
@@ -138,7 +145,7 @@ val dataModule = module {
         }
     }
     single { app.yomu.data.catalog.HubFeedCache(androidContext(), get()) }
-    single { MetadataRepository(get(), get(), { get<NetworkClients>().client }) } bind app.yomu.data.catalog.TrackerPageSource::class
+    single { MetadataRepository(get(), get(), { get<NetworkClients>().client }, db = get()) } bind app.yomu.data.catalog.TrackerPageSource::class
     single { DownloadRepository(androidContext(), get(), get(), get(), get(), get(), get()) }
     single { DownloadOverview(get(), get(), get(), get(), get()) }
     single<Mutex>(named("backupPublication")) { Mutex() }

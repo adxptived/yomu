@@ -99,10 +99,43 @@ object UpdatePolicy {
             return UpdateDecision(false, UpdateSkip.RESTRICTION)
         }
         if (force) return UpdateDecision(true)
-        val intervalMs = effectiveIntervalMs(intervalHours, uploadDates, now, title.intervalOverrideHours)
+        val configuredMs = intervalHours.coerceAtLeast(0).toLong() * 3_600_000L
+        val overrideMs = title.intervalOverrideHours?.coerceAtLeast(1)?.toLong()?.times(3_600_000L)
         val base = maxOf(title.lastSuccessAt, title.lastAttemptAt)
         if (base <= 0) return UpdateDecision(true)
-        val due = base + intervalMs
+
+        // If the last attempt failed, retry after the normal interval instead of waiting a full predicted cycle.
+        if (title.lastAttemptAt > title.lastSuccessAt) {
+            val retryInterval = overrideMs ?: configuredMs
+            val due = title.lastAttemptAt + retryInterval
+            return if (now >= due) UpdateDecision(true) else UpdateDecision(false, UpdateSkip.INTERVAL, due)
+        }
+
+        // Explicit per-title override is respected verbatim without upload-rhythm stretching.
+        if (overrideMs != null) {
+            val due = base + overrideMs
+            return if (now >= due) UpdateDecision(true) else UpdateDecision(false, UpdateSkip.INTERVAL, due)
+        }
+
+        val predictedMs = estimateIntervalMs(uploadDates, now)
+            ?.coerceIn(MIN_PREDICTED_HOURS * 3_600_000L, MAX_PREDICTED_HOURS * 3_600_000L)
+        if (predictedMs != null && predictedMs > configuredMs) {
+            val year = 365L * 86_400_000L
+            val lastUpload = uploadDates.filter { it in (now - year)..now }.maxOrNull()
+            if (lastUpload != null) {
+                val expectedNext = lastUpload + predictedMs
+                // Switch back to the normal configured interval shortly before the expected release date.
+                val windowStart = expectedNext - configuredMs
+                val due = if (now >= windowStart) {
+                    base + configuredMs
+                } else {
+                    maxOf(base + configuredMs, windowStart)
+                }
+                return if (now >= due) UpdateDecision(true) else UpdateDecision(false, UpdateSkip.INTERVAL, due)
+            }
+        }
+
+        val due = base + configuredMs
         return if (now >= due) UpdateDecision(true) else UpdateDecision(false, UpdateSkip.INTERVAL, due)
     }
 

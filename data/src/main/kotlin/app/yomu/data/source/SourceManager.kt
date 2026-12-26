@@ -357,15 +357,41 @@ class SourceManager(
             val cfg = row.configJson?.let(::decode) ?: return@mapNotNull null
             val url = cfg["url"] ?: return@mapNotNull null
             val token = cfg["token"]?.let(absCipher::decode) ?: return@mapNotNull null
+            val refreshToken = cfg["refreshToken"]?.let(absCipher::decode)
+            val libId = cfg["libraryId"]?.ifBlank { null }
             AudiobookshelfSource(
                 name = row.name,
                 serverUrl = url,
                 token = token,
-                defaultLibraryId = cfg["libraryId"]?.ifBlank { null },
+                defaultLibraryId = libId,
                 storedId = row.id,
                 client = httpClient,
+                refreshToken = refreshToken,
+                onTokensRefreshed = { newAccess, newRefresh ->
+                    persistAudiobookshelfTokens(row.id, url, libId, newAccess, newRefresh)
+                },
             )
         }
+    }
+
+    private suspend fun persistAudiobookshelfTokens(
+        sourceId: Long,
+        url: String,
+        libraryId: String?,
+        accessToken: String,
+        refreshToken: String?,
+    ) = withContext(Dispatchers.IO) {
+        val encAccess = absCipher.encode(accessToken) ?: return@withContext
+        val encRefresh = refreshToken?.takeIf { it.isNotBlank() }?.let(absCipher::encode)
+        val cfg = buildMap {
+            put("url", url)
+            put("token", encAccess)
+            encRefresh?.let { put("refreshToken", it) }
+            libraryId?.takeIf { it.isNotBlank() }?.let { put("libraryId", it) }
+        }
+        val existing = db.sources().get(sourceId) ?: return@withContext
+        db.sources().upsert(existing.copy(configJson = json.encodeToString(configSerializer, cfg)))
+        SourceImageRegistry.registerUrl(url, absServers.value.firstOrNull { it.id == sourceId } ?: return@withContext)
     }
 
     suspend fun existingAudiobookshelf(url: String): Long? {
@@ -378,14 +404,19 @@ class SourceManager(
         url: String,
         token: String,
         libraryId: String? = null,
+        refreshToken: String? = null,
     ): Long {
         val address = AudiobookshelfSource.normalizeUrl(url)
         val encryptedToken = absCipher.encode(token)
             ?: throw IOException("Could not encrypt the Audiobookshelf token with Android Keystore")
-        val src = AudiobookshelfSource(name, address, token, libraryId, client = httpClient)
+        val encryptedRefresh = refreshToken?.takeIf { it.isNotBlank() }?.let {
+            absCipher.encode(it) ?: throw IOException("Could not encrypt the Audiobookshelf refresh token with Android Keystore")
+        }
+        val src = AudiobookshelfSource(name, address, token, libraryId, client = httpClient, refreshToken = refreshToken)
         val cfg = buildMap {
             put("url", address)
             put("token", encryptedToken)
+            encryptedRefresh?.let { put("refreshToken", it) }
             libraryId?.takeIf { it.isNotBlank() }?.let { put("libraryId", it) }
         }
         val config = json.encodeToString(configSerializer, cfg)
@@ -405,6 +436,14 @@ class SourceManager(
         registry.value.entries[id]?.source
             ?: opds.value.firstOrNull { it.id == id }
             ?: absServers.value.firstOrNull { it.id == id }
+
+    /** Waits for initial extension & saved-source loading to finish (capped at [timeoutMs]) so cold background workers see all sources. */
+    suspend fun awaitReady(timeoutMs: Long = 15_000L): Boolean =
+        scanComplete.value || (withTimeoutOrNull(timeoutMs) { scanComplete.first { it } } != null)
+
+    /** True when a built-in source (e.g. Google Books after daily HTTP 429) should be hidden from the Discover hub until reset. */
+    fun isTemporarilyHiddenFromHub(id: Long): Boolean =
+        (get(id) as? app.yomu.sources.opds.GoogleBooksSource)?.isQuotaExhaustedToday == true
 
     /**
      * Same-origin authentication headers for a streaming/media URL belonging to a connected Audiobookshelf or OPDS
@@ -510,6 +549,9 @@ class SourceManager(
         val entry = registry.value.entries[id]
         val isOpds = entry?.source is OpdsSource || db.sources().get(id)?.kind == KIND_OPDS
         if (isOpds) {
+            val opdsUrl = (entry?.source as? OpdsSource)?.baseUrl
+                ?: opds.value.firstOrNull { it.id == id }?.baseUrl
+            SourceImageRegistry.unregisterUrl(opdsUrl)
             db.sources().delete(id)
             settings.hiddenSources.update { it - id.toString() }
             reloadOpds()
@@ -517,6 +559,9 @@ class SourceManager(
         }
         val isAbs = entry?.source is AudiobookshelfSource || db.sources().get(id)?.kind == KIND_AUDIOBOOKSHELF
         if (isAbs) {
+            val absUrl = (entry?.source as? AudiobookshelfSource)?.baseUrl
+                ?: absServers.value.firstOrNull { it.id == id }?.baseUrl
+            SourceImageRegistry.unregisterUrl(absUrl)
             db.sources().delete(id)
             db.remoteBookBindings().deleteForSource(id)
             settings.hiddenSources.update { it - id.toString() }

@@ -81,11 +81,25 @@ class UpdatePolicyTest {
 
     @Test
     fun `a stable upload rhythm stretches the interval`() {
-        val weekly = listOf(now - 7 * 24 * hour, now - 14 * 24 * hour, now - 21 * 24 * hour)
-        // A weekly title is checked weekly, not every six hours.
-        val decision = UpdatePolicy.decide(title(lastSuccess = now - 2 * 24 * hour), now, intervalHours = 6, uploadDates = weekly)
+        val weekly = listOf(now - 2 * 24 * hour, now - 9 * 24 * hour, now - 16 * 24 * hour)
+        // Last release was 2 days ago, next expected in 5 days: skip until shortly before the expected release.
+        val decision = UpdatePolicy.decide(title(lastSuccess = now - 12 * hour), now, intervalHours = 6, uploadDates = weekly)
         assertFalse(decision.eligible)
         assertEquals(7 * 24 * hour, UpdatePolicy.estimateIntervalMs(weekly, now))
+        // Once within the normal interval before expected release (7 days after last upload), check on the normal schedule.
+        val nearRelease = listOf(now - 7 * 24 * hour + 2 * hour, now - 14 * 24 * hour, now - 21 * 24 * hour)
+        assertTrue(UpdatePolicy.decide(title(lastSuccess = now - 7 * hour), now, intervalHours = 6, uploadDates = nearRelease).eligible)
+    }
+
+    @Test
+    fun `a failed attempt on a weekly title retries on the normal interval`() {
+        val weekly = listOf(now - 2 * 24 * hour, now - 9 * 24 * hour, now - 16 * 24 * hour)
+        val failedTitle = title(lastAttempt = now - 7 * hour, lastSuccess = now - 30 * hour)
+        assertTrue(UpdatePolicy.decide(failedTitle, now, intervalHours = 6, uploadDates = weekly).eligible)
+        val recentFailure = title(lastAttempt = now - 1 * hour, lastSuccess = now - 30 * hour)
+        val decision = UpdatePolicy.decide(recentFailure, now, intervalHours = 6, uploadDates = weekly)
+        assertFalse(decision.eligible)
+        assertEquals(now + 5 * hour, decision.nextCheckAt)
     }
 
     @Test

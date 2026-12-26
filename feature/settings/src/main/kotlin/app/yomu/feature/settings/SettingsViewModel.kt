@@ -204,6 +204,7 @@ class SettingsViewModel(
     fun rescheduleDownloads() = viewModelScope.launch(ScreenErrors) {
         val wifiOnly = settings.downloadWifiOnly.get()
         if (downloads.activeCount() > 0) app.yomu.data.work.DownloadWorker.reschedule(context, wifiOnly)
+        app.yomu.data.audio.AudiobookDownloader.rescheduleActive(context, wifiOnly)
     }
     fun rescheduleBackup() = viewModelScope.launch(ScreenErrors) { scheduler.scheduleBackup() }
     fun rescheduleSync() = viewModelScope.launch(ScreenErrors) { scheduler.rescheduleSyncAfterChange() }

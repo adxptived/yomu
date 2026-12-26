@@ -338,7 +338,13 @@ data class CatalogItemEntity(
 
 @Entity(
     tableName = "chapters",
-    indices = [Index(value = ["itemId", "url"], unique = true), Index("lastReadAt"), Index("isNew"), Index("downloaded")],
+    indices = [
+        Index(value = ["itemId", "url"], unique = true),
+        Index(value = ["itemId", "read", "downloaded", "lastReadAt"]),
+        Index("lastReadAt"),
+        Index("isNew"),
+        Index("downloaded"),
+    ],
     foreignKeys = [ForeignKey(entity = CatalogItemEntity::class, parentColumns = ["id"], childColumns = ["itemId"], onDelete = ForeignKey.CASCADE)],
 )
 data class ChapterEntity(
@@ -419,6 +425,17 @@ data class ExtensionRepoEntity(
 
 @Entity(tableName = "ocr_cache")
 data class OcrCacheEntity(@PrimaryKey val key: String, val blocksJson: String, val at: Long)
+
+/** Confirmed external metadata (AniList / MAL / Shikimori / MangaBaka) stored per catalog entry instead of DataStore. */
+@Entity(
+    tableName = "catalog_external_metadata",
+    foreignKeys = [ForeignKey(entity = CatalogItemEntity::class, parentColumns = ["id"], childColumns = ["entryId"], onDelete = ForeignKey.CASCADE)],
+)
+data class CatalogExternalMetadataEntity(
+    @PrimaryKey val entryId: Long,
+    val payloadJson: String,
+    val updatedAt: Long,
+)
 
 /**
  * The online title's entry in the user's list on a tracking service (2.0.0): one row per title and service.

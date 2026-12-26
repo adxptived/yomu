@@ -49,7 +49,9 @@ class SecretPref internal constructor(
     /** The stored value with the state of the Keystore, for screens that must tell "not set" from "cannot be read". */
     val secretState: Flow<SecretState> = dataStore.data
         .catch { e -> if (e is IOException) emit(emptyPreferences()) else throw e }
-        .map { prefs -> stateOf(prefs[key]) }
+        .map { prefs -> prefs[key] }
+        .distinctUntilChanged()
+        .map { raw -> stateOf(raw) }
         .distinctUntilChanged()
 
     suspend fun readSecret(): SecretState = secretState.first()

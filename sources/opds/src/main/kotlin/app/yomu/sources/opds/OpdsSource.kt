@@ -3,11 +3,15 @@ package app.yomu.sources.opds
 import app.yomu.source.ConfigurableSource
 import app.yomu.source.FilterList
 import app.yomu.source.HttpSource
+import app.yomu.source.HttpStatusException
 import app.yomu.source.ItemsPage
 import app.yomu.source.SBookLink
 import app.yomu.source.SItem
 import app.yomu.source.SourceContent
 import app.yomu.source.SourceIds
+import app.yomu.source.WebViewRequiredException
+import app.yomu.source.awaitUse
+import okhttp3.Request
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -92,8 +96,25 @@ class OpdsSource(
         }
     }
 
-    private suspend fun load(url: String): OpdsFeed = get(url, headersFor(url)).use { response ->
-        OpdsParser.parse(response.body.string(), response.request.url.toString())
+    override fun imageHeaders(): Map<String, String> = downloadHeaders(baseUrl)
+
+    private suspend fun fetchBody(url: String): Pair<String, String> =
+        client.newCall(Request.Builder().url(url).headers(headersFor(url)).build()).awaitUse { response ->
+            if (!response.isSuccessful) {
+                val code = response.code
+                val server = response.header("Server").orEmpty()
+                val retryAfter = app.yomu.source.RetryAfter.parse(response.header("Retry-After"), System.currentTimeMillis())
+                if ((code == 403 || code == 503) && server.contains("cloudflare", ignoreCase = true)) {
+                    throw WebViewRequiredException(url)
+                }
+                throw HttpStatusException(code, url, retryAfter)
+            }
+            response.body.string() to response.request.url.toString()
+        }
+
+    private suspend fun load(url: String): OpdsFeed {
+        val (body, finalUrl) = fetchBody(url)
+        return OpdsParser.parse(body, finalUrl)
     }
 
     private fun rememberNext(key: String, url: String, page: Int, feed: OpdsFeed): ItemsPage {
@@ -113,7 +134,7 @@ class OpdsSource(
     }
 
     @Volatile
-    private var rootSectionsCached = false
+    private var rootSectionsCachedAt = 0L
     @Volatile
     private var cachedPopularUrl: String? = null
     @Volatile
@@ -121,7 +142,8 @@ class OpdsSource(
 
     private suspend fun browseRoot(key: String, page: Int, section: (OpdsFeed) -> String?): ItemsPage {
         if (page > 1) return paged(key, baseUrl, page)
-        if (rootSectionsCached) {
+        val now = System.currentTimeMillis()
+        if (rootSectionsCachedAt > 0L && now - rootSectionsCachedAt < ROOT_CACHE_TTL_MS) {
             val cachedUrl = when (key) {
                 "popular" -> cachedPopularUrl
                 "new" -> cachedNewUrl
@@ -132,7 +154,7 @@ class OpdsSource(
         val root = load(baseUrl)
         cachedPopularUrl = root.popularUrl?.takeUnless { it == baseUrl }
         cachedNewUrl = root.newUrl?.takeUnless { it == baseUrl }
-        rootSectionsCached = true
+        rootSectionsCachedAt = System.currentTimeMillis()
         val url = section(root)?.takeUnless { it == baseUrl }
         return if (url == null) rememberNext(key, baseUrl, page, root) else paged(key, url, page)
     }
@@ -147,7 +169,10 @@ class OpdsSource(
         val template = searchTemplate ?: run {
             val r = load(baseUrl)
             val s = r.searchUrl ?: return ItemsPage(emptyList(), false)
-            (if (r.searchIsOpenSearchDescription) get(s, headersFor(s)).use { OpdsParser.parseOpenSearch(it.body.string(), it.request.url.toString()) } else s).also { searchTemplate = it }
+            (if (r.searchIsOpenSearchDescription) {
+                val (body, finalUrl) = fetchBody(s)
+                OpdsParser.parseOpenSearch(body, finalUrl)
+            } else s).also { searchTemplate = it }
         } ?: return ItemsPage(emptyList(), false)
         return paged("search:$query", OpdsParser.fillTemplate(template, query), page)
     }
@@ -170,6 +195,7 @@ class OpdsSource(
 
     companion object {
         const val DEFAULT_API_KEY_HEADER = "X-API-Key"
+        private const val ROOT_CACHE_TTL_MS = 5 * 60_000L
 
         /** Verified public legal OPDS catalogs accessible without an account. */
         val presets = listOf(

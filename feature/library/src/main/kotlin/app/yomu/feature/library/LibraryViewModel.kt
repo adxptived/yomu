@@ -577,17 +577,17 @@ class LibraryViewModel(
             if (marks.isEmpty()) entries
             else entries.map { entry -> marks[entry.personalKey]?.let { entry.copy(personal = it) } ?: entry }
         }.flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.Lazily, null)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val tags = combine(books.observeTags(), onlineAll) { local, online ->
         (local + online.orEmpty().flatMap { it.genres }).distinct().sorted()
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Tabs of every online title: title id → tab ids. */
-    val onlineTabs: StateFlow<Map<Long, Set<Long>>> = tabs.observeOnline().stateIn(viewModelScope, SharingStarted.Lazily, emptyMap())
+    val onlineTabs: StateFlow<Map<Long, Set<Long>>> = tabs.observeOnline().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     /** Number of online titles; -1 until they are loaded. */
-    val onlineCount: StateFlow<Int> = onlineAll.map { it?.size ?: -1 }.stateIn(viewModelScope, SharingStarted.Lazily, -1)
+    val onlineCount: StateFlow<Int> = onlineAll.map { it?.size ?: -1 }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), -1)
 
     /** Online titles of the current tab that pass the search and the filters. */
     internal data class OnlineResults(
@@ -727,8 +727,8 @@ class LibraryViewModel(
             val pending = pendingDelete.value
             val notes = bookNotes.value
             val groups = types.value
-            val favorites = onlineAll.value.orEmpty()
-            val tabsOf = onlineTabs.value
+            val favorites = onlineAll.value ?: onlineAll.first().orEmpty()
+            val tabsOf = onlineTabs.value.ifEmpty { onlineTabs.first() }
             val names = sourceNames.value
             val (ids, selection) = kotlinx.coroutines.withContext(Dispatchers.IO) {
                 val onlineQuery = LibrarySearchAndSort(snapshot.raw, parsed, q.sort, q.ascending)

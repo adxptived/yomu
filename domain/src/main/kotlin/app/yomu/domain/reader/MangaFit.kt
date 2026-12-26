@@ -83,9 +83,11 @@ object MangaFit {
         viewportHeight: Int,
         scale: ScaleType,
         maxPixels: Int = MAX_DECODE_PIXELS,
+        maxDimension: Int = MAX_DECODE_DIMENSION,
     ): ImageSize? {
         if (imageWidth <= 0 || imageHeight <= 0) return null
         val budget = maxPixels.coerceAtLeast(1)
+        val dimLimit = maxDimension.coerceAtLeast(1)
         var factor = when {
             scale == ScaleType.ORIGINAL -> 1f
             scale == ScaleType.FIT_WIDTH && viewportWidth > 0 -> viewportWidth.toFloat() / imageWidth
@@ -100,11 +102,30 @@ object MangaFit {
         val pixels = imageWidth.toDouble() * imageHeight.toDouble() * factor * factor
         if (pixels > budget) factor *= sqrt(budget / pixels).toFloat()
         val maxSide = maxOf(imageWidth, imageHeight) * factor
-        if (maxSide > MAX_DECODE_DIMENSION) {
-            factor *= MAX_DECODE_DIMENSION / maxSide
+        if (maxSide > dimLimit) {
+            factor *= dimLimit / maxSide
         }
         val width = kotlin.math.floor(imageWidth * factor).toInt().coerceAtLeast(1)
         val height = kotlin.math.floor(imageHeight * factor).toInt().coerceAtLeast(1)
         return ImageSize(width, height)
+    }
+
+    /**
+     * Splits a tall webtoon page of height [imageHeight] into vertical bands each no taller than [maxTileHeight].
+     * Each returned range is `[top, bottomExclusive)` represented as `top until bottom`.
+     */
+    fun tileRanges(imageHeight: Int, maxTileHeight: Int): List<IntRange> {
+        if (imageHeight <= 0) return emptyList()
+        if (maxTileHeight <= 0 || imageHeight <= maxTileHeight) return listOf(0 until imageHeight)
+        val count = ((imageHeight + maxTileHeight - 1) / maxTileHeight).coerceAtLeast(1)
+        val step = (imageHeight + count - 1) / count
+        val out = ArrayList<IntRange>(count)
+        var top = 0
+        while (top < imageHeight) {
+            val bottom = min(top + step, imageHeight)
+            out += top until bottom
+            top = bottom
+        }
+        return out
     }
 }

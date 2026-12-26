@@ -1,7 +1,16 @@
 package app.yomu.data.catalog
 
+import app.yomu.core.database.CatalogExternalMetadataEntity
 import app.yomu.core.database.TrackEntity
+import app.yomu.core.database.YomuDatabase
 import app.yomu.core.datastore.AppSettings
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 import app.yomu.data.tracking.AniListTracker
 import app.yomu.data.tracking.MyAnimeListTracker
 import app.yomu.data.tracking.ShikimoriTracker
@@ -40,7 +49,40 @@ class MetadataRepository(
     private val client: () -> OkHttpClient = { OkHttpClient() },
     /** Overridable in tests: the MangaBaka search, so no test has to reach the network. */
     private val mangaBakaSearch: (suspend (String, Int) -> List<ExternalMetadata>)? = null,
+    private val db: YomuDatabase? = null,
 ) : TrackerPageSource {
+    private val migrateLock = Mutex()
+    @Volatile
+    private var migratedLegacy = false
+
+    private suspend fun ensureLegacyMigrated() {
+        val database = db ?: return
+        if (migratedLegacy) return
+        migrateLock.withLock {
+            if (migratedLegacy) return@withLock
+            withContext(Dispatchers.IO) {
+                val legacy = runCatching { settings.metadataLinks.get() }.getOrDefault(emptyMap())
+                if (legacy.isNotEmpty()) {
+                    val now = System.currentTimeMillis()
+                    for ((entryId, meta) in legacy) {
+                        if (database.catalog().get(entryId) != null && database.catalogExternalMetadata().get(entryId) == null) {
+                            runCatching {
+                                database.catalogExternalMetadata().upsert(
+                                    CatalogExternalMetadataEntity(
+                                        entryId = entryId,
+                                        payloadJson = metadataJson.encodeToString(ExternalMetadata.serializer(), meta),
+                                        updatedAt = now,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                    runCatching { settings.metadataLinks.set(emptyMap()) }
+                }
+            }
+            migratedLegacy = true
+        }
+    }
     /** Every provider with its state; unavailable ones stay visible with the reason instead of disappearing. */
     fun providers(): List<MetadataProviderState> {
         val mal = trackers.tracker(TrackService.MYANIMELIST).configured()
@@ -151,7 +193,27 @@ class MetadataRepository(
         Result.failure(e)
     }
 
-    fun observeLink(entryId: Long): Flow<ExternalMetadata?> = settings.metadataLinks.flow.map { it[entryId] }
+    fun observeLink(entryId: Long): Flow<ExternalMetadata?> {
+        val database = db ?: return settings.metadataLinks.flow.map { it[entryId] }
+        return flow {
+            ensureLegacyMigrated()
+            emitAll(
+                database.catalogExternalMetadata().observe(entryId).map { row ->
+                    row?.payloadJson?.let { runCatching { metadataJson.decodeFromString(ExternalMetadata.serializer(), it) }.getOrNull() }
+                },
+            )
+        }
+    }
+
+    suspend fun getLink(entryId: Long): ExternalMetadata? {
+        val database = db ?: return settings.metadataLinks.get()[entryId]
+        ensureLegacyMigrated()
+        return withContext(Dispatchers.IO) {
+            database.catalogExternalMetadata().get(entryId)?.payloadJson?.let {
+                runCatching { metadataJson.decodeFromString(ExternalMetadata.serializer(), it) }.getOrNull()
+            }
+        }
+    }
 
     /**
      * The public page of a tracker title (C3): AniList and MyAnimeList answer without an account when the client is
@@ -198,13 +260,57 @@ class MetadataRepository(
             .orEmpty()
     }
 
-    suspend fun setAutomaticLink(entryId: Long, metadata: ExternalMetadata) =
-        settings.setAutomaticMetadataLink(entryId, metadata)
+    suspend fun setAutomaticLink(entryId: Long, metadata: ExternalMetadata) {
+        val database = db
+        if (database == null) {
+            settings.setAutomaticMetadataLink(entryId, metadata)
+            return
+        }
+        ensureLegacyMigrated()
+        withContext(Dispatchers.IO) {
+            if (settings.incognito.get()) return@withContext
+            if (entryId.toString() in settings.metadataAutoMatchDismissed.get()) return@withContext
+            if (database.catalogExternalMetadata().get(entryId) != null) return@withContext
+            if (database.catalog().get(entryId) == null) return@withContext
+            database.catalogExternalMetadata().upsert(
+                CatalogExternalMetadataEntity(
+                    entryId = entryId,
+                    payloadJson = metadataJson.encodeToString(ExternalMetadata.serializer(), metadata),
+                    updatedAt = System.currentTimeMillis(),
+                ),
+            )
+        }
+    }
 
-    suspend fun setManualLink(entryId: Long, metadata: ExternalMetadata?) = settings.setManualMetadataLink(entryId, metadata)
+    suspend fun setManualLink(entryId: Long, metadata: ExternalMetadata?) {
+        val database = db
+        if (database == null) {
+            settings.setManualMetadataLink(entryId, metadata)
+            return
+        }
+        ensureLegacyMigrated()
+        withContext(Dispatchers.IO) {
+            if (metadata == null) {
+                database.catalogExternalMetadata().delete(entryId)
+                settings.metadataAutoMatchDismissed.update { it + entryId.toString() }
+            } else {
+                if (database.catalog().get(entryId) != null) {
+                    database.catalogExternalMetadata().upsert(
+                        CatalogExternalMetadataEntity(
+                            entryId = entryId,
+                            payloadJson = metadataJson.encodeToString(ExternalMetadata.serializer(), metadata),
+                            updatedAt = System.currentTimeMillis(),
+                        ),
+                    )
+                }
+                settings.metadataAutoMatchDismissed.update { it - entryId.toString() }
+            }
+        }
+    }
 
     companion object {
         private const val AUTO_MATCH_LIMIT = 5
+        private val metadataJson = Json { ignoreUnknownKeys = true; encodeDefaults = false }
 
         fun trackServiceOf(provider: MetadataProvider?): TrackService? = when (provider) {
             MetadataProvider.ANILIST -> TrackService.ANILIST

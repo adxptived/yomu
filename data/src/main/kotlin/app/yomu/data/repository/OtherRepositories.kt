@@ -135,7 +135,10 @@ class WordRepositoryImpl(private val db: YomuDatabase) : WordRepository {
         return (if (lang != null) dao.find(n, lang) else null)?.toDomain() ?: dao.findAnyLang(n)?.toDomain()
     }
 
-    override suspend fun delete(ids: Collection<Long>) = dao.delete(ids)
+    override suspend fun delete(ids: Collection<Long>) {
+        if (ids.isEmpty()) return
+        ids.distinct().chunked(900).forEach { dao.delete(it) }
+    }
 
     override suspend fun review(word: Word, knew: Boolean, mode: ReviewMode, now: Long): Word {
         val state = Sm2.review(word.srs, Sm2.qualityFor(knew), now)

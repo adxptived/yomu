@@ -169,6 +169,7 @@ class AudioPlaybackService : MediaSessionService() {
     // Bumped on every load: stream lookups still running for an earlier book (or an earlier load of the same one) are dropped.
     private var generation = 0
     private var retryJob: Job? = null
+    private var resumeSyncJob: Job? = null
     private var networkRetries = 0
     private var boundVideoView: WeakReference<TextureView>? = null
 
@@ -539,11 +540,31 @@ class AudioPlaybackService : MediaSessionService() {
 
     private fun load(bookId: Long, play: Boolean) {
         if (book?.id == bookId && player.mediaItemCount > 0) {
+            val currentBook = book
+            val currentTracks = tracks
+            if (!player.isPlaying && !incognito && currentBook != null && currentTracks.isNotEmpty()) {
+                val gen = generation
+                val localTrack = player.currentMediaItemIndex.coerceIn(0, currentTracks.lastIndex)
+                val localPos = player.currentPosition.coerceAtLeast(0L)
+                resumeSyncJob?.cancel()
+                resumeSyncJob = scope.launch {
+                    val (startIndex, position) = resolveAbsStartPosition(currentBook, currentTracks, localTrack, localPos)
+                    if (gen != generation || book?.id != bookId || player.mediaItemCount == 0) return@launch
+                    if (startIndex != localTrack || kotlin.math.abs(position - localPos) > 1_000L) {
+                        player.seekTo(startIndex, position)
+                    }
+                    if (play) player.play()
+                    currentTrackIsYouTube.value = isYouTube(player.currentMediaItemIndex)
+                    resolveAhead()
+                }
+                return
+            }
             if (play) player.play()
             currentTrackIsYouTube.value = isYouTube(player.currentMediaItemIndex)
             resolveAhead()
             return
         }
+        resumeSyncJob?.cancel()
         savePosition(blocking = false)
         endListening()
         loadJob?.cancel()
@@ -1079,12 +1100,8 @@ class AudioPlaybackService : MediaSessionService() {
                     if (!canPersistAudio(stamp)) return@enqueuePosition
                     repo.saveProgress(b.id, locator)
                     if (canPersistAudio(stamp)) repo.setStatus(listOf(b.id), ReadingStatus.FINISHED)
-                    if (canPersistAudio(stamp)) {
-                        runCatching {
-                            sync.pushProgress(b.id, totalDurationMs, totalDurationMs, isFinished = true)
-                        }
-                    }
                 }
+                scheduleAbsPush(b.id, totalDurationMs, totalDurationMs, isFinished = true, stamp = stamp, sync = sync, canPersist = ::canPersistAudio)
             }
         }
 
@@ -1145,12 +1162,10 @@ class AudioPlaybackService : MediaSessionService() {
         enqueuePosition(b.id) {
             if (canPersistAudio(stamp)) {
                 booksRepo.saveProgress(b.id, locator)
-                if (shouldPushAbs) {
-                    runCatching {
-                        sync.pushProgress(b.id, bookPositionMs, bookDurationMs, isFinished = false)
-                    }
-                }
             }
+        }
+        if (shouldPushAbs) {
+            scheduleAbsPush(b.id, bookPositionMs, bookDurationMs, isFinished = false, stamp = stamp, sync = sync, canPersist = ::canPersistAudio)
         }
     }
 
@@ -1582,8 +1597,60 @@ class AudioPlaybackService : MediaSessionService() {
         }
 
         private val pendingPositions = mutableMapOf<Long, Job>()
+        private val pendingAbsPushes = ConcurrentHashMap<Long, PendingAbsPush>()
+        private val absPushJobs = ConcurrentHashMap<Long, Job>()
         private val historyWrites = Mutex()
         private val widgetLock = Mutex()
+
+        private data class PendingAbsPush(
+            val positionMs: Long,
+            val durationMs: Long,
+            val isFinished: Boolean,
+            val stamp: Long,
+            val canPersist: suspend (Long) -> Boolean,
+        )
+
+        /**
+         * Conflated per-book remote progress pusher: keeps only the latest pending position so a slow or unreachable
+         * Audiobookshelf server never delays local DB saves or queues up stale network requests.
+         */
+        private fun scheduleAbsPush(
+            bookId: Long,
+            positionMs: Long,
+            durationMs: Long,
+            isFinished: Boolean,
+            stamp: Long,
+            sync: AudiobookshelfSync,
+            canPersist: suspend (Long) -> Boolean,
+        ) {
+            pendingAbsPushes[bookId] = PendingAbsPush(positionMs, durationMs, isFinished, stamp, canPersist)
+            absPushJobs.compute(bookId) { _, existing ->
+                if (existing?.isActive == true) {
+                    existing
+                } else {
+                    persistScope.launch {
+                        val selfJob = coroutineContext[Job]
+                        try {
+                            while (true) {
+                                val next = pendingAbsPushes.remove(bookId) ?: break
+                                if (!next.canPersist(next.stamp)) continue
+                                runCatching {
+                                    sync.pushProgress(bookId, next.positionMs, next.durationMs, isFinished = next.isFinished)
+                                }.onFailure { Timber.w(it, "Audiobookshelf remote push") }
+                            }
+                        } finally {
+                            if (selfJob != null) absPushJobs.remove(bookId, selfJob) else absPushJobs.remove(bookId)
+                            // Re-kick if a new update arrived right as the loop exited.
+                            if (pendingAbsPushes.containsKey(bookId)) {
+                                pendingAbsPushes[bookId]?.let { retry ->
+                                    scheduleAbsPush(bookId, retry.positionMs, retry.durationMs, retry.isFinished, retry.stamp, sync, retry.canPersist)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         private fun isYouTubeMediaHost(host: String): Boolean =
             host == "googlevideo.com" || host.endsWith(".googlevideo.com")

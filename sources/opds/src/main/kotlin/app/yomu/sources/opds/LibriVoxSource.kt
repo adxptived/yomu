@@ -3,6 +3,7 @@ package app.yomu.sources.opds
 import app.yomu.source.Filter
 import app.yomu.source.FilterList
 import app.yomu.source.HttpSource
+import app.yomu.source.HttpStatusException
 import app.yomu.source.ItemsPage
 import app.yomu.source.MIME_AUDIO_FEED
 import app.yomu.source.SBookLink
@@ -47,7 +48,11 @@ class LibriVoxSource(private val api: String = "https://librivox.org") : HttpSou
         "$api/api/feed/audiobooks/?format=json&coverart=1&limit=$PAGE&offset=${(page - 1).coerceAtLeast(0) * PAGE}&$params"
 
     private suspend fun list(url: String): ItemsPage {
-        val items = parse(getJsonText(url))
+        val items = try {
+            parse(getJsonText(url))
+        } catch (e: HttpStatusException) {
+            if (e.code == 404) emptyList() else throw e
+        }
         return ItemsPage(items, items.size >= PAGE)
     }
 
@@ -67,6 +72,12 @@ class LibriVoxSource(private val api: String = "https://librivox.org") : HttpSou
             parse(getJsonText(feed(params, page)))
         } catch (e: CancellationException) {
             throw e
+        } catch (e: HttpStatusException) {
+            // LibriVox returns HTTP 404 with {"error":"audiobooks could not be found"} for empty searches.
+            if (e.code == 404) emptyList() else {
+                failure.compareAndSet(null, e)
+                emptyList()
+            }
         } catch (e: Exception) {
             failure.compareAndSet(null, e)
             emptyList()

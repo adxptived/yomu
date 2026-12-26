@@ -78,8 +78,12 @@ object ResumablePageFetcher {
 
             while (length == null || pos < length) {
                 coroutineContext.ensureActive()
-                // Signed image addresses are short lived: ask the source again for every attempt.
-                val url = page.imageUrl ?: source.getImageUrl(page)
+                // Signed image addresses are short lived: re-query the source on retries so expired URLs are refreshed.
+                val url = if (attempt == 0) {
+                    page.imageUrl ?: source.getImageUrl(page)
+                } else {
+                    runCatching { source.getImageUrl(page) }.getOrNull()?.takeIf { it.isNotBlank() } ?: page.imageUrl ?: source.getImageUrl(page)
+                }
                 try {
                     when (val step = fetchOnce(context, client, source, page, url, raf, pos, state, length, meta)) {
                         is Outcome.Restart -> {

@@ -258,6 +258,7 @@ class RateLimitInterceptor(
  */
 object HostHeaders {
     private val byHost = ConcurrentHashMap<String, Map<String, String>>()
+    private val byOrigin = ConcurrentHashMap<String, Map<String, String>>()
 
     @Volatile
     var onUpdated: (() -> Unit)? = null
@@ -278,17 +279,63 @@ object HostHeaders {
         }
     }
 
+    /**
+     * Registers headers scoped strictly to the exact `(scheme, host, port)` origin of [url].
+     * Unlike host-level headers, origin-scoped entries may carry `Authorization` so credentials never leak to
+     * another service on the same host with a different port or scheme.
+     */
+    fun registerOrigin(url: String?, headers: Map<String, String>) {
+        val origin = originKey(url) ?: return
+        if (headers.isEmpty()) return
+        val clean = headers.filterKeys {
+            it.isNotBlank() &&
+                !it.equals("Host", true) &&
+                !it.equals("Content-Length", true) &&
+                !it.equals("Accept-Encoding", true) &&
+                !it.equals("Cookie", true)
+        }
+        if (clean.isNotEmpty() && byOrigin.put(origin, clean) != clean) {
+            onUpdated?.invoke()
+        }
+    }
+
+    /** Removes origin-scoped headers (including credentials) when a source is removed. */
+    fun unregisterOrigin(url: String?) {
+        val origin = originKey(url) ?: return
+        if (byOrigin.remove(origin) != null) {
+            onUpdated?.invoke()
+        }
+    }
+
     /** Registers the host of [url] (a cover or page address). */
     fun registerUrl(url: String?, headers: Map<String, String>) {
         register(hostOf(url), headers)
     }
 
+    fun forUrl(url: okhttp3.HttpUrl): Map<String, String>? {
+        val hostMap = byHost[url.host.lowercase()]
+        val originMap = byOrigin[originKey(url)]
+        return when {
+            originMap == null -> hostMap
+            hostMap == null -> originMap
+            else -> hostMap + originMap
+        }
+    }
+
     fun forUrl(url: String?): Map<String, String>? {
+        val parsed = url?.trim()?.toHttpUrlOrNull()
+        if (parsed != null) return forUrl(parsed)
         val host = hostOf(url)
         return if (host.isEmpty()) null else byHost[host]
     }
 
     operator fun get(host: String): Map<String, String>? = byHost[host.trim().lowercase()]
+
+    private fun originKey(url: okhttp3.HttpUrl): String =
+        "${url.scheme.lowercase()}://${url.host.lowercase()}:${url.port}"
+
+    private fun originKey(url: String?): String? =
+        url?.trim()?.toHttpUrlOrNull()?.let(::originKey)
 
     private fun hostOf(url: String?): String {
         val raw = url?.trim()?.takeIf { it.isNotEmpty() } ?: return ""
@@ -300,7 +347,7 @@ object HostHeaders {
 private class HostHeadersInterceptor : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
-        val extra = HostHeaders[request.url.host] ?: return chain.proceed(request)
+        val extra = HostHeaders.forUrl(request.url) ?: return chain.proceed(request)
         val builder = request.newBuilder()
         extra.forEach { (k, v) -> if (request.header(k) == null) builder.header(k, v) }
         return chain.proceed(builder.build())
@@ -344,6 +391,7 @@ class NetworkClients(context: Context) {
     }
 
     val sharedPool = okhttp3.ConnectionPool(16, 5, TimeUnit.MINUTES)
+    val sharedDispatcher = Dispatcher().apply { maxRequests = 64; maxRequestsPerHost = MAX_REQUESTS_PER_HOST }
 
     val client: OkHttpClient = OkHttpClient.Builder()
         .cache(Cache(File(context.cacheDir, "http"), 64L * 1024 * 1024))
@@ -355,14 +403,13 @@ class NetworkClients(context: Context) {
         .writeTimeout(30, TimeUnit.SECONDS)
         .callTimeout(120, TimeUnit.SECONDS)
         // Covers of a grid load in parallel: OkHttp allows only 5 requests per host by default.
-        .dispatcher(Dispatcher().apply { maxRequests = 64; maxRequestsPerHost = MAX_REQUESTS_PER_HOST })
+        .dispatcher(sharedDispatcher)
         .addInterceptor(UncaughtErrorInterceptor())
         .addInterceptor(UserAgentInterceptor { userAgent })
         .addInterceptor(SaveDataInterceptor())
         .addInterceptor(TrafficMeter.cacheHitInterceptor)
         .addInterceptor(okhttp3.brotli.BrotliInterceptor)
-        // Retry BEFORE RateLimit so retries re-acquire permits and respect host Retry-After backoffs.
-        .addInterceptor(RetryInterceptor())
+        // Retries are owned by SourceCalls.retrying() (single retry layer) so retries never multiply or bypass RateLimit.
         // MangaDex /at-home/server has a stricter 40 req/min limit than the 5 req/s general API limit.
         .addInterceptor(RateLimitInterceptor(permits = 38, periodMs = 60_000, hosts = setOf("api.mangadex.org"), pathPrefix = "/at-home/server/"))
         // The MangaDex API allows about 5 requests per second; its image server (covers) is not held to that limit.

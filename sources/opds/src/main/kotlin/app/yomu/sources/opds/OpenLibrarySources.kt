@@ -8,6 +8,7 @@ import app.yomu.source.SBookLink
 import app.yomu.source.SItem
 import app.yomu.source.SourceContent
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeout
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -88,15 +89,38 @@ class GutenbergSource(
         return parseLinks(o)
     }
 
-    private suspend fun withFallback(primary: suspend () -> ItemsPage, fallback: suspend (OpdsSource) -> ItemsPage): ItemsPage =
-        try {
-            primary()
+    @Volatile
+    private var gutendexFailedAt: Long = 0L
+
+    private suspend fun withFallback(primary: suspend () -> ItemsPage, fallback: suspend (OpdsSource) -> ItemsPage): ItemsPage {
+        val opds = fallbackOpds
+        val now = System.currentTimeMillis()
+        if (opds != null && gutendexFailedAt > 0L && now - gutendexFailedAt < GUTENDEX_COOLDOWN_MS) {
+            return runCatching { fallback(opds) }.getOrElse {
+                // Cooldown fallback also failed: try primary once more.
+                withTimeout(GUTENDEX_TIMEOUT_MS) { primary() }.also { gutendexFailedAt = 0L }
+            }
+        }
+        return try {
+            withTimeout(GUTENDEX_TIMEOUT_MS) { primary() }.also { gutendexFailedAt = 0L }
         } catch (e: CancellationException) {
-            throw e
+            if (e is kotlinx.coroutines.TimeoutCancellationException && opds != null) {
+                gutendexFailedAt = System.currentTimeMillis()
+                runCatching { fallback(opds) }.getOrElse { throw e }
+            } else {
+                throw e
+            }
         } catch (e: Exception) {
-            val opds = fallbackOpds ?: throw e
+            if (opds == null) throw e
+            gutendexFailedAt = System.currentTimeMillis()
             runCatching { fallback(opds) }.getOrElse { throw e }
         }
+    }
+
+    companion object {
+        private const val GUTENDEX_TIMEOUT_MS = 8_000L
+        private const val GUTENDEX_COOLDOWN_MS = 5 * 60_000L
+    }
 
     override suspend fun getPopular(page: Int) = withFallback(
         primary = { list("$api/books/?sort=popular&page=$page") },
@@ -233,13 +257,20 @@ class WikisourceSource(override val lang: String = "en", private val apiBase: St
     override val baseUrl = apiBase
     override val content = SourceContent.BOOK
     override val supportsLatest = false
-    private val continueTokens = ConcurrentHashMap<Int, String>()
+    private val continueTokens = ConcurrentHashMap<String, String>()
 
-    private fun featuredCategory(): String = when (lang.lowercase()) {
-        "ru" -> "Категория:Избранные тексты"
-        "de" -> "Kategorie:Text"
-        "fr" -> "Catégorie:Textes validés"
-        else -> "Category:Featured texts"
+    override fun headersBuilder(): okhttp3.Headers.Builder =
+        okhttp3.Headers.Builder().add("User-Agent", WIKISOURCE_USER_AGENT)
+
+    override fun imageHeaders(): Map<String, String> = mapOf("User-Agent" to WIKISOURCE_USER_AGENT)
+
+    private suspend fun apiGetText(url: String): String = getText(url)
+
+    private fun featuredCategories(): List<String> = when (lang.lowercase()) {
+        "ru" -> listOf("Категория:Романы", "Категория:Повести")
+        "de" -> listOf("Kategorie:Roman")
+        "fr" -> listOf("Catégorie:Textes validés")
+        else -> listOf("Category:Featured texts")
     }
 
     private fun item(title: String, snippet: String?) = SItem(
@@ -262,25 +293,38 @@ class WikisourceSource(override val lang: String = "en", private val apiBase: St
         return listOf(SBookLink("https://ws-export.wmcloud.org/?format=epub&lang=$lang&page=${enc(title)}", "application/epub+zip", "EPUB"))
     }
 
-    override suspend fun getPopular(page: Int): ItemsPage {
-        if (page <= 1) continueTokens.clear()
-        val token = if (page <= 1) null else continueTokens[page]
-        if (page > 1 && token == null) return ItemsPage(emptyList(), false)
-        val cmContinue = token?.let { "&cmcontinue=${enc(it)}" }.orEmpty()
-        val categoryUrl = "$baseUrl/w/api.php?action=query&list=categorymembers&cmtitle=${enc(featuredCategory())}&cmnamespace=0&cmlimit=30$cmContinue&format=json"
-        val root = json.parseToJsonElement(getText(categoryUrl)) as? JsonObject ?: return ItemsPage(emptyList(), false)
-        val query = root["query"] as? JsonObject
-        val members = (query?.get("categorymembers") as? JsonArray).orEmpty().mapNotNull {
-            (it as? JsonObject)?.str("title")?.let { t -> item(t, null) }
+    override suspend fun getPopular(page: Int): ItemsPage = fetchCategoryPage("popular", page)
+
+    override suspend fun getLatest(page: Int): ItemsPage = fetchCategoryPage("latest", page)
+
+    private suspend fun fetchCategoryPage(listKey: String, page: Int): ItemsPage {
+        val categories = featuredCategories()
+        val tokenKey = { cat: String, p: Int -> "$listKey:$cat:$p" }
+        for (category in categories) {
+            val token = if (page <= 1) null else continueTokens[tokenKey(category, page)]
+            if (page > 1 && token == null) continue
+            val cmContinue = token?.let { "&cmcontinue=${enc(it)}" }.orEmpty()
+            val categoryUrl = "$baseUrl/w/api.php?action=query&list=categorymembers&cmtitle=${enc(category)}&cmnamespace=0&cmlimit=30$cmContinue&format=json"
+            val root = json.parseToJsonElement(apiGetText(categoryUrl)) as? JsonObject ?: continue
+            val query = root["query"] as? JsonObject
+            val members = (query?.get("categorymembers") as? JsonArray).orEmpty().mapNotNull {
+                (it as? JsonObject)?.str("title")?.let { t -> item(t, null) }
+            }
+            if (members.isNotEmpty()) {
+                val next = (root["continue"] as? JsonObject)?.str("cmcontinue")
+                if (next != null) {
+                    if (continueTokens.size > 128) continueTokens.clear()
+                    continueTokens[tokenKey(category, page + 1)] = next
+                } else {
+                    continueTokens.remove(tokenKey(category, page + 1))
+                }
+                return ItemsPage(members, next != null)
+            }
         }
-        if (members.isNotEmpty()) {
-            val next = (root["continue"] as? JsonObject)?.str("cmcontinue")
-            if (next != null) continueTokens[page + 1] = next else continueTokens.remove(page + 1)
-            return ItemsPage(members, next != null)
-        }
+        if (page > 1) return ItemsPage(emptyList(), false)
         // Fallback for wikis without the featured category: browse alphabetical namespace-0 works rather than random pages.
         val allPages = json.parseToJsonElement(
-            getText("$baseUrl/w/api.php?action=query&list=allpages&apnamespace=0&apfilterredir=nonredirects&aplimit=30&format=json"),
+            apiGetText("$baseUrl/w/api.php?action=query&list=allpages&apnamespace=0&apfilterredir=nonredirects&aplimit=30&format=json"),
         ) as? JsonObject ?: return ItemsPage(emptyList(), false)
         val pages = ((allPages["query"] as? JsonObject)?.get("allpages") as? JsonArray).orEmpty().mapNotNull {
             (it as? JsonObject)?.str("title")?.let { t -> item(t, null) }
@@ -288,12 +332,10 @@ class WikisourceSource(override val lang: String = "en", private val apiBase: St
         return ItemsPage(pages, false)
     }
 
-    override suspend fun getLatest(page: Int) = getPopular(page)
-
     override suspend fun search(query: String, filters: FilterList, page: Int): ItemsPage {
         val offset = (page - 1) * 30
         val root = json.parseToJsonElement(
-            getText("$baseUrl/w/api.php?action=query&list=search&srsearch=${enc(query)}&srnamespace=0&srlimit=30&sroffset=$offset&format=json"),
+            apiGetText("$baseUrl/w/api.php?action=query&list=search&srsearch=${enc(query)}&srnamespace=0&srlimit=30&sroffset=$offset&format=json"),
         ) as? JsonObject ?: return ItemsPage(emptyList(), false)
         val q = root["query"] as? JsonObject ?: return ItemsPage(emptyList(), false)
         val list = (q["search"] as? JsonArray).orEmpty().mapNotNull {
@@ -302,5 +344,9 @@ class WikisourceSource(override val lang: String = "en", private val apiBase: St
         }
         val total = (q["searchinfo"] as? JsonObject)?.get("totalhits")?.let { (it as? JsonPrimitive)?.intOrNull } ?: 0
         return ItemsPage(list, offset + 30 < total)
+    }
+
+    companion object {
+        const val WIKISOURCE_USER_AGENT = "Yomu/3.0 (Android; https://github.com/adxptived/yomu)"
     }
 }

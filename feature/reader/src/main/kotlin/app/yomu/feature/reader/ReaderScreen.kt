@@ -1666,7 +1666,13 @@ fun ReaderScreen(
                 export = pageBatchExport,
                 onStartSelection = viewModel::clearPageBatchResult,
                 onExport = exportPages,
-            ) { index -> MangaPageThumb(c.controller, c.controller.globalOfCurrent(index)) }
+            ) { index ->
+                MangaPageThumb(
+                    c.controller,
+                    c.controller.globalOfCurrent(index),
+                    previewOnly = app.yomu.core.network.DataSaver.active,
+                )
+            }
             else -> Unit
         }
     }
