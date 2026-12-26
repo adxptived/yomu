@@ -1,6 +1,13 @@
 package app.yomu.feature.reader.manga
 
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.dp
+import app.yomu.core.ui.components.RefreshSpinIcon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BrightnessMedium
 import androidx.compose.material.icons.filled.Contrast
@@ -278,11 +285,15 @@ fun MangaPageSettings(s: MangaSettings, update: MangaSettingsUpdate, query: Stri
         PreferenceSwitch(stringResource(R.string.mr_gray), s.grayscale, { v -> update { it.copy(grayscale = v) } }, summary = stringResource(R.string.mr_gray_sum))
         PreferenceSwitch(stringResource(R.string.mr_invert), s.invert, { v -> update { it.copy(invert = v) } }, summary = stringResource(R.string.mr_invert_sum))
         if (s.hasImageFilters) {
+            var resetTrigger by remember { mutableIntStateOf(0) }
             YomuTextButton(
-                onClick = { update { it.copy(brightness = 0f, contrast = 1f, grayscale = false, invert = false) } },
+                onClick = {
+                    resetTrigger += 1
+                    update { it.copy(brightness = 0f, contrast = 1f, grayscale = false, invert = false) }
+                },
                 modifier = Modifier.padding(horizontal = Dimens.s),
             ) {
-                Icon(Icons.Filled.RestartAlt, null)
+                RefreshSpinIcon(spinning = false, trigger = resetTrigger, modifier = Modifier.size(18.dp))
                 Text(stringResource(R.string.mr_reset_filters), Modifier.padding(start = Dimens.s))
             }
         }

@@ -1,5 +1,7 @@
 package app.yomu.feature.catalog
 
+import app.yomu.core.ui.components.PinTiltIcon
+import app.yomu.core.ui.components.RefreshSpinIcon
 import app.yomu.core.ui.components.MoreActionIcon
 import app.yomu.core.ui.components.turnOnChange
 import app.yomu.core.ui.components.FilterSheetBody
@@ -978,9 +980,9 @@ private fun SourceRow(
             } else {
                 val actions: @Composable () -> Unit = {
                     GlassIconButton(onClick = onPin) {
-                        Icon(
-                            if (s.pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
-                            stringResource(if (s.pinned) R.string.source_unpin else R.string.source_pin),
+                        PinTiltIcon(
+                            pinned = s.pinned,
+                            contentDescription = stringResource(if (s.pinned) R.string.source_unpin else R.string.source_pin),
                             tint = if (s.pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -1695,8 +1697,9 @@ private fun UpdatesFeedContent(
         emptyIcon = Icons.Outlined.NewReleases,
         topInset = topInset,
         header = {
-            YomuSecondaryButton(onClick = onCheckUpdates, modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s)) {
-                Icon(ActionIcons.Refresh, null)
+            var checkTrigger by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+            YomuSecondaryButton(onClick = { checkTrigger += 1; onCheckUpdates() }, modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s)) {
+                RefreshSpinIcon(spinning = false, trigger = checkTrigger, modifier = Modifier.size(18.dp))
                 Text(stringResource(R.string.catalog_check_updates), Modifier.padding(start = Dimens.s))
             }
             if (updates.isNotEmpty()) HistoryFilterRow(filter) { filter = it }

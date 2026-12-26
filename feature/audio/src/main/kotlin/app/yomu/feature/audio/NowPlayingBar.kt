@@ -1,10 +1,18 @@
 package app.yomu.feature.audio
 
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -72,12 +80,15 @@ import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.LocalCoverAccentEnabled
 import app.yomu.core.ui.components.LocalReduceMotion
+import app.yomu.core.ui.components.MotionContent
 import app.yomu.core.ui.components.PlayPauseMorphIcon
 import app.yomu.core.ui.components.YomuMotion
+import app.yomu.core.ui.components.actionIconPress
 import app.yomu.core.ui.components.coverPlaceholderColor
 import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.glassIndication
 import app.yomu.core.ui.components.motionSpec
+import app.yomu.core.ui.components.pressPulse
 import app.yomu.core.ui.components.rememberCoverColor
 import app.yomu.core.ui.components.rememberHaptic
 import dev.chrisbanes.haze.HazeState
@@ -301,7 +312,16 @@ fun NowPlayingBar(
         val accent = MaterialTheme.colorScheme.primary
         val playInteraction = remember { MutableInteractionSource() }
         val closeInteraction = remember { MutableInteractionSource() }
-        val tintOverlay = if (useCoverAccent) tint.copy(alpha = 0.12f) else androidx.compose.ui.graphics.Color.Transparent
+        val tintOverlay by animateColorAsState(
+            targetValue = if (useCoverAccent) tint.copy(alpha = 0.12f) else androidx.compose.ui.graphics.Color.Transparent,
+            animationSpec = motionSpec(tween(360, easing = GlassEase)),
+            label = "mini-player-tint",
+        )
+        val progressHeight by animateDpAsState(
+            targetValue = if (scrub != null) 4.5.dp else 2.5.dp,
+            animationSpec = motionSpec(tween(180, easing = GlassEase)),
+            label = "mini-player-progress-height",
+        )
         val currentY = { if (isDraggingY) draggingOffsetY else settleY.value }
         val moving = isDraggingY || held || glassPressure > 0.001f || abs(settleY.value) > 0.5f
         GlassDockCapsule(
@@ -428,13 +448,18 @@ fun NowPlayingBar(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        Text(
-                            if (scrub == null) secondary else position,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        MotionContent(
+                            targetState = if (scrub == null) secondary else position,
+                            label = "mini-player-subtitle",
+                        ) { subtitleText ->
+                            Text(
+                                subtitleText,
+                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                color = if (scrub != null) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
                 Box(
@@ -442,6 +467,7 @@ fun NowPlayingBar(
                         .size(44.dp)
                         .clip(CircleShape)
                         .alpha(if (!dismissing) 1f else 0.5f)
+                        .pressPulse(playInteraction)
                         .clickable(
                             interactionSource = playInteraction,
                             indication = glassIndication(),
@@ -455,7 +481,8 @@ fun NowPlayingBar(
                         modifier = Modifier
                             .size(38.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer),
+                            .background(MaterialTheme.colorScheme.primaryContainer)
+                            .actionIconPress(playInteraction),
                         contentAlignment = Alignment.Center,
                     ) {
                         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onPrimaryContainer) {
@@ -492,7 +519,7 @@ fun NowPlayingBar(
                         ActionIcons.Close,
                         contentDescription = stringResource(R.string.audio_stop),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(18.dp).actionIconPress(closeInteraction),
                     )
                 }
             }
@@ -502,7 +529,7 @@ fun NowPlayingBar(
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .padding(horizontal = 28.dp, vertical = 2.dp)
-                        .height(if (scrub != null) 4.dp else 2.5.dp)
+                        .height(progressHeight)
                         .background(ink.copy(alpha = 0.14f), CircleShape)
                         .semantics {
                             contentDescription = seekLabel
@@ -514,7 +541,7 @@ fun NowPlayingBar(
                     Box(
                         Modifier
                             .fillMaxWidth(fraction)
-                            .height(if (scrub != null) 4.dp else 2.5.dp)
+                            .height(progressHeight)
                             .background(accent, CircleShape),
                     )
                 }
@@ -525,7 +552,12 @@ fun NowPlayingBar(
 }
 
 @Composable
-internal fun AudioTimeline(state: PlayerSnapshot?, span: ChapterSpan, onSeek: (Long) -> Unit) {
+internal fun AudioTimeline(
+    state: PlayerSnapshot?,
+    span: ChapterSpan,
+    onSeek: (Long) -> Unit,
+    bookmarkFractions: List<Float> = emptyList(),
+) {
     val length = span.lengthMs
     val position = state?.positionMs ?: 0L
     var drag by remember(state?.bookId, state?.track, span) { mutableStateOf<Float?>(null) }
@@ -533,29 +565,87 @@ internal fun AudioTimeline(state: PlayerSnapshot?, span: ChapterSpan, onSeek: (L
     LaunchedEffect(interaction) {
         interaction.interactions.collect { if (it is DragInteraction.Cancel) drag = null }
     }
+    val scrubbing = drag != null
     val value = drag ?: span.progress(position)
+    val currentElapsed = (position - span.startMs).coerceIn(0L, if (length > 0) length else Long.MAX_VALUE)
     val elapsed = ((drag?.let(span::positionAt) ?: position) - span.startMs).coerceIn(0L, if (length > 0) length else Long.MAX_VALUE)
+    val deltaMs = elapsed - currentElapsed
     val label = stringResource(R.string.audio_seek)
     val description = if (length > 0) stringResource(R.string.audio_seek_position, time(elapsed), time(length)) else time(elapsed)
     val style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
-    ExpressiveSlider(
-        value = value,
-        onValueChange = { drag = it },
-        onValueChangeFinished = {
-            val target = drag
-            drag = null
-            if (length > 0 && target != null) onSeek(span.positionAt(target))
-        },
-        interactionSource = interaction,
-        enabled = length > 0,
-        valueRange = 0f..1f,
-        valueLabel = { description },
-        showValueBadge = false,
-        modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
-        compact = true,
+    val colors = MaterialTheme.colorScheme
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val timeColor by animateColorAsState(
+        targetValue = if (scrubbing) colors.primary else LocalContentColor.current.copy(alpha = 0.78f),
+        animationSpec = motionSpec(tween(180, easing = GlassEase)),
+        label = "timeline-time-color",
     )
-    Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(time(elapsed), style = style)
-        if (length > 0) Text("−${time(length - elapsed)}", style = style)
+
+    Column(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            ExpressiveSlider(
+                value = value,
+                onValueChange = { drag = it },
+                onValueChangeFinished = {
+                    val target = drag
+                    drag = null
+                    if (length > 0 && target != null) onSeek(span.positionAt(target))
+                },
+                interactionSource = interaction,
+                enabled = length > 0,
+                valueRange = 0f..1f,
+                valueLabel = { description },
+                showValueBadge = false,
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
+                compact = true,
+            )
+            if (bookmarkFractions.isNotEmpty() && length > 0) {
+                val markerColor = colors.primary
+                val markerRing = colors.surface
+                Canvas(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(10.dp)
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 12.dp),
+                ) {
+                    val radius = 2.6.dp.toPx()
+                    val cy = size.height * 0.5f
+                    bookmarkFractions.forEach { rawFraction ->
+                        val f = rawFraction.coerceIn(0f, 1f)
+                        val x = size.width * if (rtl) 1f - f else f
+                        drawCircle(color = markerRing, radius = radius + 1.dp.toPx(), center = Offset(x, cy))
+                        drawCircle(color = markerColor, radius = radius, center = Offset(x, cy))
+                    }
+                }
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(top = 2.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(time(elapsed), style = style, color = timeColor)
+            AnimatedVisibility(
+                visible = scrubbing && abs(deltaMs) >= 1_000L,
+                enter = fadeIn(motionSpec(tween(140))) + scaleIn(motionSpec(tween(180, easing = GlassEase)), initialScale = 0.88f),
+                exit = fadeOut(motionSpec(tween(140))) + scaleOut(motionSpec(tween(140)), targetScale = 0.92f),
+            ) {
+                val sign = if (deltaMs >= 0L) "+" else "−"
+                Box(
+                    Modifier
+                        .glassFinish(GlassFinishRole.Tool, CircleShape, GlassBackdrop.AlreadyBlurred)
+                        .padding(horizontal = 10.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = "$sign${time(abs(deltaMs))}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.primary,
+                    )
+                }
+            }
+            if (length > 0) Text("−${time(length - elapsed)}", style = style, color = timeColor)
+        }
     }
 }

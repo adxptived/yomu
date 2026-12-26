@@ -95,6 +95,8 @@ import app.yomu.core.ui.components.CollapsibleSection
 import app.yomu.core.ui.components.ExpandVisibility
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.RefreshSpinIcon
+import app.yomu.core.ui.components.UndoRedoArrowIcon
 import app.yomu.core.ui.components.GlassTextField
 import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.LocalSettingsStyle
@@ -179,8 +181,9 @@ fun ReaderSettingsSheet(
                         modifier = Modifier.weight(1f),
                     )
                     if (canUndo) {
-                        GlassIconButton(onClick = viewModel::undoLastChange) {
-                            Icon(Icons.AutoMirrored.Filled.Undo, stringResource(R.string.rs_undo_change))
+                        var undoTrigger by remember { mutableIntStateOf(0) }
+                        GlassIconButton(onClick = { undoTrigger += 1; viewModel.undoLastChange() }) {
+                            UndoRedoArrowIcon(redo = false, trigger = undoTrigger, contentDescription = stringResource(R.string.rs_undo_change))
                         }
                     }
                 }
@@ -704,8 +707,9 @@ private fun TextSettings(s: TextReaderSettings, vm: ReaderViewModel, query: Stri
             { v -> vm.updateText { it.copy(overscrollChapterPull = v) } },
             summary = stringResource(R.string.rs_overscroll_pull_summary),
         )
-        YomuTextButton(onClick = { vm.resetTextLayout() }, modifier = Modifier.padding(start = Dimens.s, top = Dimens.s)) {
-            Icon(Icons.Default.RestartAlt, null, Modifier.size(18.dp))
+        var resetTrigger by remember { mutableIntStateOf(0) }
+        YomuTextButton(onClick = { resetTrigger += 1; vm.resetTextLayout() }, modifier = Modifier.padding(start = Dimens.s, top = Dimens.s)) {
+            RefreshSpinIcon(spinning = false, trigger = resetTrigger, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(Dimens.s))
             Text(stringResource(R.string.rs_reset_layout))
         }

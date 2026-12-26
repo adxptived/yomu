@@ -37,7 +37,11 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material3.Icon
 import app.yomu.core.ui.components.VisibilitySlashIcon
+import app.yomu.core.ui.components.AnimatedCountLabel
 import app.yomu.core.ui.components.PlayPauseMorphIcon
+import app.yomu.core.ui.components.TocSpreadIcon
+import app.yomu.core.ui.components.rememberActionMotion
+import androidx.compose.ui.graphics.graphicsLayer
 import app.yomu.core.ui.components.YomuProgressBar
 import app.yomu.core.ui.components.YomuListItem
 import androidx.compose.material3.MaterialTheme
@@ -210,23 +214,36 @@ internal fun SearchMatchBar(
             Modifier.glassFinish(GlassFinishRole.Dock, CircleShape, GlassBackdrop.AlreadyBlurred).heightIn(min = 56.dp).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            GlassIconButton(onClick = onPrev, enabled = canNavigateMatches) {
-                Icon(Icons.Default.KeyboardArrowUp, stringResource(R.string.reader_match_prev))
+            val prevMotion = rememberActionMotion()
+            val nextMotion = rememberActionMotion()
+            var listTrigger by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+            GlassIconButton(onClick = { prevMotion.play(); onPrev() }, enabled = canNavigateMatches) {
+                Icon(
+                    Icons.Default.KeyboardArrowUp,
+                    stringResource(R.string.reader_match_prev),
+                    Modifier.graphicsLayer { translationY = (-2.5).dp.toPx() * prevMotion.progress },
+                )
             }
             Column(Modifier.weight(1f).padding(horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    stringResource(R.string.reader_match_n_of, (state.active ?: 0) + 1, state.hits.size),
+                val activeIndex = (state.active ?: 0) + 1
+                AnimatedCountLabel(
+                    count = activeIndex,
+                    formatted = stringResource(R.string.reader_match_n_of, activeIndex, state.hits.size),
                     style = MaterialTheme.typography.labelLarge,
                 )
                 current.chapterTitle?.takeIf { it.isNotBlank() }?.let {
                     Text(it, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            GlassIconButton(onClick = onNext, enabled = canNavigateMatches) {
-                Icon(Icons.Default.KeyboardArrowDown, stringResource(R.string.reader_match_next))
+            GlassIconButton(onClick = { nextMotion.play(); onNext() }, enabled = canNavigateMatches) {
+                Icon(
+                    Icons.Default.KeyboardArrowDown,
+                    stringResource(R.string.reader_match_next),
+                    Modifier.graphicsLayer { translationY = 2.5.dp.toPx() * nextMotion.progress },
+                )
             }
-            GlassIconButton(onClick = onList) {
-                Icon(Icons.AutoMirrored.Filled.FormatListBulleted, stringResource(R.string.reader_match_list))
+            GlassIconButton(onClick = { listTrigger += 1; onList() }) {
+                TocSpreadIcon(trigger = listTrigger, contentDescription = stringResource(R.string.reader_match_list))
             }
             GlassIconButton(onClick = onClose) {
                 Icon(ActionIcons.Close, stringResource(R.string.reader_match_close))

@@ -43,7 +43,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.yomu.core.ui.components.FilterAdjustIcon
 import app.yomu.core.ui.components.FilterSheetBody
+import app.yomu.core.ui.components.VisibilitySlashIcon
 import app.yomu.core.ui.R as CoreR
 import app.yomu.core.ui.components.YomuSegmentedTab
 import app.yomu.core.ui.components.YomuSegmentedTabs
@@ -135,7 +137,13 @@ internal fun SourceFilterBar(
                 verticalArrangement = Arrangement.spacedBy(Dimens.xs),
             ) {
                 quickAction?.invoke()
-                if (!compact) ToolbarPill(Icons.Filled.FilterList, stringResource(R.string.source_filters), onClick = onOpenFilters, badge = filter.activeCount)
+                if (!compact) ToolbarPill(
+                    icon = Icons.Filled.FilterList,
+                    label = stringResource(R.string.source_filters),
+                    onClick = onOpenFilters,
+                    badge = filter.activeCount,
+                    leading = { FilterAdjustIcon(active = filter.activeCount > 0, modifier = Modifier.size(18.dp)) },
+                )
                 ToolbarPill(Icons.Filled.Translate, languagesSummary(langs), onClick = onOpenLanguages, badge = if (allLanguages || langs.size == 1) 0 else langs.size)
                 if (compact && (listing.excludedCount > 0 || listing.showingExcluded)) {
                     ToolbarPill(
@@ -143,6 +151,7 @@ internal fun SourceFilterBar(
                         label = stringResource(if (listing.showingExcluded) R.string.source_apply_filters else R.string.source_show_all),
                         onClick = onToggleExcluded,
                         badge = if (listing.showingExcluded) 0 else listing.excludedCount,
+                        leading = { VisibilitySlashIcon(hidden = listing.showingExcluded, modifier = Modifier.size(18.dp)) },
                     )
                 }
             }

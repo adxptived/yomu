@@ -35,17 +35,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.LocalOffer
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Block
@@ -53,20 +46,21 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.automirrored.outlined.LabelOff
 import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -87,21 +81,42 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.yomu.core.ui.components.ActionIcons
+import app.yomu.core.ui.components.AnimatedCheckIcon
+import app.yomu.core.ui.components.AnimatedCountLabel
+import app.yomu.core.ui.components.BookmarkAnimatedIcon
 import app.yomu.core.ui.components.CoverImage
+import app.yomu.core.ui.components.ExpressiveLoadingIndicator
+import app.yomu.core.ui.components.FilterAdjustIcon
+import app.yomu.core.ui.components.GlassBackdrop
 import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassPill
+import app.yomu.core.ui.components.LayersSpreadIcon
+import app.yomu.core.ui.components.LocalGlassPillInteraction
 import app.yomu.core.ui.components.LocalReduceMotion
+import app.yomu.core.ui.components.MoreActionIcon
 import app.yomu.core.ui.components.RecommendationsGuideDialog
+import app.yomu.core.ui.components.RefreshSpinIcon
+import app.yomu.core.ui.components.SettingsGroup
+import app.yomu.core.ui.components.SheetAction
+import app.yomu.core.ui.components.SheetRowDivider
 import app.yomu.core.ui.components.YomuCard
 import app.yomu.core.ui.components.YomuFilterChip
+import app.yomu.core.ui.components.YomuPullToRefresh
 import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.YomuSectionHeader
 import app.yomu.core.ui.components.YomuSegmentedTab
 import app.yomu.core.ui.components.YomuSegmentedTabs
 import app.yomu.core.ui.components.YomuSheet
 import app.yomu.core.ui.components.YomuTextButton
+import app.yomu.core.ui.components.actionChevronPress
+import app.yomu.core.ui.components.actionIconPress
+import app.yomu.core.ui.components.glassCardPress
+import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.navBarBottomPadding
+import app.yomu.core.ui.components.pressPulse
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.domain.catalog.GenreMatcher
 import app.yomu.domain.recommendations.EditionAvailability
@@ -130,25 +145,26 @@ internal fun RecommendationsTopControls(
     onOpenStream: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
+    var sourcesTrigger by remember { mutableIntStateOf(0) }
+    var settingsTrigger by remember { mutableIntStateOf(0) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(end = Dimens.l),
+            .padding(end = Dimens.m, top = 2.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
     ) {
         if (!collapsed) {
             GlassPill(
-                onClick = onOpenSourcePicker,
+                onClick = { sourcesTrigger += 1; onOpenSourcePicker() },
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = Dimens.m, vertical = Dimens.xs),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
                 ) {
-                    Icon(
-                        Icons.Filled.Layers,
-                        contentDescription = null,
+                    LayersSpreadIcon(
+                        trigger = sourcesTrigger,
                         modifier = Modifier.size(16.dp),
                     )
                     Text(
@@ -166,6 +182,8 @@ internal fun RecommendationsTopControls(
             GlassPill(
                 onClick = onOpenGenresEditor,
             ) {
+                val pillInteraction = LocalGlassPillInteraction.current
+                val iconMotion = if (pillInteraction != null) Modifier.actionIconPress(pillInteraction) else Modifier
                 Row(
                     modifier = Modifier.padding(horizontal = Dimens.m, vertical = Dimens.xs),
                     verticalAlignment = Alignment.CenterVertically,
@@ -174,7 +192,7 @@ internal fun RecommendationsTopControls(
                     Icon(
                         Icons.Filled.LocalOffer,
                         contentDescription = null,
-                        modifier = Modifier.size(15.dp),
+                        modifier = Modifier.size(15.dp).then(iconMotion),
                     )
                     Text(
                         text = if (activeGenresCount > 0) {
@@ -189,27 +207,33 @@ internal fun RecommendationsTopControls(
                 }
             }
             Spacer(Modifier.weight(1f))
-            GlassIconButton(onClick = onOpenSettings) {
-                Icon(
-                    Icons.Filled.Tune,
-                    contentDescription = stringResource(R.string.rec_settings_cd),
-                )
-            }
-        } else {
-            Spacer(Modifier.weight(1f))
-            if (streamAvailable) {
-                GlassIconButton(onClick = onOpenStream) {
-                    Icon(
-                        Icons.Filled.PlayArrow,
-                        contentDescription = stringResource(R.string.rec_stream_title),
+            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 40.dp) {
+                GlassIconButton(onClick = { settingsTrigger += 1; onOpenSettings() }) {
+                    FilterAdjustIcon(
+                        active = activeGenresCount > 0,
+                        trigger = settingsTrigger,
+                        contentDescription = stringResource(R.string.rec_settings_cd),
                     )
                 }
             }
-            GlassIconButton(onClick = onOpenSettings) {
-                Icon(
-                    Icons.Filled.Tune,
-                    contentDescription = stringResource(R.string.rec_settings_cd),
-                )
+        } else {
+            Spacer(Modifier.weight(1f))
+            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 40.dp) {
+                if (streamAvailable) {
+                    GlassIconButton(onClick = onOpenStream) {
+                        Icon(
+                            Icons.Filled.PlayArrow,
+                            contentDescription = stringResource(R.string.rec_stream_title),
+                        )
+                    }
+                }
+                GlassIconButton(onClick = { settingsTrigger += 1; onOpenSettings() }) {
+                    FilterAdjustIcon(
+                        active = activeGenresCount > 0,
+                        trigger = settingsTrigger,
+                        contentDescription = stringResource(R.string.rec_settings_cd),
+                    )
+                }
             }
         }
     }
@@ -343,7 +367,7 @@ internal fun RecommendationsTabContent(
                         .padding(top = topInset),
                     contentAlignment = Alignment.Center,
                 ) {
-                    CircularProgressIndicator()
+                    ExpressiveLoadingIndicator()
                 }
             }
             state.showFirstRunOnboarding -> {
@@ -370,7 +394,7 @@ internal fun RecommendationsTabContent(
                     state.tagPreferences.count { it.state == TagPreferenceState.EXCLUDED }
                 }
 
-                PullToRefreshBox(
+                YomuPullToRefresh(
                     isRefreshing = state.refreshing,
                     onRefresh = { viewModel.reloadSnapshot(softRotate = true) },
                     modifier = Modifier.fillMaxSize(),
@@ -446,7 +470,7 @@ internal fun RecommendationsTabContent(
                                         }
                                         GlassIconButton(onClick = viewModel::dismissProfileBanner) {
                                             Icon(
-                                                Icons.Filled.Close,
+                                                ActionIcons.Close,
                                                 contentDescription = stringResource(R.string.rec_close),
                                                 modifier = Modifier.size(18.dp),
                                             )
@@ -609,6 +633,7 @@ internal fun RecommendationsTabContent(
                                                 RecommendationGridTile(
                                                     item = item,
                                                     hideCovers = state.hideCovers,
+                                                    menuExpanded = actionsItem?.workIdentity == item.workIdentity,
                                                     onOpen = { viewModel.openVariant(item.primaryVariant, onOpenTitle, onOpenBook) },
                                                     onOpenMenu = { actionsItem = item },
                                                     modifier = Modifier.animateItem(),
@@ -626,6 +651,7 @@ internal fun RecommendationsTabContent(
                                     shelf = shelf,
                                     hideCovers = state.hideCovers,
                                     russian = russian,
+                                    activeMenuWorkIdentity = actionsItem?.workIdentity,
                                     onOpen = { item -> viewModel.openVariant(item.primaryVariant, onOpenTitle, onOpenBook) },
                                     onOpenMenu = { item -> actionsItem = item },
                                 )
@@ -953,10 +979,11 @@ private fun RecommendationModalSheets(
                             )
                         }
                         if (isCurrent) {
-                            Icon(
-                                Icons.Filled.Check,
+                            AnimatedCheckIcon(
+                                visible = true,
                                 contentDescription = stringResource(R.string.rec_state_selected),
                                 tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
                             )
                         }
                     }
@@ -973,21 +1000,16 @@ private fun RecommendationModalSheets(
     // Accessible card actions sheet (⋮ menu & long-press)
     actionsItem?.let { item ->
         YomuSheet(onDismiss = onDismissActions) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Dimens.l, vertical = Dimens.m),
-                verticalArrangement = Arrangement.spacedBy(Dimens.xxs),
-            ) {
-                Text(
-                    text = item.primaryVariant.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(bottom = Dimens.xs),
-                )
-                ActionSheetRow(
+            Text(
+                text = item.primaryVariant.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s),
+            )
+            SettingsGroup {
+                SheetAction(
                     icon = Icons.Outlined.Info,
                     label = stringResource(R.string.rec_why_here),
                     onClick = {
@@ -995,7 +1017,8 @@ private fun RecommendationModalSheets(
                         onShowWhy(item)
                     },
                 )
-                ActionSheetRow(
+                SheetRowDivider()
+                SheetAction(
                     icon = if (item.isAnchored) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                     label = stringResource(R.string.rec_action_more_like_this),
                     onClick = {
@@ -1003,7 +1026,8 @@ private fun RecommendationModalSheets(
                         viewModel.toggleAnchor(item)
                     },
                 )
-                ActionSheetRow(
+                SheetRowDivider()
+                SheetAction(
                     icon = Icons.Outlined.Block,
                     label = stringResource(R.string.rec_action_not_interested),
                     onClick = {
@@ -1012,7 +1036,8 @@ private fun RecommendationModalSheets(
                     },
                 )
                 if (item.primaryVariant.meaningfulGenres.isNotEmpty()) {
-                    ActionSheetRow(
+                    SheetRowDivider()
+                    SheetAction(
                         icon = Icons.AutoMirrored.Outlined.LabelOff,
                         label = stringResource(R.string.rec_action_hide_tag),
                         onClick = {
@@ -1022,7 +1047,8 @@ private fun RecommendationModalSheets(
                     )
                 }
                 if (!item.primaryVariant.isLocal) {
-                    ActionSheetRow(
+                    SheetRowDivider()
+                    SheetAction(
                         icon = if (item.isBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
                         label = stringResource(R.string.rec_action_bookmark),
                         onClick = {
@@ -1127,15 +1153,16 @@ private fun RecommendationHeroSection(
                 )
             }
             if (showShuffle) {
-                GlassPill(onClick = onShuffle) {
+                var shuffleTrigger by remember { mutableIntStateOf(0) }
+                GlassPill(onClick = { shuffleTrigger += 1; onShuffle() }) {
                     Row(
                         modifier = Modifier.padding(horizontal = Dimens.s, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Icon(
-                            Icons.Filled.Refresh,
-                            contentDescription = null,
+                        RefreshSpinIcon(
+                            spinning = false,
+                            trigger = shuffleTrigger,
                             modifier = Modifier.size(15.dp),
                         )
                         Text(
@@ -1149,9 +1176,8 @@ private fun RecommendationHeroSection(
 
         // Hero card
         YomuCard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onOpen),
+            onClick = onOpen,
+            modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
                 modifier = Modifier
@@ -1209,8 +1235,8 @@ private fun RecommendationHeroSection(
                     }
                     if (!variant.isLocal) {
                         GlassIconButton(onClick = onBookmark) {
-                            Icon(
-                                if (item.isBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                            BookmarkAnimatedIcon(
+                                bookmarked = item.isBookmarked,
                                 contentDescription = stringResource(R.string.rec_action_bookmark),
                                 tint = if (item.isBookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                             )
@@ -1240,6 +1266,8 @@ private fun RecommendationHeroSection(
                         onClick = if (item.variants.size > 1) onOpenEditions else onOpen,
                         modifier = Modifier.weight(1f, fill = false),
                     ) {
+                        val pillInteraction = LocalGlassPillInteraction.current
+                        val chevronMotion = if (pillInteraction != null) Modifier.actionChevronPress(pillInteraction) else Modifier
                         Row(
                             modifier = Modifier.padding(horizontal = Dimens.m, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -1253,9 +1281,9 @@ private fun RecommendationHeroSection(
                             )
                             if (item.variants.size > 1) {
                                 Icon(
-                                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    ActionIcons.ChevronRight,
                                     contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
+                                    modifier = Modifier.size(15.dp).then(chevronMotion),
                                 )
                             }
                         }
@@ -1279,17 +1307,24 @@ private fun RecommendationHeroSection(
 private fun RecommendationGridTile(
     item: RecommendationItem,
     hideCovers: Boolean,
+    menuExpanded: Boolean,
     onOpen: () -> Unit,
     onOpenMenu: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val variant = item.primaryVariant
     val menuDesc = stringResource(R.string.rec_tile_menu_cd, variant.title)
+    val tileInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val menuInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
 
     Column(
         modifier = modifier
             .width(112.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .pressPulse(tileInteraction, scaleOnPress = true, pulseShape = RoundedCornerShape(12.dp))
             .combinedClickable(
+                interactionSource = tileInteraction,
+                indication = null,
                 onClick = onOpen,
                 onLongClick = onOpenMenu,
             ),
@@ -1312,17 +1347,21 @@ private fun RecommendationGridTile(
                     .align(Alignment.TopEnd)
                     .size(36.dp)
                     .padding(4.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
-                    .clickable(role = Role.Button, onClick = onOpenMenu)
+                    .glassFinish(GlassFinishRole.Tool, CircleShape, GlassBackdrop.AlreadyBlurred)
+                    .clickable(
+                        interactionSource = menuInteraction,
+                        indication = null,
+                        role = Role.Button,
+                        onClick = onOpenMenu,
+                    )
                     .semantics { contentDescription = menuDesc },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    Icons.Filled.MoreVert,
+                MoreActionIcon(
+                    expanded = menuExpanded,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(16.dp).actionIconPress(menuInteraction),
                 )
             }
         }
@@ -1355,6 +1394,7 @@ private fun RecommendationShelfSection(
     shelf: RecommendationShelf,
     hideCovers: Boolean,
     russian: Boolean,
+    activeMenuWorkIdentity: String?,
     onOpen: (RecommendationItem) -> Unit,
     onOpenMenu: (RecommendationItem) -> Unit,
 ) {
@@ -1386,6 +1426,7 @@ private fun RecommendationShelfSection(
                 RecommendationGridTile(
                     item = item,
                     hideCovers = hideCovers,
+                    menuExpanded = activeMenuWorkIdentity == item.workIdentity,
                     onOpen = { onOpen(item) },
                     onOpenMenu = { onOpenMenu(item) },
                 )
@@ -1402,11 +1443,14 @@ private fun ForYouFeedEntryCard(
 ) {
     val previewItems = remember(queue) { queue.take(2) }
     val shape = RoundedCornerShape(20.dp)
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Surface(
         onClick = onOpenFeed,
+        interactionSource = interaction,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = Dimens.l),
+            .padding(horizontal = Dimens.l)
+            .glassCardPress(interaction),
         shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
@@ -1669,42 +1713,16 @@ private fun ExpandSearchConfirmSheet(
                     }
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                if (expanding) {
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
-                    }
-                } else {
-                    GlassButton(
-                        onClick = onConfirm,
-                        modifier = Modifier.fillMaxWidth(),
-                        accent = true,
-                    ) {
-                        Text(stringResource(R.string.rec_expand_confirm, plan.targets.size))
-                    }
+                GlassButton(
+                    onClick = onConfirm,
+                    modifier = Modifier.fillMaxWidth(),
+                    accent = true,
+                    loading = expanding,
+                ) {
+                    Text(stringResource(R.string.rec_expand_confirm, plan.targets.size))
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun ActionSheetRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = Dimens.s),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Dimens.m),
-    ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(text = label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
     }
 }
 

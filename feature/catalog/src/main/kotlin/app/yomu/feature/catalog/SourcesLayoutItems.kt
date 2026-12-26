@@ -8,6 +8,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.material3.LocalContentColor
 import app.yomu.core.ui.components.MoreActionIcon
+import app.yomu.core.ui.components.PinTiltIcon
+import app.yomu.core.ui.components.actionIconPress
 import app.yomu.core.ui.components.motionSpec
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -438,9 +440,9 @@ internal fun GroupedSourceRow(
                         }
                     }
                     GlassIconButton(onClick = onPin) {
-                        Icon(
-                            if (group.pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
-                            stringResource(if (group.pinned) R.string.source_unpin else R.string.source_pin),
+                        PinTiltIcon(
+                            pinned = group.pinned,
+                            contentDescription = stringResource(if (group.pinned) R.string.source_unpin else R.string.source_pin),
                             tint = if (group.pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -583,9 +585,9 @@ internal fun GroupedSourceCompactRow(
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 GlassIconButton(onClick = onPin) {
-                    Icon(
-                        if (group.pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
-                        stringResource(if (group.pinned) R.string.source_unpin else R.string.source_pin),
+                    PinTiltIcon(
+                        pinned = group.pinned,
+                        contentDescription = stringResource(if (group.pinned) R.string.source_unpin else R.string.source_pin),
                         modifier = Modifier.size(18.dp),
                         tint = if (group.pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -734,10 +736,10 @@ internal fun GroupedSourceCard(
                                     ),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Icon(
-                                    if (group.pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
-                                    stringResource(if (group.pinned) R.string.source_unpin else R.string.source_pin),
-                                    modifier = Modifier.size(17.dp),
+                                PinTiltIcon(
+                                    pinned = group.pinned,
+                                    contentDescription = stringResource(if (group.pinned) R.string.source_unpin else R.string.source_pin),
+                                    modifier = Modifier.size(17.dp).actionIconPress(pinInteraction),
                                     tint = if (group.pinned) glassAccentContentColor() else MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
@@ -761,7 +763,7 @@ internal fun GroupedSourceCard(
                                     MoreActionIcon(
                                         rowMenuOpen,
                                         stringResource(CoreR.string.more),
-                                        modifier = Modifier.size(17.dp),
+                                        modifier = Modifier.size(17.dp).actionIconPress(menuInteraction),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }

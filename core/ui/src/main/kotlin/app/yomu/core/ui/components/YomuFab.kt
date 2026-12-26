@@ -43,6 +43,7 @@ fun YomuFab(
     modifier: Modifier = Modifier,
     expanded: Boolean = true,
     backdrop: HazeState? = null,
+    iconContent: (@Composable () -> Unit)? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val reduce = LocalReduceMotion.current
@@ -63,7 +64,10 @@ fun YomuFab(
     ) {
         CompositionLocalProvider(LocalContentColor provides contentColor) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(icon, contentDescription = text, modifier = Modifier.size(24.dp))
+                Box(Modifier.size(24.dp).actionIconPress(interaction), contentAlignment = Alignment.Center) {
+                    if (iconContent != null) iconContent()
+                    else Icon(icon, contentDescription = text, modifier = Modifier.size(24.dp))
+                }
                 AnimatedVisibility(
                     visible = expanded,
                     enter = if (reduce) {

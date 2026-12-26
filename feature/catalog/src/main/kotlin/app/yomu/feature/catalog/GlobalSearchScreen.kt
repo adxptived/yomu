@@ -29,7 +29,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.runtime.mutableIntStateOf
+import app.yomu.core.ui.components.RefreshSpinIcon
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.widthIn
@@ -473,13 +474,16 @@ fun GlobalSearchScreen(
                                     if (r.loading || r.error != null) {
                                         MotionContent(r.loading, Modifier.size(48.dp), label = "source-retry") { loading ->
                                             if (loading) ExpressiveLoadingIndicator(Modifier.size(20.dp))
-                                            else GlassIconButton(enabled = !r.loading, onClick = { viewModel.retry(r.sourceId) }) {
-                                                Icon(ActionIcons.Refresh, stringResource(CoreR.string.retry))
+                                            else {
+                                                var retryTrigger by remember { mutableIntStateOf(0) }
+                                                GlassIconButton(enabled = !r.loading, onClick = { retryTrigger++; viewModel.retry(r.sourceId) }) {
+                                                    RefreshSpinIcon(spinning = false, trigger = retryTrigger, contentDescription = stringResource(CoreR.string.retry))
+                                                }
                                             }
                                         }
                                     }
                                     GlassIconButton(onClick = { onOpenSource(r.sourceId, activeQuery) }) {
-                                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(R.string.global_search_open_source))
+                                        Icon(ActionIcons.ChevronRight, stringResource(R.string.global_search_open_source))
                                     }
                                 }
                                 if (r.items.isNotEmpty()) {

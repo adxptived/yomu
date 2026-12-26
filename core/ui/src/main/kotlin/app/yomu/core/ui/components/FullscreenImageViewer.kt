@@ -27,8 +27,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import app.yomu.core.ui.theme.Dimens
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Download
@@ -199,20 +199,19 @@ fun FullscreenImageViewer(
                 }
             }
 
-            // Top bar: resolution pill + close button
+            // Top bar: resolution pill + close button aligned with standard topBarRow()
             Row(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .topBarRow()
                     .graphicsLayer { alpha = (1f - dismissProgress * 1.4f).coerceIn(0f, 1f) },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 resolution?.let { (w, h) ->
                     Box(
-                        modifier = Modifier.glassFinish(GlassFinishRole.Tool, CircleShape),
+                        modifier = Modifier.padding(start = Dimens.m).glassFinish(GlassFinishRole.Tool, CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(

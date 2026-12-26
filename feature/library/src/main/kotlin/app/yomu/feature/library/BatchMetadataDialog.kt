@@ -12,7 +12,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.runtime.mutableIntStateOf
+import app.yomu.core.ui.components.UndoRedoArrowIcon
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Icon
@@ -222,10 +223,12 @@ private fun BatchTextField(
         trailingIcon = when {
             cleared || (common != null && text.isBlank()) -> {
                 {
+                    var undoTrigger by remember { mutableIntStateOf(0) }
                     GlassIconButton(onClick = {
+                        undoTrigger++
                         onCleared(false)
                         onText(common.orEmpty())
-                    }) { Icon(Icons.AutoMirrored.Filled.Undo, stringResource(R.string.library_batch_keep)) }
+                    }) { UndoRedoArrowIcon(redo = false, trigger = undoTrigger, contentDescription = stringResource(R.string.library_batch_keep)) }
                 }
             }
             mixed || text.isNotEmpty() -> {

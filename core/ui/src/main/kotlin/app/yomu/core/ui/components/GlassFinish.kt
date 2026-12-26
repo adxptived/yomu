@@ -507,7 +507,7 @@ fun Modifier.glassAccent(shape: Shape = CircleShape): Modifier = glassTinted(gla
 fun glassAccentContentColor(): Color = glassLens().ink
 
 @Composable
-internal fun glassAccentOverlay(): Color = glassLens().tint
+fun glassAccentOverlay(): Color = glassLens().tint
 
 @Composable
 fun glassAccentTint(captured: Boolean = false): Color = glassLens().contactColor(captured = captured)
@@ -652,10 +652,17 @@ fun GlassButton(
                     done -> 2
                     else -> 0
                 }
+                val labelAlpha = androidx.compose.animation.core.animateFloatAsState(
+                    targetValue = if (stateKey == 0) 1f else 0f,
+                    animationSpec = motionSpec(androidx.compose.animation.core.tween(YomuMotion.CONTENT_ENTER_MS, easing = GlassEase)),
+                    label = "glass-button-label-alpha",
+                )
                 Box(contentAlignment = Alignment.Center) {
                     // Keep the label measured invisibly while loading/done so button width never jumps.
                     androidx.compose.foundation.layout.Row(
-                        modifier = Modifier.graphicsLayer { alpha = if (stateKey == 0) 1f else 0f },
+                        modifier = Modifier
+                            .graphicsLayer { alpha = labelAlpha.value }
+                            .then(if (effectiveEnabled) Modifier.actionIconPress(interaction) else Modifier),
                         verticalAlignment = Alignment.CenterVertically,
                         content = content,
                     )
@@ -663,7 +670,7 @@ fun GlassButton(
                         MotionContent(targetState = stateKey, label = "glass-button-state") { state ->
                             when (state) {
                                 1 -> ExpressiveLoadingIndicator(Modifier.size(18.dp))
-                                2 -> Icon(ActionIcons.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                                2 -> AnimatedCheckIcon(visible = true, modifier = Modifier.size(18.dp))
                                 else -> Unit
                             }
                         }

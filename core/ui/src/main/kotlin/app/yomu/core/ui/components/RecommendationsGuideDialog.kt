@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -72,11 +73,12 @@ fun RecommendationsGuideDialog(
                         .statusBarsPadding()
                         .navigationBarsPadding(),
                 ) {
-                    // Clean single header
+                    // Clean single header aligned with TopAppBar height & right action inset
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = Dimens.l, vertical = Dimens.s),
+                            .heightIn(min = TopBarHeight)
+                            .padding(start = Dimens.l, end = Dimens.xs),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
@@ -90,7 +92,7 @@ fun RecommendationsGuideDialog(
                         )
                         GlassIconButton(onClick = onDismiss) {
                             Icon(
-                                Icons.Filled.Close,
+                                ActionIcons.Close,
                                 contentDescription = stringResource(R.string.close),
                             )
                         }

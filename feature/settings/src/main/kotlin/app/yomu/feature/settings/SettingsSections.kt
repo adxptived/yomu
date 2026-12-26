@@ -46,7 +46,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -97,6 +96,8 @@ import app.yomu.core.network.TrafficCategory
 import app.yomu.core.network.TrafficMeter
 import app.yomu.core.ui.components.YomuFilterChip
 import app.yomu.core.ui.components.ActionIcons
+import app.yomu.core.ui.components.AnimatedCheckIcon
+import app.yomu.core.ui.components.ExpressiveSlider
 import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassFinishRole
@@ -529,7 +530,7 @@ private fun ThemeModeCards(selected: String, accent: Accent, custom: Long, amole
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (isSelected) Icon(ActionIcons.Check, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                    if (isSelected) AnimatedCheckIcon(visible = true, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
                     Text(
                         stringResource(label),
                         style = MaterialTheme.typography.labelMedium,
@@ -574,7 +575,7 @@ private fun AppIconPicker(icons: List<LauncherIcon>, selected: String, onSelect:
                         Box(
                             Modifier.size(18.dp).clip(CircleShape).background(yomuAccentContainerColor()),
                             contentAlignment = Alignment.Center,
-                        ) { Icon(ActionIcons.Check, null, Modifier.size(12.dp), tint = yomuAccentContentColor()) }
+                        ) { AnimatedCheckIcon(visible = true, modifier = Modifier.size(12.dp), tint = yomuAccentContentColor()) }
                     }
                 }
                 Text(
@@ -713,7 +714,7 @@ private fun AccentPicker(selected: Accent, custom: Long, amoled: Boolean, dimmed
                 ) {
                     if (a == Accent.CUSTOM) Box(Modifier.size(24.dp).clip(CircleShape).background(color))
                     when {
-                        isSelected && a != Accent.CUSTOM -> Icon(ActionIcons.Check, null, tint = markOn(color))
+                        isSelected && a != Accent.CUSTOM -> AnimatedCheckIcon(visible = true, modifier = Modifier.size(22.dp), tint = markOn(color))
                         // Yomu's own palette carries its mark: 読 ("read").
                         a == Accent.YOMU -> Text("読", color = markOn(color), fontFamily = FontFamily.Serif, style = MaterialTheme.typography.titleMedium)
                     }
@@ -767,12 +768,15 @@ private fun GradientSlider(
             Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
             Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         }
-        Slider(
+        ExpressiveSlider(
             value = value,
             onValueChange = onChange,
             onValueChangeFinished = onDone,
             valueRange = range,
-            track = { Box(Modifier.fillMaxWidth().height(14.dp).clip(CircleShape).background(brush)) },
+            valueLabel = { label },
+            showValueBadge = false,
+            trackBrush = brush,
+            trackHeight = 14.dp,
             modifier = Modifier.semantics { contentDescription = title },
         )
     }

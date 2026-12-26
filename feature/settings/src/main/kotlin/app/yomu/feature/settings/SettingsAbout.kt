@@ -26,7 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import app.yomu.core.ui.components.actionChevronPress
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BugReport
@@ -549,7 +549,7 @@ internal fun UpdateCard(version: String, ready: Boolean, onClick: () -> Unit) {
                         color = colors.onSurfaceVariant,
                     )
                 }
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = colors.onSurfaceVariant)
+                Icon(ActionIcons.ChevronRight, null, tint = colors.onSurfaceVariant)
             }
         }
     }
@@ -636,6 +636,7 @@ internal fun AboutHeader(version: String, code: Long, onClick: (() -> Unit)? = n
         else runCatching { context.packageManager.getApplicationIcon(context.packageName).toBitmap(192, 192).asImageBitmap() }.getOrNull()
     }
     val modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s)
+    val interaction = remember { MutableInteractionSource() }
     val content: @Composable () -> Unit = {
         Row(Modifier.padding(Dimens.l), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.l)) {
             if (picked != null) {
@@ -653,11 +654,10 @@ internal fun AboutHeader(version: String, code: Long, onClick: (() -> Unit)? = n
                 if (onClick == null) Text(stringResource(R.string.set_about_tagline), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(stringResource(R.string.set_about_by, ProjectLinks.AUTHOR), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (onClick != null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (onClick != null) Icon(ActionIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.actionChevronPress(interaction))
         }
     }
     if (onClick != null) {
-        val interaction = remember { MutableInteractionSource() }
         Surface(
             onClick = onClick,
             interactionSource = interaction,

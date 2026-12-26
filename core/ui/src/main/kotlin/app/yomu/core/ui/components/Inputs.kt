@@ -41,7 +41,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -274,7 +273,7 @@ fun FilterChipsRow(items: List<ChipItem>, modifier: Modifier = Modifier, content
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     val icon = if (item.selected) ActionIcons.Check else item.icon
-                    icon?.let { Icon(it, null, Modifier.size(18.dp)) }
+                    icon?.let { Icon(it, null, Modifier.size(18.dp).selectionLift(item.selected)) }
                     Text(
                         item.label,
                         style = MaterialTheme.typography.labelLarge.copy(
@@ -566,9 +565,9 @@ fun SheetAction(
         }
         if (showChevron && !destructive) {
             Icon(
-                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                ActionIcons.ChevronRight,
                 contentDescription = null,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(16.dp).actionChevronPress(interaction),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -798,7 +797,12 @@ fun PreferenceItem(
         if (trailing != null) {
             trailing()
         } else if (LocalSettingsStyle.current && onClick != null && showChevron) {
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(
+                ActionIcons.ChevronRight,
+                null,
+                Modifier.size(16.dp).then(if (enabled) Modifier.actionChevronPress(interaction) else Modifier),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -806,23 +810,30 @@ fun PreferenceItem(
 @Composable
 fun PreferenceSwitch(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, summary: String? = null, icon: ImageVector? = null, enabled: Boolean = true) {
     val haptic = rememberHaptic()
+    val interaction = remember { MutableInteractionSource() }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = if (LocalSettingsStyle.current) 4.dp else 0.dp)
             .clip(RoundedCornerShape(16.dp))
             .heightIn(min = if (LocalSettingsStyle.current) 60.dp else 56.dp)
-            .toggleable(value = checked, enabled = enabled, role = Role.Switch) { haptic.toggle(it); onCheckedChange(it) }
+            .toggleable(
+                value = checked,
+                enabled = enabled,
+                role = Role.Switch,
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+            ) { haptic.toggle(it); onCheckedChange(it) }
             .padding(horizontal = if (LocalSettingsStyle.current) Dimens.s else Dimens.l, vertical = Dimens.m),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(if (LocalSettingsStyle.current) Dimens.m else Dimens.l),
     ) {
-        if (icon != null) PrefIcon(icon, enabled, Modifier.selectionLift(checked))
+        if (icon != null) PrefIcon(icon, enabled, Modifier.selectionLift(checked).actionIconPress(interaction))
         Column(Modifier.weight(1f)) {
             Text(title, style = preferenceTitleStyle(), color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.4f))
             if (!summary.isNullOrBlank()) {
                 Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.5f))
             }
         }
-        YomuSwitch(checked = checked, onCheckedChange = null, enabled = enabled)
+        YomuSwitch(checked = checked, onCheckedChange = null, enabled = enabled, interactionSource = interaction)
     }
 }
 

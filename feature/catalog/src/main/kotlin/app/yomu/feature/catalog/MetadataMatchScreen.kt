@@ -38,7 +38,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import app.yomu.core.ui.components.AnimatedCheckIcon
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.YomuTextButton
 import app.yomu.core.ui.components.ExpressiveLoadingIndicator
@@ -304,7 +304,7 @@ private fun MetadataQuery(
         trailing = {
             if (canSearch) {
                 GlassIconButton(onClick = { onSearch(query) }) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(R.string.metadata_match_search),
+                    Icon(ActionIcons.ChevronRight, stringResource(R.string.metadata_match_search),
                         tint = MaterialTheme.colorScheme.primary)
                 }
             }
@@ -564,8 +564,8 @@ private fun MetadataResultRow(item: ExternalMetadata, current: Boolean, enabled:
             MetadataSecondaryText(item, maxLines = 1)
             if (current) Text(stringResource(R.string.metadata_current), style = MaterialTheme.typography.labelMedium, color = colors.primary)
         }
-        if (current) Icon(ActionIcons.Check, null, tint = colors.primary)
-        else Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(R.string.metadata_preview), tint = colors.onSurfaceVariant)
+        if (current) AnimatedCheckIcon(visible = true, tint = colors.primary)
+        else Icon(ActionIcons.ChevronRight, stringResource(R.string.metadata_preview), tint = colors.onSurfaceVariant)
     }
 }
 

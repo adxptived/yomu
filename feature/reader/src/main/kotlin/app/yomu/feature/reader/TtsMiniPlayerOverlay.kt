@@ -16,14 +16,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Headphones
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.UnfoldLess
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -47,16 +43,19 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.yomu.core.ui.components.AnimatedCountLabel
 import app.yomu.core.ui.components.AudioWaveIcon
 import app.yomu.core.ui.components.GlassBackdrop
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.MotionContent
 import app.yomu.core.ui.components.PlayPauseMorphIcon
 import app.yomu.core.ui.components.LocalReduceMotion
+import app.yomu.core.ui.components.YomuFab
 import app.yomu.core.ui.components.YomuFilterChip
 import app.yomu.core.ui.components.YomuMotion
 import app.yomu.core.ui.components.glassFinish
-import app.yomu.core.ui.components.glassFinishedPress
+import app.yomu.core.ui.components.rememberActionMotion
 import app.yomu.core.ui.components.rememberHaptic
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -93,10 +92,12 @@ fun TtsMiniPlayerOverlay(
 
     if (collapsed) {
         val upThresholdPx = with(density) { 36.dp.toPx() }
-        val interaction = remember { MutableInteractionSource() }
-        FloatingActionButton(
+        val ttsLabel = stringResource(R.string.reader_tts)
+        YomuFab(
+            text = ttsLabel,
+            icon = Icons.Default.Headphones,
             onClick = onExpand,
-            interactionSource = interaction,
+            expanded = false,
             modifier = modifier
                 .padding(12.dp)
                 .pointerInput(Unit) {
@@ -115,19 +116,21 @@ fun TtsMiniPlayerOverlay(
                         dragY += dragAmount
                         if (dragY < -12f) change.consume()
                     }
+                },
+            iconContent = {
+                MotionContent(targetState = playing, label = "tts-fab-icon") { isPlaying ->
+                    if (isPlaying) {
+                        AudioWaveIcon(active = true, contentDescription = ttsLabel)
+                    } else {
+                        Icon(
+                            Icons.Default.Headphones,
+                            contentDescription = ttsLabel,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
-                .glassFinishedPress(interaction, GlassFinishRole.Tool, GlassBackdrop.AlreadyBlurred),
-            shape = CircleShape,
-            elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
-            containerColor = Color.Transparent,
-            contentColor = if (playing) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-        ) {
-            if (playing) {
-                AudioWaveIcon(active = true, contentDescription = stringResource(R.string.reader_tts))
-            } else {
-                Icon(Icons.Default.Headphones, stringResource(R.string.reader_tts))
-            }
-        }
+            },
+        )
         return
     }
     val dragOffset = remember { Animatable(0f) }
@@ -238,7 +241,11 @@ fun TtsMiniPlayerOverlay(
                 Column(Modifier.weight(1f).padding(start = 8.dp)) {
                     Text(chapterTitle, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (progress.second > 0) {
-                        Text(stringResource(R.string.tts_sentence_progress, progress.first, progress.second), style = MaterialTheme.typography.labelMedium)
+                        AnimatedCountLabel(
+                            count = progress.first,
+                            formatted = stringResource(R.string.tts_sentence_progress, progress.first, progress.second),
+                            style = MaterialTheme.typography.labelMedium,
+                        )
                     }
                 }
                 GlassIconButton(onClick = onSettings) { Icon(Icons.Default.Headphones, stringResource(R.string.reader_tts)) }
@@ -269,8 +276,14 @@ fun TtsMiniPlayerOverlay(
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                GlassIconButton(onClick = onPrevious, enabled = progress.first > 1) {
-                    Icon(Icons.Default.SkipPrevious, stringResource(R.string.tts_previous_sentence))
+                val prevMotion = rememberActionMotion()
+                val nextMotion = rememberActionMotion()
+                GlassIconButton(onClick = { prevMotion.play(); onPrevious() }, enabled = progress.first > 1) {
+                    Icon(
+                        Icons.Default.SkipPrevious,
+                        stringResource(R.string.tts_previous_sentence),
+                        Modifier.graphicsLayer { translationX = (-3).dp.toPx() * prevMotion.progress },
+                    )
                 }
                 GlassIconButton(onClick = onPlayPause) {
                     PlayPauseMorphIcon(
@@ -278,8 +291,12 @@ fun TtsMiniPlayerOverlay(
                         contentDescription = stringResource(if (playing) R.string.tts_pause else R.string.tts_play),
                     )
                 }
-                GlassIconButton(onClick = onNext, enabled = progress.first in 1 until progress.second) {
-                    Icon(Icons.Default.SkipNext, stringResource(R.string.tts_next_sentence))
+                GlassIconButton(onClick = { nextMotion.play(); onNext() }, enabled = progress.first in 1 until progress.second) {
+                    Icon(
+                        Icons.Default.SkipNext,
+                        stringResource(R.string.tts_next_sentence),
+                        Modifier.graphicsLayer { translationX = 3.dp.toPx() * nextMotion.progress },
+                    )
                 }
                 GlassIconButton(onClick = onStop) { Icon(Icons.Default.Stop, stringResource(R.string.tts_stop)) }
             }

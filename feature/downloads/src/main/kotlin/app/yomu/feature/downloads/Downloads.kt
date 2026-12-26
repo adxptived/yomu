@@ -3,6 +3,7 @@ package app.yomu.feature.downloads
 import app.yomu.core.ui.components.PlayPauseMorphIcon
 import app.yomu.core.ui.components.MoreActionIcon
 import app.yomu.core.ui.components.ExpandVisibility
+import app.yomu.core.ui.components.RefreshSpinIcon
 import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -666,8 +667,12 @@ private fun DownloadRow(item: DownloadItem, vm: DownloadsViewModel, label: Strin
                                 )
                             }
                         }
-                        DownloadStatus.FAILED ->
-                            GlassIconButton(onClick = { vm.resume(listOf(item)) }) { Icon(ActionIcons.Refresh, stringResource(CoreR.string.retry)) }
+                        DownloadStatus.FAILED -> {
+                            var retryTrigger by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+                            GlassIconButton(onClick = { retryTrigger += 1; vm.resume(listOf(item)) }) {
+                                RefreshSpinIcon(spinning = false, trigger = retryTrigger, contentDescription = stringResource(CoreR.string.retry))
+                            }
+                        }
                         else -> Unit
                     }
                 },
@@ -893,7 +898,10 @@ private fun AudioRow(d: AudioDownload, vm: DownloadsViewModel, modifier: Modifie
             leadingContent = { Icon(Icons.Outlined.Headphones, null) },
             trailingContent = {
                 if (failed) {
-                    GlassIconButton(onClick = { vm.retryAudio(d.entry.bookId) }) { Icon(ActionIcons.Refresh, stringResource(CoreR.string.retry)) }
+                    var retryTrigger by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+                    GlassIconButton(onClick = { retryTrigger += 1; vm.retryAudio(d.entry.bookId) }) {
+                        RefreshSpinIcon(spinning = false, trigger = retryTrigger, contentDescription = stringResource(CoreR.string.retry))
+                    }
                 } else {
                     GlassIconButton(onClick = { vm.cancelAudio(d.entry.bookId) }) { Icon(ActionIcons.Close, stringResource(R.string.downloads_cancel)) }
                 }

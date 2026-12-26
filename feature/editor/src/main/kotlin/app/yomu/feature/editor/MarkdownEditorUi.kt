@@ -108,11 +108,15 @@ import app.yomu.core.ui.components.MoreActionIcon
 import app.yomu.core.ui.components.RequireWebView
 import app.yomu.core.ui.components.SearchCloseMorphIcon
 import app.yomu.core.ui.components.SearchField
+import app.yomu.core.ui.components.UndoRedoArrowIcon
+import app.yomu.core.ui.components.VisibilitySlashIcon
 import app.yomu.core.ui.components.WebViewLocaleFix
 import app.yomu.core.ui.components.YomuDropdownMenu
 import app.yomu.core.ui.components.YomuMenuItem
 import app.yomu.core.ui.components.YomuProgressBar
 import app.yomu.core.ui.components.YomuSnackbarHost
+import app.yomu.core.ui.components.actionIconPress
+import app.yomu.core.ui.components.pressPulse
 import app.yomu.core.ui.components.YomuTextButton
 import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.navEdgeBackdrop
@@ -611,14 +615,16 @@ private fun MarkdownFloatingDock(
         backdrop = GlassBackdrop.Capture(backdrop),
         onAction = onPreview,
         action = {
-            Icon(
-                imageVector = Icons.Default.Visibility,
+            VisibilitySlashIcon(
+                hidden = false,
                 contentDescription = stringResource(R.string.editor_md_tab_preview),
                 tint = scheme.onSurface,
                 modifier = Modifier.size(22.dp),
             )
         },
     ) {
+        var undoTrigger by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+        var redoTrigger by remember { androidx.compose.runtime.mutableIntStateOf(0) }
         Row(
             Modifier
                 .fillMaxWidth()
@@ -630,13 +636,15 @@ private fun MarkdownFloatingDock(
                 icon = Icons.AutoMirrored.Filled.Undo,
                 label = stringResource(CoreR.string.undo),
                 enabled = canUndo,
-                onClick = onUndo,
+                onClick = { undoTrigger += 1; onUndo() },
+                glyph = { tint -> UndoRedoArrowIcon(redo = false, trigger = undoTrigger, tint = tint, modifier = Modifier.size(20.dp)) },
             )
             DockIconAction(
                 icon = Icons.AutoMirrored.Filled.Redo,
                 label = stringResource(R.string.editor_redo),
                 enabled = canRedo,
-                onClick = onRedo,
+                onClick = { redoTrigger += 1; onRedo() },
+                glyph = { tint -> UndoRedoArrowIcon(redo = true, trigger = redoTrigger, tint = tint, modifier = Modifier.size(20.dp)) },
             )
             VerticalDivider(
                 Modifier
@@ -741,17 +749,30 @@ private fun DockIconAction(
     icon: ImageVector,
     label: String,
     enabled: Boolean = true,
+    glyph: (@Composable (Color) -> Unit)? = null,
     onClick: () -> Unit,
 ) {
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val tint = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
     Box(
         modifier = Modifier
             .size(40.dp)
             .clip(CircleShape)
-            .clickable(enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick),
+            .pressPulse(interaction, enabled = enabled, scaleOnPress = true, pulseShape = CircleShape)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClickLabel = label,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(20.dp))
+        Box(if (enabled) Modifier.actionIconPress(interaction) else Modifier, contentAlignment = Alignment.Center) {
+            if (glyph != null) glyph(tint)
+            else Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(20.dp))
+        }
     }
 }
 

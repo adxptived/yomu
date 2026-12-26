@@ -181,13 +181,21 @@ fun <T> OptionTiles(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(Dimens.xs, Alignment.CenterVertically),
                         ) {
-                            Box(Modifier.heightIn(min = 28.dp), contentAlignment = Alignment.Center) {
+                            val iconTint by animateColorAsState(
+                                targetValue = if (isSelected) scheme.primary else scheme.onSurfaceVariant,
+                                animationSpec = motionSpec(tween(YomuMotion.SELECTION_COLOR_MS, easing = GlassEase)),
+                                label = "tile-icon-tint",
+                            )
+                            Box(
+                                Modifier.heightIn(min = 28.dp).selectionLift(isSelected).actionIconPress(interaction),
+                                contentAlignment = Alignment.Center,
+                            ) {
                                 when {
                                     o.preview != null -> o.preview.invoke(isSelected)
                                     o.icon != null -> Icon(
                                         o.icon,
                                         contentDescription = null,
-                                        tint = if (isSelected) scheme.primary else scheme.onSurfaceVariant,
+                                        tint = iconTint,
                                         modifier = Modifier.size(26.dp).rotate(o.iconRotation),
                                     )
                                 }
@@ -220,10 +228,20 @@ fun ColorSwatches(
     OptionTiles(
         options = options.map { (argb, label, key) ->
             TileOption(key, label, preview = { isSelected ->
+                val borderW by androidx.compose.animation.core.animateDpAsState(
+                    targetValue = if (isSelected) 2.5.dp else 1.dp,
+                    animationSpec = motionSpec(tween(YomuMotion.SELECTION_COLOR_MS, easing = GlassEase)),
+                    label = "swatch-border-w",
+                )
+                val borderColor by animateColorAsState(
+                    targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                    animationSpec = motionSpec(tween(YomuMotion.SELECTION_COLOR_MS, easing = GlassEase)),
+                    label = "swatch-border-color",
+                )
                 Surface(
                     shape = androidx.compose.foundation.shape.CircleShape,
                     color = Color(argb),
-                    border = BorderStroke(if (isSelected) 2.dp else 1.dp, if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline),
+                    border = BorderStroke(borderW, borderColor),
                     modifier = Modifier.size(28.dp),
                 ) {}
             })

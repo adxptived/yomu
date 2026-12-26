@@ -42,7 +42,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Extension
@@ -1422,7 +1421,7 @@ private fun LazyListScope.installedTab(
                 }
             } else {
                 GlassIconButton(onClick = { onOpen(ext) }) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(R.string.ext_source_settings))
+                    Icon(ActionIcons.ChevronRight, stringResource(R.string.ext_source_settings))
                 }
             }
         }
@@ -2234,7 +2233,7 @@ private fun ExtensionSourceRow(
         },
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                Icon(ActionIcons.ChevronRight, contentDescription = null)
                 Box {
                     GlassIconButton(onClick = { showMenu = true }) { MoreActionIcon(expanded = showMenu, contentDescription = stringResource(CoreR.string.more)) }
                     YomuDropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {

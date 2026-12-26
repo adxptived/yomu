@@ -131,7 +131,7 @@ fun PillTabRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                tab.icon?.let { Icon(it, null, Modifier.size(18.dp), tint = fg) }
+                tab.icon?.let { Icon(it, null, Modifier.size(18.dp).selectionLift(isSelected), tint = fg) }
                 Text(
                     tab.label,
                     style = MaterialTheme.typography.labelLarge.copy(
@@ -162,11 +162,14 @@ fun PillTabRow(
                     .semantics { addLabel?.let { contentDescription = it }; role = Role.Button },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(ActionIcons.Add, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(ActionIcons.Add, null, Modifier.size(20.dp).actionIconPress(addInteraction), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
 }
+
+/** Interaction source of the enclosing [GlassPill], so icons inside react to presses without adding a second target. */
+val LocalGlassPillInteraction = androidx.compose.runtime.compositionLocalOf<MutableInteractionSource?> { null }
 
 /** One outline for the fill, selection and ripple. Keep Material touch padding outside the glass. */
 @OptIn(ExperimentalFoundationApi::class)
@@ -210,7 +213,10 @@ fun GlassPill(
             .then(clickMod),
         contentAlignment = Alignment.Center,
     ) {
-        CompositionLocalProvider(LocalContentColor provides contentColor) { content() }
+        CompositionLocalProvider(
+            LocalContentColor provides contentColor,
+            LocalGlassPillInteraction provides source,
+        ) { content() }
     }
 }
 
@@ -224,13 +230,17 @@ fun ToolbarPill(icon: ImageVector, label: String, onClick: () -> Unit, modifier:
         accent = active,
         modifier = modifier,
     ) {
+        val pillInteraction = LocalGlassPillInteraction.current
+        val iconMotion = if (pillInteraction != null) Modifier.actionIconPress(pillInteraction) else Modifier
         Row(
             Modifier.yomuAnimateContentSize(YomuMotion.SELECTION_MOVE_MS)
                 .padding(start = Dimens.m, end = if (active) Dimens.s else Dimens.l, top = Dimens.s, bottom = Dimens.s),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            if (leading != null) leading() else Icon(icon, null, Modifier.size(18.dp))
+            Box(iconMotion, contentAlignment = Alignment.Center) {
+                if (leading != null) leading() else Icon(icon, null, Modifier.size(18.dp))
+            }
             Text(label, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (active) {
                 val ink = LocalContentColor.current
@@ -266,7 +276,9 @@ fun CircleIconButton(
         contentColor = if (highlighted) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = modifier.minimumInteractiveComponentSize().size(size).semantics { this.contentDescription = contentDescription },
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        val pillInteraction = LocalGlassPillInteraction.current
+        val iconMotion = if (pillInteraction != null) Modifier.actionIconPress(pillInteraction) else Modifier
+        Box(iconMotion, contentAlignment = Alignment.Center) {
             if (glyph != null) glyph() else Icon(icon, null, Modifier.size(if (size >= Dimens.touch) 22.dp else 20.dp))
         }
     }
@@ -279,9 +291,11 @@ fun RemovableChip(label: String, onRemove: () -> Unit, removeLabel: String = str
         onClick = onRemove,
         modifier = Modifier.semantics { contentDescription = "$label, $removeLabel" },
     ) {
+        val pillInteraction = LocalGlassPillInteraction.current
+        val iconMotion = if (pillInteraction != null) Modifier.actionIconPress(pillInteraction) else Modifier
         Row(Modifier.padding(start = Dimens.m, end = Dimens.s), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.xs)) {
             Text(label, Modifier.widthIn(max = 220.dp), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Icon(ActionIcons.Close, null, Modifier.size(16.dp))
+            Icon(ActionIcons.Close, null, Modifier.size(16.dp).then(iconMotion))
         }
     }
 }

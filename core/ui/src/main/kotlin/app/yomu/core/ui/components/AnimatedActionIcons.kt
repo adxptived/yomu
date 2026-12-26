@@ -32,8 +32,10 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -65,9 +67,31 @@ fun Modifier.actionIconPress(source: InteractionSource): Modifier {
     }
 }
 
+/** Gently nudges a trailing chevron in the reading direction while its parent row or pill is pressed. */
+@Composable
+fun Modifier.actionChevronPress(source: InteractionSource): Modifier {
+    if (LocalReduceMotion.current) return this
+    val pressed by source.collectIsPressedAsState()
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val shift = animateFloatAsState(
+        targetValue = if (pressed) 1f else 0f,
+        animationSpec = if (pressed) tween(YomuMotion.PRESS_DOWN_MS, easing = GlassEase) else YomuMotion.pressReturnSpring(),
+        label = "action-chevron-press",
+    )
+    return drawWithContent {
+        val v = shift.value
+        if (v == 0f) {
+            drawContent()
+        } else {
+            val dx = (if (rtl) -2.4.dp else 2.4.dp).toPx() * v
+            translate(left = dx) { this@drawWithContent.drawContent() }
+        }
+    }
+}
+
 /** A change of selection lifts the glyph without moving the text or measuring the row again. */
 @Composable
-internal fun Modifier.selectionLift(selected: Boolean): Modifier {
+fun Modifier.selectionLift(selected: Boolean): Modifier {
     if (LocalReduceMotion.current) return this
     val phase = animateMotionFloat(if (selected) 1f else 0f, "selection-lift")
     return drawWithContent {
@@ -954,5 +978,316 @@ fun SettingsGearSpinIcon(
             drawPath(teeth, tint, style = stroke)
         }
         drawCircle(tint, radius = 3.2f * u, center = center, style = stroke)
+    }
+}
+
+/** Checkmark that smoothly draws its stroke via PathMeasure (`380 ms`, [YomuMotion.IconEase]). */
+@Composable
+fun AnimatedCheckIcon(
+    visible: Boolean = true,
+    modifier: Modifier = Modifier,
+    contentDescription: String? = null,
+    tint: Color = LocalContentColor.current,
+) {
+    val reduce = LocalReduceMotion.current
+    val progress = remember(reduce) { Animatable(if (visible && reduce) 1f else 0f) }
+    LaunchedEffect(visible, reduce) {
+        val target = if (visible) 1f else 0f
+        if (reduce) {
+            progress.snapTo(target)
+        } else {
+            progress.animateTo(target, tween(380, easing = YomuMotion.IconEase))
+        }
+    }
+    val checkPath = remember { Path() }
+    val segment = remember { Path() }
+    val measure = remember { PathMeasure() }
+    Canvas(modifier.size(24.dp).a11y(contentDescription)) {
+        val p = progress.value
+        if (p <= 0.01f) return@Canvas
+        val u = size.minDimension / GRID
+        val stroke = Stroke(STROKE * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        checkPath.reset()
+        checkPath.moveTo(4f * u, 12.2f * u)
+        checkPath.lineTo(9.3f * u, 17.5f * u)
+        checkPath.lineTo(20f * u, 6.5f * u)
+        measure.setPath(checkPath, false)
+        segment.reset()
+        measure.getSegment(0f, measure.length * p, segment, true)
+        drawPath(segment, tint, style = stroke)
+    }
+}
+
+/** Push-pin icon that tilts upright, dips into place and fills smoothly when [pinned] toggles (`460 ms`). */
+@Composable
+fun PinTiltIcon(
+    pinned: Boolean,
+    modifier: Modifier = Modifier,
+    contentDescription: String? = null,
+    tint: Color = LocalContentColor.current,
+) {
+    val reduce = LocalReduceMotion.current
+    val t by animateFloatAsState(
+        targetValue = if (pinned) 1f else 0f,
+        animationSpec = motionSpec(tween(YomuMotion.ICON_MORPH_MS, easing = YomuMotion.IconEase)),
+        label = "pin-tilt",
+    )
+    val dip = remember { Animatable(1f) }
+    val prev = remember { booleanArrayOf(pinned) }
+    LaunchedEffect(pinned) {
+        val changed = prev[0] != pinned
+        prev[0] = pinned
+        if (reduce || !changed) {
+            dip.snapTo(1f)
+            return@LaunchedEffect
+        }
+        dip.snapTo(0f)
+        dip.animateTo(1f, tween(440, easing = LinearEasing))
+    }
+    val head = remember { Path() }
+    Canvas(modifier.size(24.dp).a11y(contentDescription)) {
+        val u = size.minDimension / GRID
+        val stroke = Stroke(STROKE * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val angle = lerpF(38f, 0f, t)
+        val dy = (if (pinned) 1.8f else -1.2f) * u * velvetGesture(dip.value, 0.2f)
+        rotate(angle, pivot = Offset(12f * u, 14f * u)) {
+            translate(top = dy) {
+                head.reset()
+                head.moveTo(8f * u, 4.5f * u)
+                head.lineTo(16f * u, 4.5f * u)
+                head.lineTo(15f * u, 10.5f * u)
+                head.lineTo(17.5f * u, 13.5f * u)
+                head.lineTo(6.5f * u, 13.5f * u)
+                head.lineTo(9f * u, 10.5f * u)
+                head.close()
+                if (t > 0.01f) {
+                    drawPath(head, tint.copy(alpha = tint.alpha * t))
+                }
+                drawPath(head, tint, style = stroke)
+                drawLine(tint, Offset(12f * u, 13.5f * u), Offset(12f * u, 20.5f * u), STROKE * u, StrokeCap.Round)
+            }
+        }
+    }
+}
+
+/** Curved Undo / Redo arrow that arcs gently on tap (`420 ms`). */
+@Composable
+fun UndoRedoArrowIcon(
+    redo: Boolean,
+    trigger: Int,
+    modifier: Modifier = Modifier,
+    contentDescription: String? = null,
+    tint: Color = LocalContentColor.current,
+) {
+    val reduce = LocalReduceMotion.current
+    val phase = remember { Animatable(1f) }
+    LaunchedEffect(trigger) {
+        if (!reduce && trigger > 0) {
+            phase.snapTo(0f)
+            phase.animateTo(1f, tween(420, easing = LinearEasing))
+        }
+    }
+    val arc = remember { Path() }
+    Canvas(modifier.size(24.dp).a11y(contentDescription)) {
+        val u = size.minDimension / GRID
+        val stroke = Stroke(STROKE * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val dir = if (redo) 1f else -1f
+        val swing = dir * 24f * velvetGesture(phase.value, 0.22f)
+        rotate(swing, pivot = Offset(12f * u, 14f * u)) {
+            if (redo) {
+                arc.reset()
+                arc.moveTo(19.5f * u, 9.5f * u)
+                arc.lineTo(10.5f * u, 9.5f * u)
+                arc.cubicTo(6.2f * u, 9.5f * u, 4f * u, 12f * u, 4f * u, 15.2f * u)
+                arc.cubicTo(4f * u, 17.8f * u, 6.2f * u, 19.5f * u, 9f * u, 19.5f * u)
+                drawPath(arc, tint, style = stroke)
+                drawLine(tint, Offset(15.5f * u, 5.5f * u), Offset(19.5f * u, 9.5f * u), STROKE * u, StrokeCap.Round)
+                drawLine(tint, Offset(15.5f * u, 13.5f * u), Offset(19.5f * u, 9.5f * u), STROKE * u, StrokeCap.Round)
+            } else {
+                arc.reset()
+                arc.moveTo(4.5f * u, 9.5f * u)
+                arc.lineTo(13.5f * u, 9.5f * u)
+                arc.cubicTo(17.8f * u, 9.5f * u, 20f * u, 12f * u, 20f * u, 15.2f * u)
+                arc.cubicTo(20f * u, 17.8f * u, 17.8f * u, 19.5f * u, 15f * u, 19.5f * u)
+                drawPath(arc, tint, style = stroke)
+                drawLine(tint, Offset(8.5f * u, 5.5f * u), Offset(4.5f * u, 9.5f * u), STROKE * u, StrokeCap.Round)
+                drawLine(tint, Offset(8.5f * u, 13.5f * u), Offset(4.5f * u, 9.5f * u), STROKE * u, StrokeCap.Round)
+            }
+        }
+    }
+}
+
+/** Padlock whose shackle lifts smoothly when unlocked and latches shut when [locked] (`400 ms`). */
+@Composable
+fun LockLatchIcon(
+    locked: Boolean,
+    modifier: Modifier = Modifier,
+    contentDescription: String? = null,
+    tint: Color = LocalContentColor.current,
+) {
+    val reduce = LocalReduceMotion.current
+    val t by animateFloatAsState(
+        targetValue = if (locked) 1f else 0f,
+        animationSpec = motionSpec(tween(400, easing = YomuMotion.IconEase)),
+        label = "lock-latch",
+    )
+    val bump = remember { Animatable(1f) }
+    val prev = remember { booleanArrayOf(locked) }
+    LaunchedEffect(locked) {
+        val changed = prev[0] != locked
+        prev[0] = locked
+        if (reduce || !changed) {
+            bump.snapTo(1f)
+            return@LaunchedEffect
+        }
+        bump.snapTo(0f)
+        bump.animateTo(1f, tween(380, easing = LinearEasing))
+    }
+    val shackle = remember { Path() }
+    Canvas(modifier.size(24.dp).a11y(contentDescription)) {
+        val u = size.minDimension / GRID
+        val stroke = Stroke(STROKE * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val openLift = (1f - t) * 2.4f * u
+        val openSwing = (1f - t) * -18f
+        val bodyDy = (if (locked) 1.0f else -0.8f) * u * velvetGesture(bump.value, 0.2f)
+        translate(top = bodyDy) {
+            // Shackle pivoting around its left stem
+            rotate(openSwing, pivot = Offset(8.5f * u, 10.5f * u)) {
+                translate(top = -openLift) {
+                    shackle.reset()
+                    shackle.moveTo(8.5f * u, 11f * u)
+                    shackle.lineTo(8.5f * u, 7.8f * u)
+                    shackle.cubicTo(8.5f * u, 5.2f * u, 10f * u, 3.8f * u, 12f * u, 3.8f * u)
+                    shackle.cubicTo(14f * u, 3.8f * u, 15.5f * u, 5.2f * u, 15.5f * u, 7.8f * u)
+                    shackle.lineTo(15.5f * u, lerpF(9.2f, 11f, t) * u)
+                    drawPath(shackle, tint, style = stroke)
+                }
+            }
+            // Body
+            drawRoundRect(
+                color = tint,
+                topLeft = Offset(5.5f * u, 11f * u),
+                size = Size(13f * u, 9.5f * u),
+                cornerRadius = CornerRadius(2.4f * u),
+                style = stroke,
+            )
+            // Keyhole dot
+            drawCircle(tint, radius = lerpF(1.1f, 1.5f, t) * u, center = Offset(12f * u, 15.6f * u))
+        }
+    }
+}
+
+/** Auto-scroll cue that morphs smoothly between double downward chevrons and active pause bars (`440 ms`). */
+@Composable
+fun AutoScrollIcon(
+    active: Boolean,
+    modifier: Modifier = Modifier,
+    contentDescription: String? = null,
+    tint: Color = LocalContentColor.current,
+) {
+    val t by animateFloatAsState(
+        targetValue = if (active) 1f else 0f,
+        animationSpec = motionSpec(tween(440, easing = YomuMotion.IconEase)),
+        label = "auto-scroll-morph",
+    )
+    val drift = if (active && repeatingMotionEnabled()) {
+        rememberInfiniteTransition(label = "auto-scroll-drift").animateFloat(
+            0f, 1f, infiniteRepeatable(tween(1200, easing = LinearEasing), RepeatMode.Reverse), label = "drift",
+        )
+    } else null
+    Canvas(modifier.size(24.dp).a11y(contentDescription)) {
+        val u = size.minDimension / GRID
+        val stroke = Stroke(STROKE * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        if (t < 0.99f) {
+            val a = 1f - t
+            val shift = t * 2f * u
+            // Top chevron
+            drawLine(tint.copy(alpha = tint.alpha * a), Offset(7f * u, (7.5f + shift) * u), Offset(12f * u, (12f + shift) * u), STROKE * u, StrokeCap.Round)
+            drawLine(tint.copy(alpha = tint.alpha * a), Offset(17f * u, (7.5f + shift) * u), Offset(12f * u, (12f + shift) * u), STROKE * u, StrokeCap.Round)
+            // Bottom chevron
+            drawLine(tint.copy(alpha = tint.alpha * a), Offset(7f * u, (13f + shift) * u), Offset(12f * u, (17.5f + shift) * u), STROKE * u, StrokeCap.Round)
+            drawLine(tint.copy(alpha = tint.alpha * a), Offset(17f * u, (13f + shift) * u), Offset(12f * u, (17.5f + shift) * u), STROKE * u, StrokeCap.Round)
+        }
+        if (t > 0.01f) {
+            val pulse = 1f + 0.06f * ((drift?.value ?: 0.5f) - 0.5f)
+            scale(pulse, pulse, pivot = center) {
+                val halfH = lerpF(2f, 6.5f, t) * u
+                drawLine(tint.copy(alpha = tint.alpha * t), Offset(8.5f * u, center.y - halfH), Offset(8.5f * u, center.y + halfH), STROKE * 1.25f * u, StrokeCap.Round)
+                drawLine(tint.copy(alpha = tint.alpha * t), Offset(15.5f * u, center.y - halfH), Offset(15.5f * u, center.y + halfH), STROKE * 1.25f * u, StrokeCap.Round)
+            }
+        }
+    }
+}
+
+/** Search magnifier that gently tilts and pulses on tap (`420 ms`). */
+@Composable
+fun SearchLensNudgeIcon(
+    trigger: Int,
+    modifier: Modifier = Modifier,
+    contentDescription: String? = null,
+    tint: Color = LocalContentColor.current,
+) {
+    val reduce = LocalReduceMotion.current
+    val phase = remember { Animatable(1f) }
+    LaunchedEffect(trigger) {
+        if (!reduce && trigger > 0) {
+            phase.snapTo(0f)
+            phase.animateTo(1f, tween(420, easing = LinearEasing))
+        }
+    }
+    Canvas(modifier.size(24.dp).a11y(contentDescription)) {
+        val u = size.minDimension / GRID
+        val g = velvetGesture(phase.value, 0.22f)
+        rotate(-14f * g, pivot = Offset(10.4f * u, 10.4f * u)) {
+            scale(1f + 0.08f * g, 1f + 0.08f * g, pivot = Offset(10.4f * u, 10.4f * u)) {
+                drawCircle(tint, radius = 7.1f * u, center = Offset(10.4f * u, 10.4f * u), style = Stroke(STROKE * u))
+                drawLine(tint, Offset(15.5f * u, 15.5f * u), Offset(20.8f * u, 20.8f * u), STROKE * u, StrokeCap.Round)
+            }
+        }
+    }
+}
+
+/** Three stacked layers whose top & bottom planes gently separate on tap (`420 ms`). */
+@Composable
+fun LayersSpreadIcon(
+    trigger: Int,
+    modifier: Modifier = Modifier,
+    contentDescription: String? = null,
+    tint: Color = LocalContentColor.current,
+) {
+    val reduce = LocalReduceMotion.current
+    val phase = remember { Animatable(1f) }
+    LaunchedEffect(trigger) {
+        if (!reduce && trigger > 0) {
+            phase.snapTo(0f)
+            phase.animateTo(1f, tween(420, easing = LinearEasing))
+        }
+    }
+    val topPlane = remember { Path() }
+    val midPlane = remember { Path() }
+    val botPlane = remember { Path() }
+    Canvas(modifier.size(24.dp).a11y(contentDescription)) {
+        val u = size.minDimension / GRID
+        val stroke = Stroke(STROKE * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val spread = 1.8f * u * velvetGesture(phase.value, 0.2f)
+        topPlane.reset()
+        topPlane.moveTo(12f * u, 3.8f * u - spread)
+        topPlane.lineTo(20.5f * u, 8.2f * u - spread)
+        topPlane.lineTo(12f * u, 12.6f * u - spread)
+        topPlane.lineTo(3.5f * u, 8.2f * u - spread)
+        topPlane.close()
+        drawPath(topPlane, tint, style = stroke)
+
+        midPlane.reset()
+        midPlane.moveTo(3.5f * u, 12.5f * u)
+        midPlane.lineTo(12f * u, 16.9f * u)
+        midPlane.lineTo(20.5f * u, 12.5f * u)
+        drawPath(midPlane, tint, style = stroke)
+
+        botPlane.reset()
+        botPlane.moveTo(3.5f * u, 16.5f * u + spread)
+        botPlane.lineTo(12f * u, 20.9f * u + spread)
+        botPlane.lineTo(20.5f * u, 16.5f * u + spread)
+        drawPath(botPlane, tint, style = stroke)
     }
 }

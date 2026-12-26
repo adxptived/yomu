@@ -17,8 +17,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -235,27 +233,35 @@ fun YomuSectionHeader(
                         .padding(horizontal = 9.dp, vertical = 3.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = badgeText,
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            fontFeatureSettings = "tnum",
-                        ),
-                        color = if (accentBadge) glassAccentContentColor()
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                    val badgeStyle = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = "tnum",
                     )
+                    val badgeColor = if (accentBadge) glassAccentContentColor()
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+                    if (countLabel == null && count != null) {
+                        AnimatedCounter(count = count, style = badgeStyle, color = badgeColor)
+                    } else {
+                        Text(
+                            text = badgeText,
+                            style = badgeStyle,
+                            color = badgeColor,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }
         if (actionLabel != null && onAction != null) {
             GlassPill(onClick = onAction) {
+                val pillInteraction = LocalGlassPillInteraction.current
+                val chevronMotion = if (pillInteraction != null) Modifier.actionChevronPress(pillInteraction) else Modifier
                 Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(actionLabel, style = MaterialTheme.typography.labelLarge, maxLines = 1)
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        imageVector = ActionIcons.ChevronRight,
                         contentDescription = null,
-                        modifier = Modifier.padding(start = Dimens.xs).size(18.dp),
+                        modifier = Modifier.padding(start = Dimens.xs).size(16.dp).then(chevronMotion),
                     )
                 }
             }

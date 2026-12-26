@@ -902,8 +902,14 @@ private fun PageError(error: Throwable?, color: Color, onRetry: () -> Unit, onMe
         if (!detail.isNullOrBlank()) {
             Text(detail, color = color.copy(alpha = 0.75f), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
         }
-        YomuSecondaryButton(onClick = onRetry, modifier = Modifier.padding(top = 16.dp).heightIn(min = 48.dp)) {
-            Icon(ActionIcons.Refresh, null, tint = color, modifier = Modifier.padding(end = 8.dp))
+        var retryTrigger by remember { mutableIntStateOf(0) }
+        YomuSecondaryButton(onClick = { retryTrigger += 1; onRetry() }, modifier = Modifier.padding(top = 16.dp).heightIn(min = 48.dp)) {
+            app.yomu.core.ui.components.RefreshSpinIcon(
+                spinning = false,
+                trigger = retryTrigger,
+                tint = color,
+                modifier = Modifier.padding(end = 8.dp).size(18.dp),
+            )
             Text(stringResource(app.yomu.core.ui.R.string.retry), color = color)
         }
     }

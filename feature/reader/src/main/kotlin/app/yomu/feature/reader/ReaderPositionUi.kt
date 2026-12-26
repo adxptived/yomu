@@ -84,15 +84,21 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.common.TimeFormat
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.ui.components.ActionIcons
+import app.yomu.core.ui.components.AnimatedCountLabel
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassBackdrop
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTextField
+import app.yomu.core.ui.components.UndoRedoArrowIcon
 import app.yomu.core.ui.components.YomuDialog
+import app.yomu.core.ui.components.YomuMotion
 import app.yomu.core.ui.components.YomuOptions
 import app.yomu.core.ui.components.YomuSecondaryButton
+import app.yomu.core.ui.components.actionIconPress
 import app.yomu.core.ui.components.glassFinish
+import app.yomu.core.ui.components.motionSpec
+import app.yomu.core.ui.components.pressPulse
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
 import org.koin.compose.koinInject
@@ -135,7 +141,11 @@ internal fun PageChip(
                 }
             } else Icon(Icons.Outlined.AutoStories, null, Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
-            Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            if (spread != null) {
+                Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            } else {
+                AnimatedCountLabel(count = page.coerceAtLeast(1), formatted = label, style = MaterialTheme.typography.labelLarge)
+            }
         }
     }
 }
@@ -151,7 +161,9 @@ internal fun ReaderPositionButton(
         modifier.glassBarControl(interaction, GlassFinishRole.Tool)
             .clickable(interaction, glassIndication(), role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { content() }
+    ) {
+        Box(Modifier.actionIconPress(interaction), contentAlignment = Alignment.Center) { content() }
+    }
 }
 
 /** Destination shown beside the active page slider while the thumb is dragged. */
@@ -215,8 +227,9 @@ internal fun JumpBackChip(page: Int, onBack: () -> Unit, onDismiss: () -> Unit, 
         modifier.padding(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        GlassButton(onClick = onBack, modifier = Modifier.weight(1f, fill = false)) {
-            Icon(Icons.AutoMirrored.Filled.Undo, null, Modifier.size(18.dp))
+        var backTrigger by remember { mutableIntStateOf(0) }
+        GlassButton(onClick = { backTrigger += 1; onBack() }, modifier = Modifier.weight(1f, fill = false)) {
+            UndoRedoArrowIcon(redo = false, trigger = backTrigger, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Text(if (page > 0) stringResource(R.string.reader_jump_back, page) else stringResource(R.string.reader_jump_back_generic))
         }
@@ -289,11 +302,23 @@ internal fun GoToPageDialog(
                                 val current = index + 1 == page
                                 val label = stringResource(R.string.reader_page_n, index + 1)
                                 val shape = MaterialTheme.shapes.small
+                                val thumbInteraction = remember(index) { MutableInteractionSource() }
+                                val borderW by androidx.compose.animation.core.animateDpAsState(
+                                    targetValue = if (current) 2.dp else 0.dp,
+                                    animationSpec = motionSpec(androidx.compose.animation.core.tween(YomuMotion.SELECTION_MARK_MS, easing = YomuMotion.IconEase)),
+                                    label = "thumb-border",
+                                )
                                 Box(
                                     Modifier.width(62.dp).height(92.dp).clip(shape)
-                                        .selectable(current, role = Role.Button) { if (!byPercent) onPage(index + 1) }
+                                        .pressPulse(thumbInteraction, scaleOnPress = true, pulseShape = shape)
+                                        .selectable(
+                                            selected = current,
+                                            interactionSource = thumbInteraction,
+                                            indication = null,
+                                            role = Role.Button,
+                                        ) { if (!byPercent) onPage(index + 1) }
                                         .semantics { contentDescription = label }
-                                        .then(if (current) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
+                                        .then(if (borderW > 0.dp) Modifier.border(borderW, MaterialTheme.colorScheme.primary, shape) else Modifier)
                                         .padding(3.dp),
                                 ) {
                                     thumbnail(index)

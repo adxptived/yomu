@@ -1,8 +1,11 @@
 package app.yomu.core.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,7 +29,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,7 +45,6 @@ import androidx.compose.ui.graphics.Brush
 import app.yomu.core.ui.theme.yomuAccentContainerColor
 import app.yomu.core.ui.theme.yomuAccentContentColor
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
@@ -247,7 +248,12 @@ fun BookGridItem(
     readLabel: String? = null,
     infoLabel: String? = null,
 ) {
-    val border = if (selected || highlighted) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.small) else Modifier
+    val borderWidth by animateDpAsState(
+        targetValue = if (selected || highlighted) 3.dp else 0.dp,
+        animationSpec = motionSpec(tween(YomuMotion.SELECTION_MARK_MS, easing = YomuMotion.IconEase)),
+        label = "book-grid-border",
+    )
+    val border = if (borderWidth > 0.dp) Modifier.border(borderWidth, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.small) else Modifier
     val split = onInfoClick != null
     // A long press starts the selection: the cover answers the hold with a small, local shrink and returns on release.
     val interaction = remember { MutableInteractionSource() }
@@ -282,14 +288,11 @@ fun BookGridItem(
         ) {
             CoverImage(cover, title, coverModifier.fillMaxWidth().then(border))
             if (progress > 0f && progress < 1f) {
-                val displayed = animateMotionFloat(progress.coerceIn(0f, 1f), "cover-progress")
-                LinearProgressIndicator(
-                    progress = { displayed.value },
-                    strokeCap = StrokeCap.Round,
+                YomuProgressBar(
+                    progress = progress,
                     trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    gapSize = 0.dp,
-                    drawStopIndicator = {},
-                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp),
+                    height = 4.dp,
+                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
                 )
             }
             if (badge != null) {
@@ -302,13 +305,28 @@ fun BookGridItem(
                         .padding(horizontal = 7.dp, vertical = 2.dp),
                 )
             }
-            if (selectionMode || finished) {
+            val markScale by animateFloatAsState(
+                targetValue = if (selectionMode || finished) 1f else 0f,
+                animationSpec = motionSpec(tween(YomuMotion.SELECTION_MARK_MS, easing = YomuMotion.IconEase)),
+                label = "book-grid-mark",
+            )
+            if (markScale > 0.01f) {
                 val checked = if (selectionMode) selected else finished
+                val markTint by animateColorAsState(
+                    targetValue = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    animationSpec = motionSpec(tween(YomuMotion.SELECTION_COLOR_MS, easing = GlassEase)),
+                    label = "book-grid-mark-tint",
+                )
                 Icon(
                     if (checked) Icons.Default.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
                     contentDescription = null,
-                    tint = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = markTint,
                     modifier = Modifier.align(Alignment.TopEnd).padding(4.dp)
+                        .graphicsLayer {
+                            alpha = markScale
+                            scaleX = markScale
+                            scaleY = markScale
+                        }
                         .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(50)).size(22.dp),
                 )
             }
@@ -373,11 +391,16 @@ fun BookListItem(
     readLabel: String? = null,
     infoLabel: String? = null,
 ) {
-    val bg = when {
-        selected -> MaterialTheme.colorScheme.secondaryContainer
-        highlighted -> MaterialTheme.colorScheme.surfaceContainerHigh
-        else -> Color.Transparent
-    }
+    val bg by animateColorAsState(
+        targetValue = when {
+            selected -> MaterialTheme.colorScheme.secondaryContainer
+            highlighted -> MaterialTheme.colorScheme.surfaceContainerHigh
+            else -> Color.Transparent
+        },
+        animationSpec = motionSpec(tween(YomuMotion.SELECTION_COLOR_MS, easing = GlassEase)),
+        label = "book-list-bg",
+    )
+    val interaction = remember { MutableInteractionSource() }
     val split = onInfoClick != null
     Row(
         modifier
@@ -385,7 +408,15 @@ fun BookListItem(
             .background(bg)
             .then(
                 if (split) Modifier else Modifier
-                    .combinedClickable(onClickLabel = readLabel, role = Role.Button, onClick = onClick, onLongClick = onLongClick)
+                    .pressPulse(interaction, scaleOnPress = false)
+                    .combinedClickable(
+                        interactionSource = interaction,
+                        indication = LocalIndication.current,
+                        onClickLabel = readLabel,
+                        role = Role.Button,
+                        onClick = onClick,
+                        onLongClick = onLongClick,
+                    )
                     .semantics(mergeDescendants = true) {
                         contentDescription = listOfNotNull(title, subtitle?.takeIf { it.isNotBlank() }, meta?.takeIf { it.isNotBlank() }).joinToString(", ")
                         this.selected = selected
@@ -397,11 +428,16 @@ fun BookListItem(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (selectionMode) {
+            val markTint by animateColorAsState(
+                targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                animationSpec = motionSpec(tween(YomuMotion.SELECTION_COLOR_MS, easing = GlassEase)),
+                label = "book-list-mark-tint",
+            )
             Icon(
                 if (selected) Icons.Default.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
                 contentDescription = null,
-                tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(24.dp),
+                tint = markTint,
+                modifier = Modifier.size(24.dp).selectionLift(selected),
             )
         }
         CoverImage(
@@ -427,14 +463,11 @@ fun BookListItem(
             if (!subtitle.isNullOrBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             if (!meta.isNullOrBlank()) Text(meta, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             if (progress > 0f) {
-                val displayed = animateMotionFloat(progress.coerceIn(0f, 1f), "cover-progress")
-                LinearProgressIndicator(
-                    progress = { displayed.value },
-                    strokeCap = StrokeCap.Round,
+                YomuProgressBar(
+                    progress = progress,
                     trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    gapSize = 0.dp,
-                    drawStopIndicator = {},
-                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(4.dp),
+                    height = 4.dp,
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                 )
             }
         }

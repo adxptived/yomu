@@ -2,11 +2,8 @@ package app.yomu.feature.catalog
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -32,17 +29,9 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -77,12 +66,28 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import app.yomu.core.ui.components.ActionIcons
+import app.yomu.core.ui.components.BookmarkAnimatedIcon
 import app.yomu.core.ui.components.CoverImage
+import app.yomu.core.ui.components.GlassBackdrop
 import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.GlassEase
+import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
-import app.yomu.core.ui.components.GlassPill
+import app.yomu.core.ui.components.HeartFillAnimatedIcon
+import app.yomu.core.ui.components.LayersSpreadIcon
 import app.yomu.core.ui.components.LocalReduceMotion
+import app.yomu.core.ui.components.MoreActionIcon
+import app.yomu.core.ui.components.YomuMotion
 import app.yomu.core.ui.components.YomuSecondaryButton
+import app.yomu.core.ui.components.actionIconPress
+import app.yomu.core.ui.components.glassAccentContentColor
+import app.yomu.core.ui.components.glassAccentOverlay
+import app.yomu.core.ui.components.glassFinishedPress
+import app.yomu.core.ui.components.glassIndication
+import app.yomu.core.ui.components.motionSpec
+import app.yomu.core.ui.components.topBarRow
+import app.yomu.core.ui.components.yomuAnimateContentSize
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.domain.recommendations.RecommendationItem
 import app.yomu.source.SourceContent
@@ -200,18 +205,17 @@ internal fun RecommendationsStreamScreen(
                     }
                 }
 
-                // Minimal top overlay bar: clean Back button only (Prev/Next only when reduceMotion is active)
+                // Minimal top overlay bar aligned with standard TopAppBar / topBarRow() geometry
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = Dimens.l, vertical = Dimens.s),
+                        .topBarRow(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     GlassIconButton(onClick = onClose) {
                         Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
+                            ActionIcons.Back,
                             contentDescription = stringResource(R.string.rec_close),
                         )
                     }
@@ -418,7 +422,7 @@ private fun StreamItemPage(
                             maxLines = if (descExpanded) 10 else 4,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
-                                .animateContentSize(animationSpec = tween(220))
+                                .yomuAnimateContentSize(YomuMotion.SELECTION_MOVE_MS)
                                 .clickable { descExpanded = !descExpanded },
                         )
                     }
@@ -463,43 +467,49 @@ private fun StreamItemPage(
                     }
                 }
 
-                // Right vertical action rail (48dp accessible targets)
+                // Right vertical action rail (48dp accessible Liquid Glass targets with velvet animated icons)
                 Column(
                     verticalArrangement = Arrangement.spacedBy(Dimens.s),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
+                    var editionsTrigger by remember { androidx.compose.runtime.mutableIntStateOf(0) }
                     StreamRailButton(
-                        icon = if (item.isBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
                         contentDescription = stringResource(R.string.rec_action_bookmark),
                         highlighted = item.isBookmarked,
                         onClick = onBookmark,
-                    )
+                    ) { tint ->
+                        BookmarkAnimatedIcon(bookmarked = item.isBookmarked, tint = tint)
+                    }
                     StreamRailButton(
-                        icon = if (item.isAnchored) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                         contentDescription = stringResource(R.string.rec_action_more_like_this),
                         highlighted = item.isAnchored,
                         onClick = onToggleAnchor,
-                    )
+                    ) { tint ->
+                        HeartFillAnimatedIcon(filled = item.isAnchored, tint = tint)
+                    }
                     StreamRailButton(
-                        icon = Icons.Filled.Close,
                         contentDescription = stringResource(R.string.rec_action_not_interested),
                         highlighted = false,
                         onClick = onHide,
-                    )
+                    ) { tint ->
+                        Icon(ActionIcons.Close, contentDescription = null, tint = tint)
+                    }
                     if (item.variants.size > 1) {
                         StreamRailButton(
-                            icon = Icons.Filled.Layers,
                             contentDescription = stringResource(R.string.rec_editions_count, item.variants.size),
                             highlighted = false,
-                            onClick = onShowEditions,
-                        )
+                            onClick = { editionsTrigger += 1; onShowEditions() },
+                        ) { tint ->
+                            LayersSpreadIcon(trigger = editionsTrigger, tint = tint)
+                        }
                     }
                     StreamRailButton(
-                        icon = Icons.Filled.MoreVert,
                         contentDescription = stringResource(R.string.rec_action_more),
                         highlighted = false,
                         onClick = onShowMore,
-                    )
+                    ) { tint ->
+                        MoreActionIcon(expanded = false, contentDescription = null, tint = tint)
+                    }
                 }
             }
         }
@@ -508,47 +518,45 @@ private fun StreamItemPage(
 
 @Composable
 private fun StreamRailButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
     contentDescription: String,
     highlighted: Boolean,
     onClick: () -> Unit,
+    iconContent: @Composable (tint: Color) -> Unit,
 ) {
-    val reduceMotion = LocalReduceMotion.current
-    val bgColor by animateColorAsState(
-        targetValue = if (highlighted) MaterialTheme.colorScheme.primaryContainer
-        else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f),
-        animationSpec = tween(if (reduceMotion) 0 else 200),
+    val interaction = remember { MutableInteractionSource() }
+    val accentOverlay = glassAccentOverlay()
+    val tintOverlay by animateColorAsState(
+        targetValue = if (highlighted) accentOverlay else Color.Transparent,
+        animationSpec = motionSpec(tween(YomuMotion.SELECTION_COLOR_MS, easing = GlassEase)),
         label = "stream-rail-bg",
     )
+    val accentInk = glassAccentContentColor()
     val tintColor by animateColorAsState(
-        targetValue = if (highlighted) MaterialTheme.colorScheme.onPrimaryContainer
-        else MaterialTheme.colorScheme.onSurface,
-        animationSpec = tween(if (reduceMotion) 0 else 200),
+        targetValue = if (highlighted) accentInk else MaterialTheme.colorScheme.onSurface,
+        animationSpec = motionSpec(tween(YomuMotion.SELECTION_COLOR_MS, easing = GlassEase)),
         label = "stream-rail-tint",
-    )
-    val iconScale by animateFloatAsState(
-        targetValue = if (highlighted) 1.14f else 1f,
-        animationSpec = if (reduceMotion) tween(0) else spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "stream-rail-scale",
     )
     Box(
         modifier = Modifier
             .size(48.dp)
-            .clip(CircleShape)
-            .background(bgColor)
-            .clickable(role = Role.Button, onClick = onClick)
+            .glassFinishedPress(
+                interaction = interaction,
+                role = GlassFinishRole.Tool,
+                backdrop = GlassBackdrop.AlreadyBlurred,
+                tintOverlay = tintOverlay,
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = glassIndication(),
+                role = Role.Button,
+                onClick = onClick,
+            )
             .semantics { this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = tintColor,
-            modifier = Modifier.scale(iconScale),
-        )
+        Box(Modifier.actionIconPress(interaction), contentAlignment = Alignment.Center) {
+            iconContent(tintColor)
+        }
     }
 }
 

@@ -30,6 +30,7 @@ import app.yomu.core.ui.components.ExpressiveLoadingIndicator
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.EditorActionBar
 import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.UndoRedoArrowIcon
 import app.yomu.core.ui.components.YomuDropdownMenu
 import app.yomu.core.ui.components.YomuMenuItem
 import app.yomu.core.ui.components.YomuSecondaryButton
@@ -273,16 +274,11 @@ internal fun DiscardDialog(viewModel: EditorViewModel, onDismiss: () -> Unit) {
 
 @Composable
 internal fun HistoryAction(icon: ImageVector, label: String, enabled: Boolean, turn: Float, onClick: () -> Unit) {
-    val rotation = remember { Animatable(0f) }
-    val reduce = LocalReduceMotion.current
-    val scope = rememberCoroutineScope()
+    var trigger by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     GlassIconButton(enabled = enabled, onClick = {
+        trigger += 1
         onClick()
-        if (!reduce) scope.launch {
-            rotation.animateTo(turn, tween(70))
-            rotation.animateTo(0f, tween(90))
-        }
     }) {
-        Icon(icon, label, Modifier.graphicsLayer { rotationZ = if (reduce) 0f else rotation.value })
+        UndoRedoArrowIcon(redo = turn > 0f, trigger = trigger, contentDescription = label)
     }
 }

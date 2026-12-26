@@ -2,7 +2,10 @@ package app.yomu.core.ui.components
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.background
@@ -47,10 +50,12 @@ fun ExpressiveSlider(
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     showValueBadge: Boolean = true,
     compact: Boolean = false,
+    trackBrush: Brush? = null,
+    trackHeight: Dp? = null,
 ) {
     val dragged by interactionSource.collectIsDraggedAsState()
     val formatted = valueLabel(value)
-    val thickness = if (compact) 3.dp else 6.dp
+    val thickness = trackHeight ?: if (compact) 3.dp else 6.dp
     Column(modifier.fillMaxWidth()) {
         ExpandVisibility(visible = dragged && showValueBadge) {
             Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
@@ -87,11 +92,15 @@ fun ExpressiveSlider(
                 )
             },
             track = { state ->
-                val scheme = MaterialTheme.colorScheme
-                val fraction = ((state.value - valueRange.start) / (valueRange.endInclusive - valueRange.start))
-                    .takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
-                Box(Modifier.fillMaxWidth().height(thickness).background(scheme.onSurface.copy(alpha = 0.15f), CircleShape)) {
-                    Box(Modifier.fillMaxWidth(fraction).height(thickness).background(scheme.primary.copy(alpha = if (enabled) 1f else 0.4f), CircleShape))
+                if (trackBrush != null) {
+                    Box(Modifier.fillMaxWidth().height(thickness).clip(CircleShape).background(trackBrush))
+                } else {
+                    val scheme = MaterialTheme.colorScheme
+                    val fraction = ((state.value - valueRange.start) / (valueRange.endInclusive - valueRange.start))
+                        .takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+                    Box(Modifier.fillMaxWidth().height(thickness).background(scheme.onSurface.copy(alpha = 0.15f), CircleShape)) {
+                        Box(Modifier.fillMaxWidth(fraction).height(thickness).background(scheme.primary.copy(alpha = if (enabled) 1f else 0.4f), CircleShape))
+                    }
                 }
             },
             modifier = Modifier.fillMaxWidth().semantics { stateDescription = formatted },

@@ -33,7 +33,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.SendToMobile
 import androidx.compose.material.icons.automirrored.outlined.ShortText
 import androidx.compose.material.icons.filled.PlayArrow
@@ -489,9 +488,9 @@ private fun ActivitySectionsCard(
                                     contentColor = MaterialTheme.colorScheme.primary,
                                 )
                                 Icon(
-                                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    ActionIcons.ChevronRight,
                                     contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(16.dp),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
@@ -519,9 +518,9 @@ private fun ActivitySectionsCard(
                                 contentColor = MaterialTheme.colorScheme.primary,
                             )
                             Icon(
-                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                ActionIcons.ChevronRight,
                                 contentDescription = null,
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(16.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -871,7 +870,7 @@ private fun WeekSparklineBentoCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
+                Icon(ActionIcons.ChevronRight, null, Modifier.size(15.dp), tint = colors.onSurfaceVariant)
             }
             Column(Modifier.padding(vertical = Dimens.xs), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 SparklineBars(
@@ -1153,7 +1152,7 @@ private fun TrackingBentoCard(
                         }
                     }
                 }
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = colors.onSurfaceVariant)
+                Icon(ActionIcons.ChevronRight, null, tint = colors.onSurfaceVariant)
             }
 
             if (accounts.isEmpty() && trackedCount == 0) {

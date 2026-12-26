@@ -82,7 +82,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import app.yomu.core.ui.components.RefreshSpinIcon
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.Apps
@@ -1921,7 +1921,7 @@ private fun DiscoverOmnisearchBody(
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                     )
-                                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                                    Icon(ActionIcons.ChevronRight, contentDescription = null)
                                 }
                             }
                         }
@@ -2025,12 +2025,13 @@ private fun DiscoverOmnisearchBody(
                                                         )
                                                     }
                                                     if (row.error != null) {
-                                                        GlassIconButton(onClick = { onRetryGlobalSource(row.sourceId) }) {
-                                                            Icon(ActionIcons.Refresh, stringResource(CoreR.string.retry))
+                                                        var retryTrigger by remember { mutableIntStateOf(0) }
+                                                        GlassIconButton(onClick = { retryTrigger++; onRetryGlobalSource(row.sourceId) }) {
+                                                            RefreshSpinIcon(spinning = false, trigger = retryTrigger, contentDescription = stringResource(CoreR.string.retry))
                                                         }
                                                     }
                                                     GlassIconButton(onClick = { onOpenSourceById(row.sourceId) }) {
-                                                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(R.string.global_search_open_source))
+                                                        Icon(ActionIcons.ChevronRight, stringResource(R.string.global_search_open_source))
                                                     }
                                                 }
                                             }

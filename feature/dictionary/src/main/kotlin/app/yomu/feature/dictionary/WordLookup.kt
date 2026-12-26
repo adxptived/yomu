@@ -48,6 +48,7 @@ import app.yomu.core.common.runCatchingApp
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.datastore.SettingsJson
 import app.yomu.core.ui.components.ActionIcons
+import app.yomu.core.ui.components.BookmarkAnimatedIcon
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.SkeletonBox
 import app.yomu.core.ui.components.rememberHaptic
@@ -250,8 +251,11 @@ fun WordPopup(
                     }
                     GlassIconButton(onClick = viewModel::speak) { Icon(Icons.AutoMirrored.Filled.VolumeUp, stringResource(R.string.dict_speak)) }
                     GlassIconButton(onClick = { haptic.perform(); viewModel.toggleSave() }) {
-                        if (state.savedId != null) Icon(ActionIcons.BookmarkFilled, stringResource(R.string.dict_unsave), tint = MaterialTheme.colorScheme.primary)
-                        else Icon(ActionIcons.Bookmark, stringResource(R.string.dict_save))
+                        BookmarkAnimatedIcon(
+                            bookmarked = state.savedId != null,
+                            contentDescription = stringResource(if (state.savedId != null) R.string.dict_unsave else R.string.dict_save),
+                            tint = if (state.savedId != null) MaterialTheme.colorScheme.primary else androidx.compose.material3.LocalContentColor.current,
+                        )
                     }
                     GlassIconButton(onClick = onDismiss) { Icon(ActionIcons.Close, stringResource(app.yomu.core.ui.R.string.close)) }
                 }

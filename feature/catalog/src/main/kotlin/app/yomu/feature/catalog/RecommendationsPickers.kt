@@ -33,7 +33,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -60,12 +59,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.SearchField
+import app.yomu.core.ui.components.TopBarHeight
+import app.yomu.core.ui.components.YomuCheckbox
 import app.yomu.core.ui.components.YomuFilterChip
 import app.yomu.core.ui.components.YomuTextButton
+import app.yomu.core.ui.components.pressPulse
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.domain.catalog.CanonicalGenreGroup
 import app.yomu.domain.catalog.GenreMatcher
@@ -153,11 +156,12 @@ internal fun RecommendationsSourcePickerOverlay(
                         .navigationBarsPadding()
                         .imePadding(),
                 ) {
-                    // Clean single header
+                    // Clean single header aligned with TopAppBar height & right action inset
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = Dimens.l, vertical = Dimens.s),
+                            .heightIn(min = TopBarHeight)
+                            .padding(start = Dimens.l, end = Dimens.xs),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
@@ -171,7 +175,7 @@ internal fun RecommendationsSourcePickerOverlay(
                         )
                         GlassIconButton(onClick = onDismiss) {
                             Icon(
-                                Icons.Filled.Close,
+                                ActionIcons.Close,
                                 contentDescription = stringResource(R.string.rec_close),
                             )
                         }
@@ -341,11 +345,18 @@ internal fun RecommendationsSourcePickerOverlay(
                                         }
                                     }
                                 }
+                                val rowInteraction = remember(entry.sourceId) { androidx.compose.foundation.interaction.MutableInteractionSource() }
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .heightIn(min = 56.dp)
-                                        .clickable(role = Role.Checkbox, onClick = toggle)
+                                        .pressPulse(rowInteraction, scaleOnPress = false)
+                                        .clickable(
+                                            interactionSource = rowInteraction,
+                                            indication = null,
+                                            role = Role.Checkbox,
+                                            onClick = toggle,
+                                        )
                                         .padding(horizontal = Dimens.l, vertical = Dimens.xs),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(Dimens.m),
@@ -404,7 +415,7 @@ internal fun RecommendationsSourcePickerOverlay(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                     }
-                                    Checkbox(
+                                    YomuCheckbox(
                                         checked = checked,
                                         onCheckedChange = null,
                                     )
@@ -539,11 +550,12 @@ internal fun RecommendationsGenresEditorOverlay(
                         .navigationBarsPadding()
                         .imePadding(),
                 ) {
-                    // Clean single header
+                    // Clean single header aligned with TopAppBar height & right action inset
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = Dimens.l, vertical = Dimens.s),
+                            .heightIn(min = TopBarHeight)
+                            .padding(start = Dimens.l, end = Dimens.xs),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
@@ -559,7 +571,7 @@ internal fun RecommendationsGenresEditorOverlay(
                             }
                         }
                         GlassIconButton(onClick = onDismiss) {
-                            Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.rec_close))
+                            Icon(ActionIcons.Close, contentDescription = stringResource(R.string.rec_close))
                         }
                     }
 

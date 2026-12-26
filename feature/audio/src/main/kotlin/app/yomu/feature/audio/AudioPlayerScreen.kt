@@ -27,6 +27,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -37,11 +38,13 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -82,18 +85,28 @@ import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Videocam
+import app.yomu.core.ui.components.AnimatedCheckIcon
+import app.yomu.core.ui.components.AnimatedCountLabel
 import app.yomu.core.ui.components.AudioWaveIcon
+import app.yomu.core.ui.components.BookmarkAnimatedIcon
+import app.yomu.core.ui.components.DeleteLidIcon
 import app.yomu.core.ui.components.ExpressiveLoadingIndicator
+import app.yomu.core.ui.components.MotionContent
 import app.yomu.core.ui.components.PlayPauseMorphIcon
+import app.yomu.core.ui.components.RefreshSpinIcon
 import app.yomu.core.ui.components.SpeedometerAnimatedIcon
+import app.yomu.core.ui.components.TocSpreadIcon
+import app.yomu.core.ui.components.UndoRedoArrowIcon
+import app.yomu.core.ui.components.actionChevronPress
+import app.yomu.core.ui.components.actionIconPress
+import app.yomu.core.ui.components.pressPulse
+import app.yomu.core.ui.components.rememberActionMotion
+import app.yomu.core.ui.components.selectionLift
 import app.yomu.core.ui.components.yomuAnimateContentSize
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -128,8 +141,10 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
@@ -176,6 +191,7 @@ import app.yomu.core.ui.components.topBarRow
 import app.yomu.core.ui.components.GlassPill
 import app.yomu.core.ui.components.GlassTextField
 import app.yomu.core.ui.components.LocalCoverAccentEnabled
+import app.yomu.core.ui.components.LocalGlassPillInteraction
 import app.yomu.core.ui.components.LocalHideCovers
 import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.LocalSettingsStyle
@@ -460,6 +476,17 @@ fun AudioPlayerScreen(
             }
         }
 
+        val portraitScrollState = rememberScrollState()
+        val wideScrollState = rememberScrollState()
+        val showTopTitle = portraitScrollState.value > 220 || wideScrollState.value > 120
+        val currentChapterIndex = player?.let { AudioPositions.current(chapters, it.track, it.positionMs) } ?: -1
+        val currentChapterTitle = chapters.getOrNull(currentChapterIndex)?.title ?: player?.trackTitle.orEmpty()
+        val hasNearbyBookmark = remember(player?.track, player?.positionMs, settings.bookmarks) {
+            val sNow = player ?: return@remember false
+            settings.bookmarks.any { it.track == sNow.track && kotlin.math.abs(it.positionMs - sNow.positionMs) <= 15_000L }
+        }
+        val dismissMotion = rememberActionMotion()
+
         Scaffold(
             modifier = Modifier
                 .radialHost(wheel)
@@ -468,10 +495,9 @@ fun AudioPlayerScreen(
                 .then(ambientBackground),
             containerColor = Color.Transparent,
             topBar = {
-                Row(
+                Column(
                     Modifier
                         .fillMaxWidth()
-                        .topBarRow()
                         .pointerInput(Unit) {
                             var rawY = 0f
                             val tracker = VelocityTracker()
@@ -508,82 +534,143 @@ fun AudioPlayerScreen(
                                 }
                             }
                         },
-                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    GlassIconButton(onClick = onBack) {
-                        Icon(Icons.Default.KeyboardArrowDown, stringResource(CoreR.string.back), Modifier.size(28.dp))
-                    }
-                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                        Text(
-                            book?.title.orEmpty(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            book?.authorsText?.takeIf { it.isNotBlank() } ?: stringResource(R.string.audio_playing_from, originLabel(origin) ?: stringResource(R.string.audio_local_files)),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    GlassIconButton(onClick = addBookmark, enabled = player != null) {
-                        Icon(Icons.Default.BookmarkAdd, stringResource(R.string.audio_bookmark_add))
-                    }
-                    Box {
-                        GlassIconButton(onClick = { more = true }, enabled = player != null) {
-                            MoreActionIcon(expanded = more, contentDescription = stringResource(R.string.audio_more))
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .topBarRow(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        GlassIconButton(onClick = { dismissMotion.play(); onBack() }) {
+                            Icon(
+                                Icons.Default.KeyboardArrowDown,
+                                stringResource(CoreR.string.back),
+                                Modifier
+                                    .size(28.dp)
+                                    .graphicsLayer {
+                                        translationY = 2.5.dp.toPx() * dismissMotion.progress + (dismissOffset.value * 0.08f).coerceIn(0f, 6f)
+                                    },
+                            )
                         }
-                        YomuDropdownMenu(expanded = more, onDismissRequest = { more = false }) {
-                            YomuMenuItem(
-                                text = stringResource(R.string.audio_bookmark_add),
-                                icon = Icons.Default.BookmarkAdd,
-                                onClick = { more = false; addBookmark() },
+                        Column(
+                            Modifier.weight(1f).padding(horizontal = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Box(
+                                Modifier
+                                    .padding(bottom = 4.dp)
+                                    .size(width = 34.dp, height = 3.5.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)),
                             )
-                            YomuMenuItem(
-                                text = stringResource(R.string.audio_history),
-                                icon = Icons.Default.History,
-                                onClick = { more = false; sheet = "history" },
-                            )
-                            if (hasChapterNavigation) {
-                                YomuMenuItem(
-                                    text = stringResource(R.string.audio_chapters),
-                                    icon = Icons.AutoMirrored.Filled.FormatListBulleted,
-                                    onClick = { more = false; sheet = "chapters" },
-                                )
+                            MotionContent(targetState = showTopTitle, label = "audio-top-bar-title") { scrolled ->
+                                if (scrolled) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(
+                                            book?.title.orEmpty(),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        val compactSub = currentChapterTitle.takeUnless {
+                                            it.isBlank() || it.equals(book?.title, ignoreCase = true)
+                                        } ?: book?.authorsText.orEmpty()
+                                        if (compactSub.isNotBlank()) {
+                                            Text(
+                                                compactSub,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    val headerCaption = settings.metadata.series?.takeIf { it.isNotBlank() }
+                                        ?: stringResource(
+                                            R.string.audio_playing_from,
+                                            originLabel(origin) ?: stringResource(R.string.audio_local_files),
+                                        )
+                                    Text(
+                                        headerCaption,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
-                            YomuMenuItem(
-                                text = stringResource(R.string.audio_skip_intervals),
-                                icon = ActionIcons.Adjust,
-                                onClick = { more = false; sheet = "skip" },
+                        }
+                        GlassIconButton(onClick = addBookmark, enabled = player != null) {
+                            val bookmarkTint by animateColorAsState(
+                                targetValue = if (hasNearbyBookmark) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                                animationSpec = motionSpec(tween(220, easing = GlassEase)),
+                                label = "audio-top-bookmark-tint",
                             )
-                            YomuMenuItem(
-                                text = stringResource(if (isNonBookOrigin(origin)) R.string.audio_metadata_media else R.string.audio_metadata),
-                                icon = ActionIcons.Edit,
-                                onClick = { more = false; sheet = "metadata" },
+                            BookmarkAnimatedIcon(
+                                bookmarked = hasNearbyBookmark,
+                                contentDescription = stringResource(R.string.audio_bookmark_add),
+                                tint = bookmarkTint,
                             )
-                            linkedEdition?.let { id ->
+                        }
+                        Box {
+                            GlassIconButton(onClick = { more = true }, enabled = player != null) {
+                                MoreActionIcon(expanded = more, contentDescription = stringResource(R.string.audio_more))
+                            }
+                            YomuDropdownMenu(expanded = more, onDismissRequest = { more = false }) {
                                 YomuMenuItem(
-                                    text = stringResource(R.string.audio_linked_open),
+                                    text = stringResource(R.string.audio_bookmark_add),
+                                    icon = Icons.Default.BookmarkAdd,
+                                    onClick = { more = false; addBookmark() },
+                                )
+                                YomuMenuItem(
+                                    text = stringResource(R.string.audio_history),
+                                    icon = Icons.Default.History,
+                                    onClick = { more = false; sheet = "history" },
+                                )
+                                if (hasChapterNavigation) {
+                                    YomuMenuItem(
+                                        text = stringResource(R.string.audio_chapters),
+                                        icon = Icons.AutoMirrored.Filled.FormatListBulleted,
+                                        onClick = { more = false; sheet = "chapters" },
+                                    )
+                                }
+                                YomuMenuItem(
+                                    text = stringResource(R.string.audio_skip_intervals),
+                                    icon = ActionIcons.Adjust,
+                                    onClick = { more = false; sheet = "skip" },
+                                )
+                                YomuMenuItem(
+                                    text = stringResource(if (isNonBookOrigin(origin)) R.string.audio_metadata_media else R.string.audio_metadata),
+                                    icon = ActionIcons.Edit,
+                                    onClick = { more = false; sheet = "metadata" },
+                                )
+                                linkedEdition?.let { id ->
+                                    YomuMenuItem(
+                                        text = stringResource(R.string.audio_linked_open),
+                                        icon = Icons.AutoMirrored.Filled.MenuBook,
+                                        onClick = { more = false; onOpenLinked(id) },
+                                    )
+                                }
+                                YomuMenuItem(
+                                    text = stringResource(if (linkedEdition != null) R.string.audio_linked_change else R.string.audio_linked_link),
                                     icon = Icons.AutoMirrored.Filled.MenuBook,
-                                    onClick = { more = false; onOpenLinked(id) },
+                                    onClick = { more = false; sheet = "link" },
                                 )
-                            }
-                            YomuMenuItem(
-                                text = stringResource(if (linkedEdition != null) R.string.audio_linked_change else R.string.audio_linked_link),
-                                icon = Icons.AutoMirrored.Filled.MenuBook,
-                                onClick = { more = false; sheet = "link" },
-                            )
-                            YomuMenuItem(
-                                text = stringResource(R.string.audio_skip_silence),
-                                icon = Icons.Default.GraphicEq,
-                                selected = player?.skipSilence == true,
-                                onClick = { more = false; viewModel.toggleSkipSilence() },
-                            )
-                            if (offline != null) {
                                 YomuMenuItem(
-                                    text = stringResource(R.string.audio_offline),
-                                    icon = ActionIcons.Download,
-                                    onClick = { more = false; sheet = "offline" },
+                                    text = stringResource(R.string.audio_skip_silence),
+                                    icon = Icons.Default.GraphicEq,
+                                    selected = player?.skipSilence == true,
+                                    onClick = { more = false; viewModel.toggleSkipSilence() },
                                 )
+                                if (offline != null) {
+                                    YomuMenuItem(
+                                        text = stringResource(R.string.audio_offline),
+                                        icon = ActionIcons.Download,
+                                        onClick = { more = false; sheet = "offline" },
+                                    )
+                                }
                             }
                         }
                     }
@@ -608,9 +695,15 @@ fun AudioPlayerScreen(
                 val chapterIndex = s?.let { AudioPositions.current(chapters, it.track, it.positionMs) } ?: -1
                 val chapterTitle = chapters.getOrNull(chapterIndex)?.title ?: s?.trackTitle.orEmpty()
                 val controls: @Composable () -> Unit = {
+                    val authorLine = listOfNotNull(
+                        book?.authorsText?.takeIf { it.isNotBlank() },
+                        settings.metadata.narrator?.takeIf { it.isNotBlank() && !it.equals(book?.authorsText, ignoreCase = true) },
+                    ).joinToString(" · ")
                     PlayerControls(
                         viewModel = viewModel,
                         s = s,
+                        bookTitle = book?.title.orEmpty(),
+                        bookSubtitle = authorLine,
                         origin = origin,
                         settings = settings,
                         chapters = chapters,
@@ -692,7 +785,7 @@ fun AudioPlayerScreen(
                             modeToggle(Modifier.widthIn(max = 260.dp))
                             artwork(mediaModifier)
                         }
-                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(Modifier.weight(1f).verticalScroll(wideScrollState), horizontalAlignment = Alignment.CenterHorizontally) {
                             controls()
                             BelowFoldSections(
                                 origin = origin,
@@ -711,24 +804,24 @@ fun AudioPlayerScreen(
                         }
                     }
                 } else {
-                    val side = minOf(maxWidth - 48.dp, (maxHeight - 330.dp).coerceAtLeast(136.dp), maxHeight * 0.44f)
+                    val side = minOf(maxWidth - 64.dp, (maxHeight - 380.dp).coerceAtLeast(136.dp), maxHeight * 0.39f)
                     val mediaModifier = if (showVideoViewport) {
                         Modifier.widthIn(max = 520.dp).fillMaxWidth().aspectRatio(videoAspectRatio(videoSize))
                     } else {
                         Modifier.size(side)
                     }
                     Column(
-                        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                            .padding(horizontal = 20.dp, vertical = 12.dp),
+                        Modifier.fillMaxSize().verticalScroll(portraitScrollState)
+                            .padding(horizontal = 20.dp, vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         if (canStreamVideo) {
                             modeToggle(Modifier.widthIn(max = 320.dp).padding(bottom = 12.dp))
                         } else {
-                            Spacer(Modifier.height(6.dp))
+                            Spacer(Modifier.height(4.dp))
                         }
                         artwork(mediaModifier)
-                        Spacer(Modifier.height(18.dp))
+                        Spacer(Modifier.height(16.dp))
                         controls()
                         BelowFoldSections(
                             origin = origin,
@@ -790,9 +883,27 @@ fun AudioPlayerScreen(
                             onClick = { viewModel.setSpeed(current - SPEED_STEP) },
                             enabled = current > AudioSettings.MIN_SPEED + 0.001f,
                         ) {
-                            Icon(Icons.Default.Remove, stringResource(R.string.audio_speed_down))
+                            Icon(ActionIcons.Minus, stringResource(R.string.audio_speed_down))
                         }
-                        Text(speedLabel(current), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .clip(CircleShape)
+                                .clickable(enabled = kotlin.math.abs(current - 1f) > 0.01f, role = Role.Button) {
+                                    viewModel.setSpeed(1f)
+                                }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            MotionContent(targetState = speedLabel(current), label = "audio-speed-sheet-readout") { text ->
+                                Text(
+                                    text,
+                                    style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
+                                    fontWeight = FontWeight.SemiBold,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
+                        }
                         GlassIconButton(
                             onClick = { viewModel.setSpeed(current + SPEED_STEP) },
                             enabled = current < AudioSettings.MAX_SPEED - 0.001f,
@@ -1137,25 +1248,38 @@ private fun PlayerCover(
     onOpen: () -> Unit,
     onLongPress: () -> Unit,
 ) {
+    val interaction = remember { MutableInteractionSource() }
     val pulse by animateFloatAsState(
-        if (playing) 1f else 0.96f,
+        if (playing) 1f else 0.94f,
         motionSpec(YomuMotion.spatialSpring()),
         label = "cover-playback",
     )
+    val shadowElevation by animateDpAsState(
+        targetValue = if (playing) 28.dp else 12.dp,
+        animationSpec = motionSpec(tween(380, easing = GlassEase)),
+        label = "cover-shadow",
+    )
     val haloAlpha by animateFloatAsState(
-        if (playing) 1f else 0.45f,
+        if (playing) 1f else 0.42f,
         motionSpec(tween(380, easing = GlassEase)),
         label = "cover-ambient-halo",
     )
     val hideCovers = LocalHideCovers.current
     val dark = isDarkScheme()
-    val artworkShape = RoundedCornerShape(20.dp)
+    val artworkShape = RoundedCornerShape(22.dp)
+    val rimBrush = remember(dark) {
+        Brush.verticalGradient(
+            0f to Color.White.copy(alpha = if (dark) 0.24f else 0.55f),
+            0.35f to Color.White.copy(alpha = if (dark) 0.08f else 0.18f),
+            1f to Color.White.copy(alpha = if (dark) 0.04f else 0.10f),
+        )
+    }
     Box(
         modifier
             .drawBehind {
                 // Soft localized ambient light halo escaping past the rounded artwork edges
-                val glowRadius = (size.maxDimension * 0.78f).coerceAtLeast(1f)
-                val peak = (if (dark) 0.40f else 0.24f) * haloAlpha
+                val glowRadius = (size.maxDimension * 0.80f).coerceAtLeast(1f)
+                val peak = (if (dark) 0.42f else 0.26f) * haloAlpha
                 drawCircle(
                     brush = Brush.radialGradient(
                         0f to ambientColor.copy(alpha = peak),
@@ -1172,9 +1296,12 @@ private fun PlayerCover(
                 scaleX = pulse
                 scaleY = pulse
             }
-            .shadow(24.dp, artworkShape)
+            .pressPulse(interaction)
+            .shadow(shadowElevation, artworkShape)
             .clip(artworkShape)
             .combinedClickable(
+                interactionSource = interaction,
+                indication = glassIndication(),
                 onClick = onOpen,
                 onLongClick = onLongPress,
             ),
@@ -1202,24 +1329,33 @@ private fun PlayerCover(
         } else {
             CoverImage(null, title, Modifier.fillMaxSize(), aspect = 1f)
         }
+        Box(Modifier.fillMaxSize().border(1.dp, rimBrush, artworkShape))
         val label = stringResource(R.string.audio_full_cover)
+        val zoomInteraction = remember { MutableInteractionSource() }
         Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(6.dp)
                 .size(48.dp)
                 .clip(CircleShape)
-                .clickable(role = Role.Button, onClick = onOpen)
+                .clickable(
+                    interactionSource = zoomInteraction,
+                    indication = glassIndication(),
+                    role = Role.Button,
+                    onClick = onOpen,
+                )
                 .semantics { contentDescription = label },
             contentAlignment = Alignment.Center,
         ) {
-            Surface(
-                shape = CircleShape,
-                color = Color.Black.copy(alpha = 0.45f),
-                contentColor = Color.White,
-                modifier = Modifier.size(34.dp),
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .glassFinish(GlassFinishRole.Tool, CircleShape, GlassBackdrop.AlreadyBlurred)
+                    .background(Color.Black.copy(alpha = 0.34f), CircleShape)
+                    .actionIconPress(zoomInteraction),
+                contentAlignment = Alignment.Center,
             ) {
-                Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.Fullscreen, null, Modifier.size(18.dp)) }
+                Icon(Icons.Default.Fullscreen, null, Modifier.size(18.dp), tint = Color.White)
             }
         }
     }
@@ -1239,6 +1375,8 @@ private fun CoverViewerDialog(model: File?, title: String, onDismiss: () -> Unit
 private fun PlayerControls(
     viewModel: AudioPlayerViewModel,
     s: PlayerSnapshot?,
+    bookTitle: String,
+    bookSubtitle: String,
     origin: AudioOrigin,
     settings: AudioSettings,
     chapters: List<AudioNavEntry>,
@@ -1263,41 +1401,125 @@ private fun PlayerControls(
                 else -> originLabel(origin) ?: stringResource(R.string.audio_single_track)
             }
         }
-        val leftLabelRes = if (isNonBookOrigin(origin)) R.string.audio_time_left else R.string.audio_book_left
-        val summary = listOfNotNull(
-            progress?.let { stringResource(R.string.audio_progress_percent, (it * 100).toInt()) },
-            left?.let { stringResource(leftLabelRes, duration(it)) },
-        ).joinToString(" · ")
-        if (summary.isNotEmpty()) {
-            Text(summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val bookmarkFractions = remember(s?.track, span, settings.bookmarks) {
+            val track = s?.track ?: return@remember emptyList()
+            if (span.lengthMs <= 0L) return@remember emptyList()
+            settings.bookmarks
+                .filter { it.track == track && it.positionMs in span.startMs..span.endMs }
+                .map { span.progress(it.positionMs) }
         }
-        Spacer(Modifier.height(10.dp))
+        val prevMotion = rememberActionMotion()
+        val nextMotion = rememberActionMotion()
+        var tocTrigger by remember { mutableIntStateOf(0) }
+        var retryTrigger by remember { mutableIntStateOf(0) }
+
+        // Hero identity: book title & author/narrator right below the cover
+        if (bookTitle.isNotBlank()) {
+            Text(
+                text = bookTitle,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+            )
+        }
+        if (bookSubtitle.isNotBlank()) {
+            Text(
+                text = bookSubtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp, start = 8.dp, end = 8.dp),
+            )
+        }
+        val leftLabelRes = if (isNonBookOrigin(origin)) R.string.audio_time_left else R.string.audio_book_left
+        if (progress != null || left != null) {
+            val pct = progress?.let { (it * 100).toInt().coerceIn(0, 100) }
+            val leftText = left?.let { stringResource(leftLabelRes, duration(it)) }
+            Row(
+                Modifier.padding(top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (pct != null) {
+                    AnimatedCountLabel(
+                        count = pct,
+                        formatted = stringResource(R.string.audio_progress_percent, pct),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                if (progress != null && hasChapterNavigation) {
+                    YomuProgressBar(
+                        progress = progress.coerceIn(0f, 1f),
+                        modifier = Modifier.width(68.dp).height(4.dp),
+                    )
+                }
+                if (leftText != null) {
+                    Text(
+                        text = leftText,
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            GlassIconButton(onClick = viewModel::previous, enabled = s != null && hasChapterNavigation) {
+            GlassIconButton(
+                onClick = { prevMotion.play(); viewModel.previous() },
+                enabled = s != null && hasChapterNavigation,
+            ) {
                 Icon(
                     Icons.Default.SkipPrevious,
                     stringResource(R.string.audio_previous),
-                    Modifier.size(20.dp).alpha(if (hasChapterNavigation) 1f else 0.38f),
+                    Modifier
+                        .size(20.dp)
+                        .alpha(if (hasChapterNavigation) 1f else 0.38f)
+                        .graphicsLayer { translationX = (-3).dp.toPx() * prevMotion.progress },
                 )
             }
             if (hasChapterNavigation) {
                 GlassPill(
-                    onClick = { onSheet("chapters") },
+                    onClick = { tocTrigger++; onSheet("chapters") },
                     modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
                 ) {
                     Row(
                         Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.FormatListBulleted, stringResource(R.string.audio_chapters), Modifier.size(18.dp))
-                        Text(
-                            chapter,
-                            Modifier.weight(1f, fill = false).padding(start = 8.dp),
-                            style = MaterialTheme.typography.titleSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                        TocSpreadIcon(
+                            trigger = tocTrigger,
+                            contentDescription = stringResource(R.string.audio_chapters),
+                            modifier = Modifier.size(18.dp),
                         )
+                        MotionContent(
+                            targetState = chapter,
+                            modifier = Modifier.weight(1f, fill = false),
+                            label = "audio-chapter-title",
+                        ) { titleText ->
+                            Text(
+                                titleText,
+                                style = MaterialTheme.typography.titleSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (chapters.size > 1 && chapterIndex >= 0) {
+                            Text(
+                                "${chapterIndex + 1}/${chapters.size}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             } else {
@@ -1319,15 +1541,22 @@ private fun PlayerControls(
                     )
                 }
             }
-            GlassIconButton(onClick = viewModel::next, enabled = s != null && hasChapterNavigation) {
+            GlassIconButton(
+                onClick = { nextMotion.play(); viewModel.next() },
+                enabled = s != null && hasChapterNavigation,
+            ) {
                 Icon(
                     Icons.Default.SkipNext,
                     stringResource(R.string.audio_next),
-                    Modifier.size(20.dp).alpha(if (hasChapterNavigation) 1f else 0.38f),
+                    Modifier
+                        .size(20.dp)
+                        .alpha(if (hasChapterNavigation) 1f else 0.38f)
+                        .graphicsLayer { translationX = 3.dp.toPx() * nextMotion.progress },
                 )
             }
         }
-        AudioTimeline(s, span, onSeek = viewModel::seekTo)
+        Spacer(Modifier.height(4.dp))
+        AudioTimeline(s, span, onSeek = viewModel::seekTo, bookmarkFractions = bookmarkFractions)
         Spacer(Modifier.height(10.dp))
         val timer = rememberSleepTimer(s)
         val sleepStatus = timer?.label
@@ -1335,29 +1564,56 @@ private fun PlayerControls(
             timer?.fraction ?: 0f, motionSpec(tween(460)), label = "remaining-sleep",
         )
         val arcInk = MaterialTheme.colorScheme.primary
+        val sleepTint by animateColorAsState(
+            targetValue = if (sleepStatus != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+            animationSpec = motionSpec(tween(240, easing = GlassEase)),
+            label = "sleep-icon-tint",
+        )
         SpeedControls(
             moreOpen = speedSheetOpen,
             current = s?.speed ?: 1f,
             onSet = { viewModel.setSpeed(it) },
             onMore = { onSheet("speed") },
         ) {
-            SkipButton(settings.skipBackSec, forward = false, enabled = s != null, onClick = viewModel::back)
-            PlaybackButton(s, compact = false) { if (s?.error != null) viewModel.retryNow() else viewModel.playPause() }
-            SkipButton(settings.skipForwardSec, forward = true, enabled = s != null, onClick = viewModel::forward)
+            SkipButton(
+                seconds = settings.skipBackSec,
+                forward = false,
+                enabled = s != null,
+                onClick = viewModel::back,
+                onLongClick = { onSheet("skip") },
+            )
+            PlaybackButton(s, compact = false, retryTrigger = retryTrigger) {
+                if (s?.error != null) {
+                    retryTrigger++
+                    viewModel.retryNow()
+                } else {
+                    viewModel.playPause()
+                }
+            }
+            SkipButton(
+                seconds = settings.skipForwardSec,
+                forward = true,
+                enabled = s != null,
+                onClick = viewModel::forward,
+                onLongClick = { onSheet("skip") },
+            )
             GlassIconButton(onClick = { onSheet("sleep") }) {
                 Icon(
                     Icons.Default.Bedtime,
                     stringResource(R.string.audio_sleep),
-                    Modifier.size(26.dp).semantics {
-                        if (sleepStatus != null) stateDescription = sleepStatus
-                    }.drawWithContent {
-                        drawContent()
-                        if (arc.value > 0f) drawArc(
-                            arcInk, -90f, arc.value * 360f, false,
-                            style = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round),
-                        )
-                    }.padding(2.dp),
-                    tint = if (sleepStatus != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    Modifier
+                        .size(26.dp)
+                        .selectionLift(sleepStatus != null)
+                        .semantics { if (sleepStatus != null) stateDescription = sleepStatus }
+                        .drawWithContent {
+                            drawContent()
+                            if (arc.value > 0f) drawArc(
+                                arcInk, -90f, arc.value * 360f, false,
+                                style = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round),
+                            )
+                        }
+                        .padding(2.dp),
+                    tint = sleepTint,
                 )
             }
         }
@@ -1369,7 +1625,19 @@ private fun PlayerControls(
                     contentColor = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(top = 10.dp),
                 ) {
-                    Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+                    Row(
+                        Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(Icons.Default.Bedtime, null, Modifier.size(15.dp))
+                        MotionContent(targetState = label, label = "sleep-status-pill") { text ->
+                            Text(
+                                text,
+                                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1379,6 +1647,7 @@ private fun PlayerControls(
         Spacer(Modifier.height(14.dp))
         PlayerUtilityBar(
             output = output,
+            soundEffectsActive = (s?.skipSilence == true) || settings.gainEnabled,
             bookmarkCount = settings.bookmarks.size,
             linkedEdition = linkedEdition,
             onOpenLinked = onOpenLinked,
@@ -1450,23 +1719,63 @@ private fun SpeedControls(
                 if (expanded || phase > 0f) {
                     SpeedometerAnimatedIcon(expanded = expanded, contentDescription = description)
                 } else {
-                    Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 6.dp))
+                    MotionContent(targetState = label, label = "audio-speed-pill") { speedText ->
+                        Text(
+                            speedText,
+                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 6.dp),
+                        )
+                    }
                 }
             }
             if (expanded || phase > 0f) {
-                val available = (this@BoxWithConstraints.maxWidth - 56.dp).coerceAtLeast(0.dp)
+                Spacer(Modifier.width(6.dp * phase))
+                val available = (this@BoxWithConstraints.maxWidth - 62.dp).coerceAtLeast(0.dp)
                 Box(Modifier.weight(1f).clipToBounds().then(if (expanded) Modifier else Modifier.clearAndSetSemantics {})) {
                     Row(
                         Modifier.width(available * phase).clipToBounds(),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
+                        val scrollState = rememberScrollState()
                         val request = remember { BringIntoViewRequester() }
                         val nearest = SPEEDS.minBy { kotlin.math.abs(it - current) }
                         LaunchedEffect(phase == 1f) { if (phase == 1f) request.bringIntoView() }
                         Row(
-                            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            Modifier
+                                .weight(1f)
+                                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                                .drawWithContent {
+                                    drawContent()
+                                    val fadePx = 22.dp.toPx().coerceAtMost(size.width * 0.25f)
+                                    if (fadePx > 0f && size.width > 0f) {
+                                        if (scrollState.canScrollBackward) {
+                                            drawRect(
+                                                brush = Brush.horizontalGradient(
+                                                    colors = listOf(Color.Transparent, Color.Black),
+                                                    startX = 0f,
+                                                    endX = fadePx,
+                                                ),
+                                                blendMode = BlendMode.DstIn,
+                                            )
+                                        }
+                                        if (scrollState.canScrollForward) {
+                                            drawRect(
+                                                brush = Brush.horizontalGradient(
+                                                    colors = listOf(Color.Black, Color.Transparent),
+                                                    startX = size.width - fadePx,
+                                                    endX = size.width,
+                                                ),
+                                                blendMode = BlendMode.DstIn,
+                                            )
+                                        }
+                                    }
+                                }
+                                .clipToBounds()
+                                .horizontalScroll(scrollState),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                             SPEEDS.forEach { speed ->
                                 GlassPill(
@@ -1476,13 +1785,24 @@ private fun SpeedControls(
                                         .semantics { selected = kotlin.math.abs(current - speed) < .01f }
                                         .then(if (speed == nearest) Modifier.bringIntoViewRequester(request) else Modifier),
                                 ) {
-                                    Text(speedLabel(speed), style = MaterialTheme.typography.labelLarge,
-                                        modifier = Modifier.padding(horizontal = 6.dp))
+                                    Text(
+                                        speedLabel(speed),
+                                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                                        modifier = Modifier.padding(horizontal = 8.dp),
+                                    )
                                 }
                             }
                         }
-                        GlassIconButton(onClick = { if (expanded) { expanded = false; onMore() } }) {
-                            MoreActionIcon(expanded = moreOpen, contentDescription = stringResource(CoreR.string.more))
+                        GlassPill(
+                            onClick = { if (expanded) { expanded = false; onMore() } },
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            val moreInteraction = LocalGlassPillInteraction.current
+                            MoreActionIcon(
+                                expanded = moreOpen,
+                                contentDescription = stringResource(CoreR.string.more),
+                                modifier = if (moreInteraction != null) Modifier.actionIconPress(moreInteraction) else Modifier,
+                            )
                         }
                     }
                 }
@@ -1494,6 +1814,7 @@ private fun SpeedControls(
 @Composable
 private fun PlayerUtilityBar(
     output: AudioOutputState,
+    soundEffectsActive: Boolean,
     bookmarkCount: Int,
     linkedEdition: Long?,
     onOpenLinked: (Long) -> Unit,
@@ -1504,7 +1825,11 @@ private fun PlayerUtilityBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        AudioOutputPill(output = output, onClick = { onSheet("output") })
+        AudioOutputPill(
+            output = output,
+            soundEffectsActive = soundEffectsActive,
+            onClick = { onSheet("output") },
+        )
         if (linkedEdition != null) {
             Spacer(Modifier.weight(1f))
             GlassPill(onClick = { onOpenLinked(linkedEdition) }) {
@@ -1524,7 +1849,11 @@ private fun PlayerUtilityBar(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             CountedIcon(bookmarkCount) {
                 GlassIconButton(onClick = { onSheet("bookmarks") }) {
-                    Icon(Icons.Default.Bookmarks, stringResource(R.string.audio_bookmarks), Modifier.size(20.dp))
+                    BookmarkAnimatedIcon(
+                        bookmarked = bookmarkCount > 0,
+                        contentDescription = stringResource(R.string.audio_bookmarks),
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
             }
             GlassIconButton(onClick = { onSheet("history") }) {
@@ -1556,25 +1885,45 @@ private fun BelowFoldSections(
         if (chapters.size > 1) {
             val startIdx = (chapterIndex + 1).coerceIn(0, (chapters.size - 1).coerceAtLeast(0))
             val preview = chapters.subList(startIdx, minOf(chapters.size, startIdx + 4))
+            var upNextTocTrigger by remember { mutableIntStateOf(0) }
             YomuCard(Modifier.fillMaxWidth()) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    TocSpreadIcon(
+                        trigger = upNextTocTrigger,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
                     Text(
                         stringResource(R.string.audio_up_next),
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.weight(1f),
                     )
                     GlassPill(
-                        onClick = { onSheet("chapters") },
+                        onClick = { upNextTocTrigger++; onSheet("chapters") },
                         contentColor = MaterialTheme.colorScheme.primary,
                     ) {
-                        Text(
-                            stringResource(R.string.audio_view_all),
-                            style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        )
+                        val pillInteraction = LocalGlassPillInteraction.current
+                        Row(
+                            Modifier.padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                stringResource(R.string.audio_view_all),
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                            Icon(
+                                ActionIcons.ChevronRight,
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .then(if (pillInteraction != null) Modifier.actionChevronPress(pillInteraction) else Modifier),
+                            )
+                        }
                     }
                 }
                 preview.forEachIndexed { offset, entry ->
@@ -1593,7 +1942,13 @@ private fun BelowFoldSections(
                     .fillMaxWidth()
                     .padding(horizontal = Dimens.l, vertical = if (bookmarks.isEmpty()) Dimens.m else Dimens.s),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                BookmarkAnimatedIcon(
+                    bookmarked = bookmarks.isNotEmpty(),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
                 Text(
                     stringResource(R.string.audio_bookmarks),
                     style = MaterialTheme.typography.titleMedium,
@@ -1690,12 +2045,30 @@ private fun PlaybackGlyph(playing: Boolean, modifier: Modifier) {
 }
 
 @Composable
-internal fun PlaybackButton(s: PlayerSnapshot?, compact: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun PlaybackButton(
+    s: PlayerSnapshot?,
+    compact: Boolean,
+    enabled: Boolean = true,
+    retryTrigger: Int = 0,
+    onClick: () -> Unit,
+) {
     val iconSize = if (compact) 26.dp else 36.dp
     val interaction = remember { MutableInteractionSource() }
+    val playing = s?.isPlaying == true
+    val glowAlpha by animateFloatAsState(
+        targetValue = if (!compact && playing) 1f else 0f,
+        animationSpec = motionSpec(tween(360, easing = GlassEase)),
+        label = "playback-btn-glow",
+    )
+    val accentColor = MaterialTheme.colorScheme.primary
     val drawGlyph: @Composable () -> Unit = {
         when {
-            !compact && s?.error != null -> Icon(Icons.Default.Replay, stringResource(R.string.audio_retry_now), Modifier.size(iconSize))
+            !compact && s?.error != null -> RefreshSpinIcon(
+                spinning = false,
+                trigger = retryTrigger,
+                contentDescription = stringResource(R.string.audio_retry_now),
+                modifier = Modifier.size(iconSize),
+            )
             s == null || s.isBuffering && s.playWhenReady -> {
                 val label = stringResource(if (s == null) R.string.audio_reconnecting else R.string.audio_pause)
                 ExpressiveLoadingIndicator(
@@ -1715,6 +2088,22 @@ internal fun PlaybackButton(s: PlayerSnapshot?, compact: Boolean, enabled: Boole
         Box(
             modifier = Modifier
                 .size(72.dp)
+                .drawBehind {
+                    if (glowAlpha > 0.01f) {
+                        val r = size.maxDimension * 0.78f
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                0f to accentColor.copy(alpha = 0.28f * glowAlpha),
+                                0.6f to accentColor.copy(alpha = 0.09f * glowAlpha),
+                                1f to Color.Transparent,
+                                center = center,
+                                radius = r,
+                            ),
+                            radius = r,
+                            center = center,
+                        )
+                    }
+                }
                 .glassBarControl(interaction, GlassFinishRole.Tool, accent = true, enabled = s != null && enabled)
                 .alpha(if (s != null && enabled) 1f else 0.5f)
                 .clickable(
@@ -1727,33 +2116,83 @@ internal fun PlaybackButton(s: PlayerSnapshot?, compact: Boolean, enabled: Boole
             contentAlignment = Alignment.Center,
         ) {
             CompositionLocalProvider(LocalContentColor provides glassAccentContentColor()) {
-                drawGlyph()
+                Box(Modifier.actionIconPress(interaction), contentAlignment = Alignment.Center) {
+                    drawGlyph()
+                }
             }
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SkipButton(seconds: Int, forward: Boolean, enabled: Boolean, onClick: () -> Unit) {
+private fun SkipButton(
+    seconds: Int,
+    forward: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+) {
     val label = stringResource(if (forward) R.string.audio_forward_n else R.string.audio_back_n, seconds)
     val interaction = remember { MutableInteractionSource() }
+    val reduce = LocalReduceMotion.current
+    val scope = rememberCoroutineScope()
+    val kick = remember { Animatable(0f) }
+    val haptic = rememberHaptic()
     Box(
         modifier = Modifier
             .minimumInteractiveComponentSize()
             .size(48.dp)
             .glassBarControl(interaction, GlassFinishRole.Tool, enabled = enabled)
             .alpha(if (enabled) 1f else 0.4f)
-            .clickable(
+            .combinedClickable(
                 interactionSource = interaction,
                 indication = glassIndication(),
                 enabled = enabled,
                 role = Role.Button,
-                onClick = onClick,
+                onClick = {
+                    if (!reduce) {
+                        scope.launch {
+                            kick.snapTo(0f)
+                            kick.animateTo(1f, tween(95, easing = FastOutSlowInEasing))
+                            kick.animateTo(0f, YomuMotion.fastSpatialSpring())
+                        }
+                    }
+                    onClick()
+                },
+                onLongClick = onLongClick?.let { longAction ->
+                    {
+                        haptic.tick()
+                        longAction()
+                    }
+                },
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(Icons.Default.Replay, label, Modifier.size(26.dp).graphicsLayer { scaleX = if (forward) -1f else 1f })
-        Text(seconds.toString(), fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 2.dp))
+        Box(Modifier.actionIconPress(interaction), contentAlignment = Alignment.Center) {
+            Icon(
+                Icons.Default.Replay,
+                label,
+                Modifier
+                    .size(26.dp)
+                    .graphicsLayer {
+                        scaleX = if (forward) -1f else 1f
+                        rotationZ = (if (forward) 36f else -36f) * kick.value
+                    },
+            )
+            Text(
+                seconds.toString(),
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .padding(top = 2.dp)
+                    .graphicsLayer {
+                        val s = 1f + 0.16f * kick.value
+                        scaleX = s
+                        scaleY = s
+                    },
+            )
+        }
     }
 }
 
@@ -1847,13 +2286,24 @@ private fun MetadataPanel(meta: AudioMetadata, gainEnabled: Boolean, onGain: (Bo
 @Composable
 private fun ChapterRow(index: Int, entry: AudioNavEntry, lengthMs: Long, current: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val bg = if (current) colors.primary.copy(alpha = 0.14f) else Color.Transparent
+    val interaction = remember { MutableInteractionSource() }
+    val bg by animateColorAsState(
+        targetValue = if (current) colors.primary.copy(alpha = 0.14f) else Color.Transparent,
+        animationSpec = motionSpec(tween(220, easing = GlassEase)),
+        label = "chapter-row-bg",
+    )
+    val badgeBg by animateColorAsState(
+        targetValue = if (current) colors.primary.copy(alpha = 0.18f) else colors.onSurface.copy(alpha = 0.08f),
+        animationSpec = motionSpec(tween(220, easing = GlassEase)),
+        label = "chapter-badge-bg",
+    )
     Row(
         Modifier
             .fillMaxWidth()
             .background(bg)
+            .pressPulse(interaction)
             .heightIn(min = 52.dp)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button, onClick = onClick)
             .padding(horizontal = Dimens.l, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1862,7 +2312,7 @@ private fun ChapterRow(index: Int, entry: AudioNavEntry, lengthMs: Long, current
             Modifier
                 .size(32.dp)
                 .clip(CircleShape)
-                .background(if (current) colors.primary.copy(alpha = 0.18f) else colors.onSurface.copy(alpha = 0.08f)),
+                .background(badgeBg),
             contentAlignment = Alignment.Center,
         ) {
             if (current) {
@@ -1870,7 +2320,7 @@ private fun ChapterRow(index: Int, entry: AudioNavEntry, lengthMs: Long, current
             } else {
                 Text(
                     (index + 1).toString(),
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                     color = colors.onSurfaceVariant,
                 )
             }
@@ -1884,20 +2334,24 @@ private fun ChapterRow(index: Int, entry: AudioNavEntry, lengthMs: Long, current
             fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
         )
         val label = if (lengthMs > 0) time(lengthMs) else if (entry.isMark) time(entry.startMs) else null
-        if (label != null) Text(label, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+        if (label != null) Text(label, style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"), color = colors.onSurfaceVariant)
     }
 }
 
 /** "Back to 0:42:18" for the last manual jump; the full journal is in the History sheet. */
 @Composable
 private fun HistoryChip(e: AudioPositionEvent, onBack: () -> Unit) {
-    GlassPill(onClick = onBack, modifier = Modifier.padding(top = 10.dp)) {
+    var undoTrigger by remember { mutableIntStateOf(0) }
+    GlassPill(
+        onClick = { undoTrigger++; onBack() },
+        modifier = Modifier.padding(top = 10.dp),
+    ) {
         Row(
             Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Icon(Icons.Default.History, null, Modifier.size(16.dp))
+            UndoRedoArrowIcon(redo = false, trigger = undoTrigger, modifier = Modifier.size(16.dp))
             Text(stringResource(R.string.audio_back_to, duration(e.fromMs)), style = MaterialTheme.typography.labelLarge)
         }
     }
@@ -1906,6 +2360,7 @@ private fun HistoryChip(e: AudioPositionEvent, onBack: () -> Unit) {
 @Composable
 private fun HistoryRow(e: AudioPositionEvent, chapters: List<AudioNavEntry>, onBack: () -> Unit) {
     val chapter = chapters.getOrNull(AudioPositions.current(chapters, e.fromTrack, e.fromMs))?.title.orEmpty()
+    val interaction = remember { MutableInteractionSource() }
     val reason = stringResource(
         when (e.reason) {
             AudioHistory.BACK -> R.string.audio_reason_back
@@ -1919,8 +2374,9 @@ private fun HistoryRow(e: AudioPositionEvent, chapters: List<AudioNavEntry>, onB
     Row(
         Modifier
             .fillMaxWidth()
+            .pressPulse(interaction)
             .heightIn(min = 56.dp)
-            .clickable(role = Role.Button, onClick = onBack)
+            .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button, onClick = onBack)
             .padding(horizontal = Dimens.l, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1948,11 +2404,13 @@ private fun HistoryRow(e: AudioPositionEvent, chapters: List<AudioNavEntry>, onB
 @Composable
 private fun BookmarkRow(mark: Bookmark, chapters: List<AudioNavEntry>, onClick: () -> Unit, onEdit: () -> Unit, onDelete: (() -> Unit)?) {
     val chapter = chapters.getOrNull(AudioPositions.current(chapters, mark.track, mark.positionMs))?.title.orEmpty()
+    val rowInteraction = remember { MutableInteractionSource() }
     Row(
         Modifier
             .fillMaxWidth()
+            .pressPulse(rowInteraction)
             .heightIn(min = 56.dp)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(interactionSource = rowInteraction, indication = LocalIndication.current, role = Role.Button, onClick = onClick)
             .padding(start = Dimens.l, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1970,7 +2428,26 @@ private fun BookmarkRow(mark: Bookmark, chapters: List<AudioNavEntry>, onClick: 
         }
         GlassIconButton(onClick = onEdit) { Icon(ActionIcons.Edit, stringResource(R.string.audio_bookmark_edit)) }
         if (onDelete != null) {
-            GlassIconButton(onClick = onDelete) { Icon(ActionIcons.Delete, stringResource(R.string.audio_bookmark_delete)) }
+            val deleteInteraction = remember { MutableInteractionSource() }
+            val deletePressed by deleteInteraction.collectIsPressedAsState()
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .glassBarControl(deleteInteraction, GlassFinishRole.Tool)
+                    .clickable(
+                        interactionSource = deleteInteraction,
+                        indication = glassIndication(),
+                        role = Role.Button,
+                        onClick = onDelete,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                DeleteLidIcon(
+                    open = deletePressed,
+                    contentDescription = stringResource(R.string.audio_bookmark_delete),
+                    modifier = Modifier.actionIconPress(deleteInteraction),
+                )
+            }
         }
     }
 }
@@ -2117,12 +2594,19 @@ private fun OfflinePanel(
 @Composable
 private fun OptionRow(label: String, selected: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val bg by animateColorAsState(
+        targetValue = if (selected) colors.primary.copy(alpha = 0.12f) else Color.Transparent,
+        animationSpec = motionSpec(tween(220, easing = GlassEase)),
+        label = "option-row-bg",
+    )
     Row(
         Modifier
             .fillMaxWidth()
-            .background(if (selected) colors.primary.copy(alpha = 0.12f) else Color.Transparent)
+            .background(bg)
+            .pressPulse(interaction)
             .heightIn(min = 48.dp)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button, onClick = onClick)
             .semantics { stateDescription = if (selected) label else "" }
             .padding(horizontal = Dimens.l, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -2134,9 +2618,7 @@ private fun OptionRow(label: String, selected: Boolean, onClick: () -> Unit) {
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             modifier = Modifier.weight(1f),
         )
-        if (selected) {
-            Icon(ActionIcons.Check, null, Modifier.size(20.dp), tint = colors.primary)
-        }
+        AnimatedCheckIcon(visible = selected, tint = colors.primary, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -2314,22 +2796,21 @@ private fun VideoViewport(
                     enabled = s != null,
                     modifier = Modifier.align(Alignment.Center).size(56.dp),
                 ) {
-                    Icon(
-                        imageVector = when {
-                            s?.error != null -> Icons.Default.Replay
-                            playing -> Icons.Default.Pause
-                            else -> Icons.Default.PlayArrow
-                        },
-                        contentDescription = stringResource(
-                            when {
-                                s?.error != null -> R.string.audio_retry_now
-                                playing -> R.string.audio_pause
-                                else -> R.string.audio_play
-                            },
-                        ),
-                        tint = Color.White,
-                        modifier = Modifier.size(30.dp),
-                    )
+                    if (s?.error != null) {
+                        Icon(
+                            imageVector = Icons.Default.Replay,
+                            contentDescription = stringResource(R.string.audio_retry_now),
+                            tint = Color.White,
+                            modifier = Modifier.size(30.dp),
+                        )
+                    } else {
+                        PlayPauseMorphIcon(
+                            playing = playing,
+                            contentDescription = stringResource(if (playing) R.string.audio_pause else R.string.audio_play),
+                            tint = Color.White,
+                            modifier = Modifier.size(30.dp),
+                        )
+                    }
                 }
                 Row(
                     Modifier.align(Alignment.BottomEnd).padding(8.dp),
@@ -2637,11 +3118,23 @@ private fun FullscreenVideoDialog(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    GlassIconButton(onClick = onPrevious, enabled = s != null) {
-                                        Icon(Icons.Default.SkipPrevious, stringResource(R.string.audio_previous), tint = Color.White)
+                                    val prevMotion = app.yomu.core.ui.components.rememberActionMotion()
+                                    val nextMotion = app.yomu.core.ui.components.rememberActionMotion()
+                                    GlassIconButton(onClick = { prevMotion.play(); onPrevious() }, enabled = s != null) {
+                                        Icon(
+                                            Icons.Default.SkipPrevious,
+                                            stringResource(R.string.audio_previous),
+                                            tint = Color.White,
+                                            modifier = Modifier.graphicsLayer { translationX = (-3).dp.toPx() * prevMotion.progress },
+                                        )
                                     }
-                                    GlassIconButton(onClick = onNext, enabled = s != null) {
-                                        Icon(Icons.Default.SkipNext, stringResource(R.string.audio_next), tint = Color.White)
+                                    GlassIconButton(onClick = { nextMotion.play(); onNext() }, enabled = s != null) {
+                                        Icon(
+                                            Icons.Default.SkipNext,
+                                            stringResource(R.string.audio_next),
+                                            tint = Color.White,
+                                            modifier = Modifier.graphicsLayer { translationX = 3.dp.toPx() * nextMotion.progress },
+                                        )
                                     }
                                 }
                             }

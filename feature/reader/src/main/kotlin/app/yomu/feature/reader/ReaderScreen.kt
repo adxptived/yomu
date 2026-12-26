@@ -1,6 +1,12 @@
 package app.yomu.feature.reader
 
+import app.yomu.core.ui.components.AnimatedCountLabel
+import app.yomu.core.ui.components.AnimatedCounter
+import app.yomu.core.ui.components.AutoScrollIcon
+import app.yomu.core.ui.components.LockLatchIcon
 import app.yomu.core.ui.components.MoreActionIcon
+import app.yomu.core.ui.components.SearchLensNudgeIcon
+import app.yomu.core.ui.components.actionIconPress
 import app.yomu.core.ui.components.rememberActionMotion
 import app.yomu.core.ui.components.BookmarkAnimatedIcon
 import app.yomu.core.ui.components.MotionContent
@@ -8,7 +14,6 @@ import app.yomu.core.ui.components.SettingsGearSpinIcon
 import app.yomu.core.ui.components.TocSpreadIcon
 import app.yomu.core.ui.components.SearchTransition
 import app.yomu.core.ui.components.searchRevealContent
-import app.yomu.core.ui.components.ResultIcon
 import app.yomu.core.ui.components.CancelableSearchField
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.ui.focus.FocusRequester
@@ -1270,9 +1275,14 @@ fun ReaderScreen(
                             backdrop = backdrop,
                             surfaceModifier = Modifier.paperPanel(paperPreview, CircleShape),
                         ) {
-                            Text(stringResource(R.string.reader_autoscroll_speed, common.autoScrollSpeed), Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelLarge)
+                            AnimatedCountLabel(
+                                count = common.autoScrollSpeed,
+                                formatted = stringResource(R.string.reader_autoscroll_speed, common.autoScrollSpeed),
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                style = MaterialTheme.typography.labelLarge,
+                            )
                             GlassIconButton(onClick = { viewModel.updateCommon { it.copy(autoScrollSpeed = (it.autoScrollSpeed - 5).coerceAtLeast(5)) } }) {
-                                Icon(Icons.Default.Remove, stringResource(R.string.reader_autoscroll_slower))
+                                Icon(ActionIcons.Minus, stringResource(R.string.reader_autoscroll_slower))
                             }
                             GlassIconButton(onClick = { viewModel.updateCommon { it.copy(autoScrollSpeed = (it.autoScrollSpeed + 5).coerceAtMost(200)) } }) {
                                 Icon(ActionIcons.Add, stringResource(R.string.reader_autoscroll_faster))
@@ -1375,6 +1385,11 @@ fun ReaderScreen(
                     Column(Modifier.fillMaxWidth()) {
                         if (canLockZoom && sheet == ReaderSheet.NONE && !quickPanel) {
                             val zoomInteraction = remember { MutableInteractionSource() }
+                            val zoomTint by androidx.compose.animation.animateColorAsState(
+                                targetValue = if (zoomLocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                animationSpec = motionSpec(tween(YomuMotion.SELECTION_COLOR_MS, easing = GlassEase)),
+                                label = "zoom-lock-tint",
+                            )
                             Surface(
                                 onClick = toggleZoom,
                                 interactionSource = zoomInteraction,
@@ -1384,11 +1399,12 @@ fun ReaderScreen(
                                     .size(Dimens.touch)
                                     .glassFinishedPress(zoomInteraction, GlassFinishRole.Tool, backdrop?.let { GlassBackdrop.Capture(it) } ?: GlassBackdrop.AlreadyBlurred),
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    ResultIcon(
-                                        zoomLocked, Icons.Filled.Lock, Icons.Filled.LockOpen, zoomLabel, Modifier.size(22.dp),
-                                        onTint = MaterialTheme.colorScheme.primary,
-                                        offTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                Box(Modifier.actionIconPress(zoomInteraction), contentAlignment = Alignment.Center) {
+                                    LockLatchIcon(
+                                        locked = zoomLocked,
+                                        contentDescription = zoomLabel,
+                                        modifier = Modifier.size(22.dp),
+                                        tint = zoomTint,
                                     )
                                 }
                             }
@@ -1780,7 +1796,14 @@ internal fun ReaderTopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Dimens.s),
         ) {
-            GlassIconButton(onClick = onBack) { Icon(ActionIcons.Back, stringResource(CoreR.string.back)) }
+            val backMotion = rememberActionMotion()
+            GlassIconButton(onClick = { backMotion.play(); onBack() }) {
+                Icon(
+                    ActionIcons.Back,
+                    stringResource(CoreR.string.back),
+                    Modifier.graphicsLayer { translationX = (-3).dp.toPx() * backMotion.progress },
+                )
+            }
             if (transparent) {
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     Column(
@@ -1991,12 +2014,11 @@ private fun ReaderBottomBar(
                                 onClick = { onGoToPage(JumpMode.PERCENT) },
                                 modifier = Modifier.semantics { contentDescription = action },
                             ) {
-                                Text(
-                                    scopeLabel,
+                                AnimatedCountLabel(
+                                    count = percent,
+                                    formatted = scopeLabel,
                                     modifier = Modifier.widthIn(min = Dimens.touch).padding(horizontal = 10.dp, vertical = 6.dp),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 1,
+                                    style = MaterialTheme.typography.labelLarge.copy(textAlign = TextAlign.Center),
                                 )
                             }
                         } else {
@@ -2208,6 +2230,8 @@ private fun ReaderBottomBar(
                                 ChromeButton(
                                     action = action,
                                     icon = action.icon(bookmarked, autoScroll),
+                                    bookmarked = bookmarked,
+                                    autoScroll = autoScroll,
                                     label = label,
                                     caption = if (action == ReaderBarAction.SEARCH) stringResource(CoreR.string.search) else label,
                                     showLabel = showLabels,
@@ -2231,6 +2255,8 @@ private fun formatMinutes(min: Int): String =
 private fun ChromeButton(
     action: ReaderBarAction,
     icon: ImageVector,
+    bookmarked: Boolean,
+    autoScroll: Boolean,
     label: String,
     caption: String,
     showLabel: Boolean,
@@ -2254,9 +2280,17 @@ private fun ChromeButton(
             when (action) {
                 ReaderBarAction.DISPLAY -> SettingsGearSpinIcon(trigger = tapTrigger, modifier = Modifier.size(iconSize))
                 ReaderBarAction.CHAPTERS -> TocSpreadIcon(trigger = tapTrigger, modifier = Modifier.size(iconSize))
-                else -> Icon(icon, null, Modifier.size(iconSize).graphicsLayer {
-                    translationX = 0f
-                })
+                ReaderBarAction.BOOKMARK -> BookmarkAnimatedIcon(
+                    bookmarked = bookmarked,
+                    modifier = Modifier.size(iconSize),
+                    tint = if (bookmarked) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                )
+                ReaderBarAction.AUTOSCROLL -> AutoScrollIcon(
+                    active = autoScroll,
+                    modifier = Modifier.size(iconSize),
+                    tint = if (autoScroll) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                )
+                ReaderBarAction.SEARCH -> SearchLensNudgeIcon(trigger = tapTrigger, modifier = Modifier.size(iconSize))
             }
             if (showLabel) {
                 Spacer(Modifier.height(2.dp))

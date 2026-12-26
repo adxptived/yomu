@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SwapHoriz
 import app.yomu.core.ui.components.ActionIcons
+import app.yomu.core.ui.components.BookmarkAnimatedIcon
 import app.yomu.core.ui.components.YomuAssistChip
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.YomuDropdownMenu
@@ -185,8 +186,21 @@ fun TranslationSheet(
                     }
                 }
                 if (onSaveWord != null) {
-                    GlassIconButton(enabled = translated != null, onClick = { translated?.let { onSaveWord(it.source, it.translated, it.from) } }) {
-                        Icon(Icons.Default.BookmarkAdd, stringResource(R.string.tr_save_word))
+                    var wordSaved by remember(translated?.source, translated?.translated) { mutableStateOf(false) }
+                    GlassIconButton(
+                        enabled = translated != null,
+                        onClick = {
+                            translated?.let {
+                                wordSaved = true
+                                onSaveWord(it.source, it.translated, it.from)
+                            }
+                        },
+                    ) {
+                        BookmarkAnimatedIcon(
+                            bookmarked = wordSaved,
+                            contentDescription = stringResource(R.string.tr_save_word),
+                            tint = if (wordSaved) MaterialTheme.colorScheme.primary else androidx.compose.material3.LocalContentColor.current,
+                        )
                     }
                 }
             }

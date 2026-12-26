@@ -73,6 +73,8 @@ import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.AnimatedCounter
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.OptionTiles
+import app.yomu.core.ui.components.SettingsGearSpinIcon
+import app.yomu.core.ui.components.UndoRedoArrowIcon
 import app.yomu.core.ui.components.PreferenceChoice
 import app.yomu.core.ui.components.PreferenceHeader
 import app.yomu.core.ui.components.PreferenceItem
@@ -209,13 +211,15 @@ internal fun ReaderQuickPanel(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (canUndo) {
-                GlassIconButton(onClick = vm::undoLastChange) {
-                    Icon(Icons.AutoMirrored.Filled.Undo, stringResource(R.string.rs_undo_change))
+                var undoTrigger by remember { mutableIntStateOf(0) }
+                GlassIconButton(onClick = { undoTrigger += 1; vm.undoLastChange() }) {
+                    UndoRedoArrowIcon(redo = false, trigger = undoTrigger, contentDescription = stringResource(R.string.rs_undo_change))
                 }
                 Spacer(Modifier.size(Dimens.s))
             }
-            GlassButton(onClick = onOpenAll, modifier = Modifier.weight(1f)) {
-                Icon(Icons.Default.Settings, null, Modifier.size(20.dp))
+            var allSettingsTrigger by remember { mutableIntStateOf(0) }
+            GlassButton(onClick = { allSettingsTrigger += 1; onOpenAll() }, modifier = Modifier.weight(1f)) {
+                SettingsGearSpinIcon(trigger = allSettingsTrigger, modifier = Modifier.size(20.dp))
                 Text(stringResource(R.string.rs_open_all), Modifier.padding(start = Dimens.s))
             }
         }

@@ -24,7 +24,6 @@ import androidx.compose.foundation.shape.CircleShape
 import app.yomu.core.ui.components.MoreActionIcon
 import app.yomu.core.ui.components.asFastScrollTarget
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.PlayArrow
@@ -495,7 +494,7 @@ private fun TodayCard(t: TodaySummary, onOpenStats: () -> Unit) {
                     }
                 }
             }
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(R.string.history_stats), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(ActionIcons.ChevronRight, stringResource(R.string.history_stats), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

@@ -10,8 +10,11 @@ import android.media.MediaRouter2
 import android.os.Build
 import android.provider.Settings
 import androidx.annotation.RequiresApi
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,10 +61,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.yomu.core.ui.components.ActionIcons
+import app.yomu.core.ui.components.AnimatedCheckIcon
 import app.yomu.core.ui.components.ExpressiveSlider
 import app.yomu.core.ui.components.FilterActionOverlay
 import dev.chrisbanes.haze.hazeSource
 import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassPill
 import app.yomu.core.ui.components.LocalSettingsStyle
@@ -74,6 +79,9 @@ import app.yomu.core.ui.components.SheetTitle
 import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.YomuSheet
 import app.yomu.core.ui.components.glassFinish
+import app.yomu.core.ui.components.motionSpec
+import app.yomu.core.ui.components.pressPulse
+import app.yomu.core.ui.components.selectionLift
 import app.yomu.core.ui.theme.Dimens
 import kotlin.math.roundToInt
 
@@ -156,16 +164,19 @@ internal fun AudioOutputPill(
     output: AudioOutputState,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    soundEffectsActive: Boolean = false,
 ) {
     val label = output.active.displayName()
+    val highlighted = output.active.kind != AudioOutputKind.SPEAKER || soundEffectsActive
+    val contentTint by animateColorAsState(
+        targetValue = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+        animationSpec = motionSpec(tween(220, easing = GlassEase)),
+        label = "audio-output-pill-tint",
+    )
     GlassPill(
         onClick = onClick,
-        selected = output.active.kind != AudioOutputKind.SPEAKER,
-        contentColor = if (output.active.kind != AudioOutputKind.SPEAKER) {
-            MaterialTheme.colorScheme.primary
-        } else {
-            MaterialTheme.colorScheme.onSurface
-        },
+        selected = highlighted,
+        contentColor = contentTint,
         modifier = modifier.widthIn(max = 196.dp),
     ) {
         Row(
@@ -173,13 +184,25 @@ internal fun AudioOutputPill(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Icon(output.active.kind.icon(), contentDescription = stringResource(R.string.audio_output), modifier = Modifier.size(18.dp))
+            Icon(
+                output.active.kind.icon(),
+                contentDescription = stringResource(R.string.audio_output),
+                modifier = Modifier.size(18.dp).selectionLift(highlighted),
+            )
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (soundEffectsActive) {
+                Box(
+                    Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary),
+                )
+            }
         }
     }
 }
@@ -312,13 +335,25 @@ internal fun AudioOutputSheet(
 private fun OutputDeviceRow(device: AudioOutputDevice, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val active = device.active
+    val interaction = remember { MutableInteractionSource() }
+    val bg by animateColorAsState(
+        targetValue = if (active) colors.primary.copy(alpha = 0.12f) else Color.Transparent,
+        animationSpec = motionSpec(tween(220, easing = GlassEase)),
+        label = "output-device-bg",
+    )
+    val iconTint by animateColorAsState(
+        targetValue = if (active) colors.primary else colors.onSurfaceVariant,
+        animationSpec = motionSpec(tween(220, easing = GlassEase)),
+        label = "output-device-tint",
+    )
     Row(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(if (active) colors.primary.copy(alpha = 0.12f) else Color.Transparent)
+            .background(bg)
+            .pressPulse(interaction)
             .heightIn(min = Dimens.touch)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(interactionSource = interaction, indication = androidx.compose.foundation.LocalIndication.current, role = Role.Button, onClick = onClick)
             .padding(horizontal = Dimens.l, vertical = Dimens.s),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Dimens.m),
@@ -330,8 +365,8 @@ private fun OutputDeviceRow(device: AudioOutputDevice, onClick: () -> Unit) {
             Icon(
                 device.kind.icon(),
                 contentDescription = null,
-                tint = if (active) colors.primary else colors.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
+                tint = iconTint,
+                modifier = Modifier.size(20.dp).selectionLift(active),
             )
         }
         Text(
@@ -341,9 +376,7 @@ private fun OutputDeviceRow(device: AudioOutputDevice, onClick: () -> Unit) {
             fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
             modifier = Modifier.weight(1f),
         )
-        if (active) {
-            Icon(ActionIcons.Check, contentDescription = null, tint = colors.primary, modifier = Modifier.size(20.dp))
-        }
+        AnimatedCheckIcon(visible = active, tint = colors.primary, modifier = Modifier.size(20.dp))
     }
 }
 

@@ -119,6 +119,7 @@ import app.yomu.core.ui.components.CollapsibleSearchMs
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.ExpandVisibility
 import app.yomu.core.ui.components.VisibilitySlashIcon
+import app.yomu.core.ui.components.actionChevronPress
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.GlassFinishRole
@@ -699,7 +700,7 @@ private fun PersonalizationCards(
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.weight(1f),
                         )
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp))
+                        Icon(ActionIcons.ChevronRight, null, Modifier.size(16.dp))
                     }
                 }
             }
@@ -746,7 +747,7 @@ private fun SettingsRow(icon: ImageVector, title: String, summary: String, onCli
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(ActionIcons.ChevronRight, null, Modifier.size(16.dp).actionChevronPress(interaction), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

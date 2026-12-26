@@ -57,6 +57,7 @@ import app.yomu.core.ui.components.CopyIconButton
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.ErrorState
 import app.yomu.core.ui.components.GlassEase
+import app.yomu.core.ui.components.BookmarkAnimatedIcon
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.LocalIncognito
@@ -283,8 +284,11 @@ private fun LookupTab(
                         }
                         GlassIconButton(onClick = { translate = word }) { Icon(Icons.Default.Translate, stringResource(R.string.dict_translate)) }
                         GlassIconButton(onClick = viewModel::toggleSave) {
-                            if (saved != null) Icon(ActionIcons.BookmarkFilled, stringResource(R.string.dict_unsave), tint = MaterialTheme.colorScheme.primary)
-                            else Icon(ActionIcons.Bookmark, stringResource(R.string.dict_save))
+                            BookmarkAnimatedIcon(
+                                bookmarked = saved != null,
+                                contentDescription = stringResource(if (saved != null) R.string.dict_unsave else R.string.dict_save),
+                                tint = if (saved != null) MaterialTheme.colorScheme.primary else androidx.compose.material3.LocalContentColor.current,
+                            )
                         }
                     }
                     if (r.value.online) Text(stringResource(R.string.dict_online_source), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

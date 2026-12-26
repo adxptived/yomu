@@ -66,10 +66,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.common.Share
 import app.yomu.core.common.TimeFormat
 import app.yomu.core.ui.components.ActionIcons
+import app.yomu.core.ui.components.AnimatedCheckIcon
 import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassTextField
 import app.yomu.core.ui.components.LocalSheetDismiss
+import app.yomu.core.ui.components.MotionContent
 import app.yomu.core.ui.components.PreferenceHeader
 import app.yomu.core.ui.components.TextInputDialog
 import app.yomu.core.ui.components.YomuDialog
@@ -116,16 +118,15 @@ internal fun actionRowState(
 
 @Composable
 internal fun ActionRowTrailing(state: ActionRowState, showChevron: Boolean = true) {
-    AnimatedContent(
+    MotionContent(
         targetState = state,
-        transitionSpec = { (fadeIn() + scaleIn(initialScale = 0.8f)) togetherWith (fadeOut() + scaleOut(targetScale = 0.8f)) },
         label = "action-row-trailing",
     ) { target ->
         when (target) {
             ActionRowState.RUNNING -> ExpressiveLoadingIndicator(Modifier.size(18.dp))
-            ActionRowState.DONE -> Icon(Icons.Outlined.Check, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            ActionRowState.DONE -> AnimatedCheckIcon(visible = true, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
             ActionRowState.IDLE -> if (showChevron) {
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(ActionIcons.ChevronRight, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
