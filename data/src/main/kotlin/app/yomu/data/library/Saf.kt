@@ -6,7 +6,7 @@ import android.provider.DocumentsContract
 import kotlinx.coroutines.CancellationException
 import java.io.IOException
 
-data class SafFile(val uri: Uri, val name: String, val mime: String, val size: Long, val path: String) {
+data class SafFile(val uri: Uri, val name: String, val mime: String, val size: Long, val path: String, val lastModified: Long = 0L) {
     val isDirectory: Boolean get() = mime == DocumentsContract.Document.MIME_TYPE_DIR
 }
 
@@ -32,6 +32,7 @@ object SafTree {
                 DocumentsContract.Document.COLUMN_DISPLAY_NAME,
                 DocumentsContract.Document.COLUMN_MIME_TYPE,
                 DocumentsContract.Document.COLUMN_SIZE,
+                DocumentsContract.Document.COLUMN_LAST_MODIFIED,
             )
             val dirs = mutableListOf<Pair<String, String>>()
             try {
@@ -44,8 +45,9 @@ object SafTree {
                         val name = c.getString(1) ?: continue
                         val mime = c.getString(2).orEmpty()
                         val size = if (c.isNull(3)) 0L else c.getLong(3)
+                        val modified = if (c.isNull(4)) 0L else c.getLong(4)
                         val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id)
-                        val f = SafFile(uri, name, mime, size, "$path$name")
+                        val f = SafFile(uri, name, mime, size, "$path$name", modified)
                         if (f.isDirectory) {
                             if (!name.startsWith(".")) dirs += id to "$path$name/"
                             if (includeDirs) out += f

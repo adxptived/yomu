@@ -75,6 +75,24 @@ class MangaFitTest {
     }
 
     @Test
+    fun `webtoon strip keeps full width when device max texture allows it`() {
+        val medium = MangaFit.decodeSize(720, 6_000, 1080, 0, ScaleType.FIT_WIDTH, maxDimension = 16_384)
+        assertEquals(ImageSize(720, 6_000), medium)
+
+        val tall = MangaFit.decodeSize(800, 12_000, 1080, 0, ScaleType.FIT_WIDTH, maxDimension = 16_384)
+        assertEquals(ImageSize(800, 12_000), tall)
+    }
+
+    @Test
+    fun `tileRanges splits pages taller than the device limit evenly`() {
+        val tiles = MangaFit.tileRanges(30_000, 8_192)
+        assertEquals(4, tiles.size)
+        assertEquals(0, tiles.first().first)
+        assertEquals(29_999, tiles.last().last)
+        assertTrue(tiles.all { (it.last - it.first + 1) <= 8_192 })
+    }
+
+    @Test
     fun `an original page is still bounded by the budget`() {
         val size = MangaFit.decodeSize(4000, 6000, 1080, 2400, ScaleType.ORIGINAL)
         assertTrue(size != null)

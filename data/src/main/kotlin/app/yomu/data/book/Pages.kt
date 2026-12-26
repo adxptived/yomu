@@ -212,6 +212,31 @@ object PageSources {
         }
     }
 
+    /** Opens a local archive chapter (CBZ/ZIP/CBR/RAR/CB7/7Z/CBT/TAR) from a SAF or file URI via [Containers.open]. */
+    fun openLocalArchive(context: Context, chapterId: Long, uri: Uri, nameHint: String = ""): PageSource {
+        val ext = (nameHint.ifBlank { uri.lastPathSegment.orEmpty() })
+            .substringBefore('?')
+            .substringAfterLast('.', "")
+            .lowercase()
+        val format = when (ext) {
+            "cbr", "rar" -> BookFormat.CBR
+            "cb7", "7z" -> BookFormat.CB7
+            "cbt", "tar" -> BookFormat.CBT
+            else -> BookFormat.CBZ
+        }
+        val key = "local_archive_${chapterId}_${uri.toString().hashCode()}"
+        val cache = cacheDirFor(context, key)
+        val container = Containers.open(context, uri, format)
+        try {
+            val pages = Containers.imageEntries(container)
+            if (pages.isEmpty()) throw java.io.IOException("Archive chapter contains no pages")
+            return ArchivePageSource(container, pages, cache)
+        } catch (e: Exception) {
+            container.close()
+            throw e
+        }
+    }
+
     /** Opens any image based publication (comic archives, folders, image EPUBs and PDF rendered as images). */
     fun open(context: Context, book: Book, readingUri: Uri, pdfWidth: Int = 1600, folderProofs: List<FolderPageProof>? = null): PageSource {
         val cacheKey = "book_${book.id}_${book.fileSize}"

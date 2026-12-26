@@ -745,7 +745,7 @@ private fun SourceScopeFeedList(
                         detail = stringResource(R.string.catalog_source_empty_fallback_hint),
                         isError = false,
                         browserLabel = if (browserUrl != null) stringResource(R.string.source_open_browser) else null,
-                        onRetry = { items.retry() },
+                        onRetry = { items.refresh() },
                         onOpenBrowser = browserUrl?.let { url -> { onOpenWebView(url) } },
                         onOpenSourcesManager = onOpenSourcesManager,
                         onSearchOtherSources = null,

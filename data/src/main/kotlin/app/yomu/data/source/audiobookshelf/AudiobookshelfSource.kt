@@ -28,8 +28,10 @@ class AudiobookshelfSource(
     private val defaultLibraryId: String? = null,
     storedId: Long? = null,
     client: () -> OkHttpClient,
+    refreshToken: String? = null,
+    onTokensRefreshed: (suspend (accessToken: String, refreshToken: String?) -> Unit)? = null,
 ) : CatalogSource {
-    val api: AudiobookshelfClient = AudiobookshelfClient(serverUrl, token, client)
+    val api: AudiobookshelfClient = AudiobookshelfClient(serverUrl, token, client, refreshToken, onTokensRefreshed)
     val baseUrl: String get() = api.baseUrl
 
     override val id: Long = storedId ?: SourceIds.generate("audiobookshelf:${normalizeUrl(serverUrl)}", "all")

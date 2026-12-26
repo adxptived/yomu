@@ -1281,9 +1281,14 @@ class ReaderViewModel(
      */
     private fun openChapter(targetId: Long, finished: Boolean, mangaPage: Int? = null) {
         windowJob?.cancel()
+        textWindowJob?.cancel()
         val finishPrevious = if (finished && !_preview.value) pendingProgress.activeGeneration() else null
         chapterNavigator.navigate {
             windowJob?.let { job ->
+                job.cancel()
+                runCatching { job.join() }
+            }
+            textWindowJob?.let { job ->
                 job.cancel()
                 runCatching { job.join() }
             }
@@ -1353,7 +1358,7 @@ class ReaderViewModel(
      * bridge between section index and global chapter. A neighbour that fails is left out; the chapter being read
      * stays. The document is capped by the window, so a long series is never concatenated into one WebView page.
      */
-    private suspend fun openTextWindow(chapterId: Long, offset: Int?): Boolean {
+    private suspend fun openTextWindow(chapterId: Long, offset: Int?, shifting: EpubController? = null): Boolean {
         val ch = chapters.firstOrNull { it.id == chapterId } ?: return false
         val order = windowOrder(chapterId)
         val window = openWindow(onlineEntry?.id ?: ch.entryId, order, chapterId) ?: return false
@@ -1411,6 +1416,15 @@ class ReaderViewModel(
         }
         loaded.sortBy { window.ids.indexOf(it.id) }
         if (loaded.none { it.id == chapterId }) return false
+        currentCoroutineContext().ensureActive()
+        if (shifting != null && ((current() as? ReaderContent.Text)?.controller !== shifting || _chapterId.value != chapterId)) {
+            return false
+        }
+        val resolvedOffset = if (shifting != null) {
+            textAnchor?.takeIf { it.first == chapterId }?.second ?: shifting.progress.offset
+        } else {
+            offset
+        }
         val sourceHeaders = onlineEntry?.sourceId?.let { runCatching { catalog.bookDownloadHeaders(it, onlineEntry?.url.orEmpty()) }.getOrNull() }.orEmpty()
         val imgCacheDir = File(context.cacheDir, "novel-images").apply { mkdirs() }
         val doc = WindowHtmlDocument(
@@ -1454,7 +1468,7 @@ class ReaderViewModel(
         val controller = newTextController(doc)
         // The contents of an online title are global: a jump still names the library chapter, not a window section.
         _toc.value = chapters.mapIndexed { i, chapter -> TocItem(chapter.name, i) }
-        val validOffset = offset?.takeIf { it > 0 && it < doc.weight(local) }
+        val validOffset = resolvedOffset?.takeIf { it > 0 && it < doc.weight(local) }
         initialTarget = local to validOffset?.let { EpubTarget.Offset(it) }
         applyChapterHeader(ch)
         controller.hasPrevChapter = hasPrevChapter.value
@@ -1506,10 +1520,10 @@ class ReaderViewModel(
 
     /** Re-centres the novel window after a chapter turn, keeping the offset inside the chapter being read. */
     private fun scheduleTextWindowShift(chapterId: Long) {
+        textWindowJob?.cancel()
         val order = windowOrder(chapterId)
         val window = openWindow(onlineEntry?.id ?: 0, order, chapterId) ?: return
         if (window.ids == loadedTextWindow) return
-        textWindowJob?.cancel()
         textWindowJob = viewModelScope.launch(ScreenErrors) {
             delay(400)
             textWindowMutex.withLock {
@@ -1517,8 +1531,7 @@ class ReaderViewModel(
                 val controller = (current() as? ReaderContent.Text)?.controller ?: return@withLock
                 val doc = controller.document as? WindowHtmlDocument ?: return@withLock
                 if (doc.indexOfChapterId(chapterId) < 0) return@withLock
-                val offset = textAnchor?.takeIf { it.first == chapterId }?.second
-                runCatching { openTextWindow(chapterId, offset) }
+                runCatching { openTextWindow(chapterId, offset = null, shifting = controller) }
                     .onFailure {
                         if (it is CancellationException) throw it
                         Timber.w(it, "Cannot shift the novel window")

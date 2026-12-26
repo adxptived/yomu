@@ -111,22 +111,43 @@ object CoverCache {
     }
 
     /**
-     * Refreshes the pictures of [urls] after their titles were reloaded: the entries are dropped and every remote
-     * cover in composition is asked for again. Local covers are files and are left alone.
+     * Refreshes the pictures of [urls] after their titles were reloaded: downloads the replacement with
+     * [CachePolicy.WRITE_ONLY] first and only invalidates memory/UI state after the fetch succeeds, so offline
+     * refreshes never wipe existing cached covers. Local covers are files and are left alone.
      */
     fun refresh(context: Context, urls: Iterable<String?>) {
         val list = urls.mapNotNull(::remoteCoverUrl).distinct()
         if (list.isEmpty()) return
         val loader = SingletonImageLoader.get(context)
         scope.launch {
-            list.forEach { url -> loader.diskCache?.remove(url) }
-            warmed.removeAll(list.toSet())
+            val succeeded = mutableSetOf<String>()
+            for (url in list) {
+                permits.withPermit {
+                    val req = ImageRequest.Builder(context)
+                        .data(url)
+                        .size(THUMBNAIL)
+                        .diskCachePolicy(CachePolicy.WRITE_ONLY)
+                        .memoryCachePolicy(CachePolicy.DISABLED)
+                        .build()
+                    val result = try {
+                        loader.execute(req)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        null
+                    }
+                    if (result is SuccessResult) {
+                        succeeded += url
+                    }
+                }
+            }
+            if (succeeded.isEmpty()) return@launch
+            warmed.removeAll(succeeded)
             // State for the covers on screen: written on the main thread, like every other view state.
             withContext(Dispatchers.Main) {
-                val refreshed = list.toSet()
-                refreshed.forEach(failures::remove)
+                succeeded.forEach(failures::remove)
                 loader.memoryCache?.let { memory ->
-                    memory.keys.filter { it.key in refreshed }.forEach { memory.remove(it) }
+                    memory.keys.filter { it.key in succeeded }.forEach { memory.remove(it) }
                 }
                 revision++
             }

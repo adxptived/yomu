@@ -222,20 +222,22 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val title = ctx.getString(R.string.notif_downloading)
         // A new run replaces the result of the previous one ("finished", "paused: storage full").
         runCatching { androidx.core.app.NotificationManagerCompat.from(ctx).cancel(Notifications.ID_DOWNLOAD_DONE) }
-        // Without a foreground service the process may be killed mid-download and no notification explains the work.
-        // Do not start the queue in that state: retry later instead of running invisibly.
-        val foreground = runWorkerStep { setForeground(progressInfo(ctx, title, 0f)) }
-        if (foreground.isFailure) {
-            Timber.w(foreground.exceptionOrNull(), "Downloads cannot run in the foreground")
-            return if (runAttemptCount < 3) Result.retry() else Result.failure()
-        }
+        // Try to promote to a foreground service for long downloads; on Android 12+ background starts the system
+        // may refuse foreground promotion, so fall back to running in the background instead of stalling the queue.
+        var foregroundActive = runWorkerStep { setForeground(progressInfo(ctx, title, 0f)) }
+            .onFailure { Timber.w(it, "Downloads cannot start foreground service; continuing in background") }
+            .isSuccess
         var lastShown = 0L
         val outcome = downloads.runQueue { p ->
             val now = System.currentTimeMillis()
             if (now - lastShown < NOTIFY_MS && p.fraction < 1f) return@runQueue
             lastShown = now
-            val head = if (p.remaining > 0) ctx.resources.getQuantityString(R.plurals.notif_downloads_left, p.remaining, p.remaining) else title
-            runWorkerStep { setForeground(progressInfo(ctx, head, p.fraction, p.title)) }
+            if (foregroundActive) {
+                val head = if (p.remaining > 0) ctx.resources.getQuantityString(R.plurals.notif_downloads_left, p.remaining, p.remaining) else title
+                if (runWorkerStep { setForeground(progressInfo(ctx, head, p.fraction, p.title)) }.isFailure) {
+                    foregroundActive = false
+                }
+            }
         }
         if (outcome.outOfSpace) {
             Notifications.notify(
@@ -245,6 +247,9 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                     .setContentText(ctx.getString(R.string.notif_downloads_no_space_text)).setAutoCancel(true)
                     .addAction(DownloadActionReceiver.action(ctx, DownloadActionReceiver.ACTION_RESUME, R.string.notif_action_resume)),
             )
+        } else if (outcome.retryAfterDelayMs != null && outcome.retryAfterDelayMs > 0L) {
+            // Server requested a long Retry-After (> 2 min): stop the worker and schedule a delayed run.
+            start(ctx, settings.downloadWifiOnly.get(), delayMs = outcome.retryAfterDelayMs)
         } else if (outcome.waitingForNetwork) {
             // Continue later: the follow-up run waits for the network (and a short delay against fast loops).
             start(ctx, settings.downloadWifiOnly.get(), delayMs = NETWORK_RETRY_MS)
@@ -326,6 +331,8 @@ class LibraryScanWorker(context: Context, params: WorkerParameters) : CoroutineW
         // them; use lightweight id/cover projection instead of loading every full BookEntity.
         runWorkerStep { covers.pruneOrphans(books.allIdsAndCovers().mapNotNull { it.second }) }
             .onFailure { Timber.w(it, "Cover cleanup failed") }
+        runWorkerStep { books.rawDb().catalog().pruneUnused() }
+            .onFailure { Timber.w(it, "Unused catalog prune failed") }
         return Result.success()
     }
 
@@ -399,8 +406,37 @@ class UpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     override suspend fun doWork(): Result {
         val ctx = applicationContext
         val startedAt = System.currentTimeMillis()
+        val incrementalUpdated = java.util.Collections.synchronizedList(mutableListOf<app.yomu.data.catalog.TitleUpdate>())
+        fun postUpdatesNotification(
+            updates: List<app.yomu.data.catalog.TitleUpdate>,
+            queuedCount: Int,
+            failedCount: Int,
+        ) {
+            if (updates.isEmpty()) return
+            val total = updates.sumOf { it.newChapterIds.size }
+            val lines = updates.map { u -> ctx.resources.getQuantityString(R.plurals.notif_new_chapters_text, u.newChapterIds.size, u.newChapterIds.size, u.title) } +
+                listOfNotNull(
+                    queuedCount.takeIf { it > 0 }?.let { ctx.resources.getQuantityString(R.plurals.notif_auto_download, it, it) },
+                    failedCount.takeIf { it > 0 }?.let { ctx.resources.getQuantityString(R.plurals.notif_updates_failed, it, it) },
+                )
+            val text = lines.joinToString("\n")
+            Notifications.notify(
+                ctx, Notifications.ID_UPDATES_RESULT,
+                Notifications.builder(ctx, Notifications.UPDATES).setContentTitle(ctx.getString(R.string.notif_new_chapters) + " ($total)")
+                    .setContentText(lines.first()).setStyle(androidx.core.app.NotificationCompat.BigTextStyle().bigText(text)).setAutoCancel(true),
+            )
+        }
         // The manual "check now" bypasses the interval, the prediction and the restrictions — not a broken source.
-        val result = runWorkerStep { catalog.checkUpdates(force = inputData.getBoolean(KEY_FORCE, false)) }
+        val result = runWorkerStep {
+            catalog.checkUpdates(
+                force = inputData.getBoolean(KEY_FORCE, false),
+                onTitleUpdated = { titleUpdate ->
+                    incrementalUpdated += titleUpdate
+                    val snapshot = synchronized(incrementalUpdated) { incrementalUpdated.toList() }
+                    postUpdatesNotification(snapshot, queuedCount = 0, failedCount = 0)
+                },
+            )
+        }
             .onFailure { Timber.w(it, "Catalog update check failed") }
             .getOrElse { return if (runAttemptCount >= 3) Result.failure() else Result.retry() }
         val queued = if (inputData.getBoolean(KEY_AUTO_DOWNLOAD, true)) {
@@ -426,18 +462,7 @@ class UpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             )
         }.onFailure { Timber.w(it, "Recording the update run failed") }
         if (result.updated.isNotEmpty()) {
-            val total = result.newChapters
-            val lines = result.updated.map { u -> ctx.resources.getQuantityString(R.plurals.notif_new_chapters_text, u.newChapterIds.size, u.newChapterIds.size, u.title) } +
-                listOfNotNull(
-                    queued.takeIf { it > 0 }?.let { ctx.resources.getQuantityString(R.plurals.notif_auto_download, it, it) },
-                    result.failed.size.takeIf { it > 0 }?.let { ctx.resources.getQuantityString(R.plurals.notif_updates_failed, it, it) },
-                )
-            val text = lines.joinToString("\n")
-            Notifications.notify(
-                ctx, Notifications.ID_UPDATES_RESULT,
-                Notifications.builder(ctx, Notifications.UPDATES).setContentTitle(ctx.getString(R.string.notif_new_chapters) + " ($total)")
-                    .setContentText(lines.first()).setStyle(androidx.core.app.NotificationCompat.BigTextStyle().bigText(text)).setAutoCancel(true),
-            )
+            postUpdatesNotification(result.updated, queuedCount = queued, failedCount = result.failed.size)
         }
         result.failed.forEach { (title, e) -> Timber.i("Update check of $title failed: ${e.message}") }
         return Result.success()
@@ -838,8 +863,9 @@ class WorkScheduler(private val context: Context, private val settings: AppSetti
             set(Calendar.SECOND, 0)
             if (before(now)) add(Calendar.DAY_OF_YEAR, 1)
         }
-        val delay = next.timeInMillis - now.timeInMillis
-        val request = PeriodicWorkRequestBuilder<ReminderWorker>(1, TimeUnit.DAYS).setInitialDelay(delay, TimeUnit.MILLISECONDS).build()
+        val request = PeriodicWorkRequestBuilder<ReminderWorker>(1, TimeUnit.DAYS)
+            .setNextScheduleTimeOverride(next.timeInMillis)
+            .build()
         wm.enqueueUniquePeriodicWork(ReminderWorker.NAME, ExistingPeriodicWorkPolicy.UPDATE, request)
     }
 }

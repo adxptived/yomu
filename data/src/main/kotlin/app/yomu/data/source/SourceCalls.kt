@@ -73,13 +73,20 @@ object SourceCalls {
                 if (attempt + 1 >= attempts || !retryIf(e)) throw e
                 e
             }
-            val retryAfterMs = generateSequence(failure) { it.cause }.take(5)
+            val rawRetryAfterMs = generateSequence(failure) { it.cause }.take(5)
                 .firstNotNullOfOrNull { (it as? app.yomu.source.HttpStatusException)?.retryAfterMs }
-                ?.takeIf { it > 0L }?.coerceAtMost(30_000L)
-            delay(retryAfterMs ?: backoff(baseDelayMs, attempt))
+                ?.takeIf { it > 0L }
+            // If the server asks to wait longer than our interactive retry cap, fail immediately with that Retry-After
+            // instead of hammering the server inside its cooldown window.
+            if (rawRetryAfterMs != null && rawRetryAfterMs > MAX_RETRY_AFTER_WAIT_MS) {
+                throw failure
+            }
+            delay(rawRetryAfterMs ?: backoff(baseDelayMs, attempt))
             attempt++
         }
     }
+
+    private const val MAX_RETRY_AFTER_WAIT_MS = 30_000L
 
     fun backoff(baseDelayMs: Long, attempt: Int): Long {
         val base = baseDelayMs shl attempt.coerceIn(0, 6)

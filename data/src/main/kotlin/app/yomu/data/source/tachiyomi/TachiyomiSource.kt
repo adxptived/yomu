@@ -131,8 +131,8 @@ class TachiyomiSource(val delegate: TCatalogueSource, val pkg: String) : Catalog
     }
 
     companion object {
-        // 429 is plain rate limiting: retried with backoff instead of asking for WebView.
-        private val WEBVIEW_CODES = setOf(403, 503)
+        // 429 is plain rate limiting and 503 is a server error (Cloudflare 503 is handled by CloudflareInterceptor).
+        private val WEBVIEW_CODES = setOf(403)
         private val json = Json { ignoreUnknownKeys = true }
 
         fun TManga.toItem(fallback: SItem?, baseUrl: String? = null): SItem {

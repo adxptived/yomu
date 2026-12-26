@@ -28,6 +28,8 @@ class DownloadActionReceiver : BroadcastReceiver(), KoinComponent {
         val pending: PendingResult? = goAsync()
         scope.launch {
             try {
+                // In a cold process, wait up to 5s for settings and app-lock state to initialize before deciding.
+                kotlinx.coroutines.withTimeoutOrNull(READY_TIMEOUT_MS) { awaitReady?.invoke() }
                 if (!canControlDownloads()) return@launch
                 when (action) {
                     ACTION_PAUSE -> downloads.pauseAll()
@@ -45,8 +47,13 @@ class DownloadActionReceiver : BroadcastReceiver(), KoinComponent {
     }
 
     companion object {
+        private const val READY_TIMEOUT_MS = 5_000L
+
         @Volatile
         var canControlDownloads: () -> Boolean = { false }
+
+        @Volatile
+        var awaitReady: (suspend () -> Unit)? = null
 
         const val ACTION_PAUSE = "app.yomu.action.DOWNLOADS_PAUSE"
         const val ACTION_RETRY = "app.yomu.action.DOWNLOADS_RETRY"

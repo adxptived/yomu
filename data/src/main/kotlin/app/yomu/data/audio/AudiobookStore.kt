@@ -80,6 +80,10 @@ class AudiobookStore(
 
     private val tracksLock = Mutex()
     private val trackCache = HashMap<String, Pair<Long, List<AudioTrack>>>()
+    private val manifestLocks = java.util.concurrent.ConcurrentHashMap<Long, Mutex>()
+
+    /** Per-book lock shared by feed refreshes and offline downloads when modifying a book's manifest. */
+    fun manifestLock(bookId: Long): Mutex = manifestLocks.computeIfAbsent(bookId) { Mutex() }
 
     /**
      * ReplayGain of a track. A manifest may carry the values; a local file is read once and remembered. The tag is

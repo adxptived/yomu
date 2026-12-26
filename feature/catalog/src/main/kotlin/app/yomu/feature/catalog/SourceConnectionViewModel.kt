@@ -164,24 +164,26 @@ class SourceConnectionViewModel(
                         key.isNotEmpty() -> {
                             val auth = AudiobookshelfClient.authorize(cleanUrl, key, httpClient)
                             val libs = AudiobookshelfClient(cleanUrl, auth.token, httpClient).libraries()
-                            Triple(
-                                ProbeResult.Recognised(ConnectionKind.AUDIOBOOKSHELF, title = auth.serverName ?: "Audiobookshelf", sampleItems = libs.size),
-                                auth.token,
-                                sources.existingAudiobookshelf(cleanUrl),
+                            AbsProbeOutcome(
+                                result = ProbeResult.Recognised(ConnectionKind.AUDIOBOOKSHELF, title = auth.serverName ?: "Audiobookshelf", sampleItems = libs.size),
+                                token = auth.token,
+                                refreshToken = auth.refreshToken,
+                                existingId = sources.existingAudiobookshelf(cleanUrl),
                             )
                         }
                         user.isNotEmpty() -> {
                             val auth = AudiobookshelfClient.login(cleanUrl, user, pass, httpClient)
-                            val libs = AudiobookshelfClient(cleanUrl, auth.token, httpClient).libraries()
-                            Triple(
-                                ProbeResult.Recognised(ConnectionKind.AUDIOBOOKSHELF, title = auth.serverName ?: "Audiobookshelf", sampleItems = libs.size),
-                                auth.token,
-                                sources.existingAudiobookshelf(cleanUrl),
+                            val libs = AudiobookshelfClient(cleanUrl, auth.token, httpClient, auth.refreshToken).libraries()
+                            AbsProbeOutcome(
+                                result = ProbeResult.Recognised(ConnectionKind.AUDIOBOOKSHELF, title = auth.serverName ?: "Audiobookshelf", sampleItems = libs.size),
+                                token = auth.token,
+                                refreshToken = auth.refreshToken,
+                                existingId = sources.existingAudiobookshelf(cleanUrl),
                             )
                         }
                         else -> {
                             val alive = AudiobookshelfClient.ping(cleanUrl, httpClient)
-                            Triple(if (alive) ProbeResult.NeedsAuth else ProbeResult.NetworkError, null, null)
+                            AbsProbeOutcome(if (alive) ProbeResult.NeedsAuth else ProbeResult.NetworkError, null, null, null)
                         }
                     }
                 } catch (e: CancellationException) {
@@ -192,14 +194,18 @@ class SourceConnectionViewModel(
                     } else {
                         ProbeResult.NetworkError
                     }
-                    Triple(res, null, null)
+                    AbsProbeOutcome(res, null, null, null)
                 }
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 _state.update {
                     if (it.step is ConnectionStep.Probing && it.checkedAddress == probing.address) {
                         SourceConnectionFlow.detected(
-                            it.normalized(cleanUrl).copy(absToken = outcome.second, existingCatalog = outcome.third),
-                            outcome.first,
+                            it.normalized(cleanUrl).copy(
+                                absToken = outcome.token,
+                                absRefreshToken = outcome.refreshToken,
+                                existingCatalog = outcome.existingId,
+                            ),
+                            outcome.result,
                         )
                     } else {
                         it
@@ -321,6 +327,7 @@ class SourceConnectionViewModel(
                                     name = name,
                                     url = next.checkedAddress,
                                     token = token,
+                                    refreshToken = next.absRefreshToken,
                                 )
                             } else {
                                 next.existingCatalog ?: throw IllegalStateException("Audiobookshelf sign-in required")
@@ -410,6 +417,13 @@ class SourceConnectionViewModel(
         val path = url.substringBefore('?').substringBefore('#').lowercase()
         return AUDIO_EXTENSIONS.any { path.endsWith(it) }
     }
+
+    private data class AbsProbeOutcome(
+        val result: ProbeResult,
+        val token: String?,
+        val refreshToken: String?,
+        val existingId: Long?,
+    )
 
     private companion object {
         val AUDIO_EXTENSIONS = listOf(".mp3", ".m4a", ".m4b", ".aac", ".ogg", ".opus", ".flac", ".wav", ".mp4")

@@ -477,7 +477,9 @@ class CatalogRepository(
         val carried = ids.indices.filter { ids[it] > 0 }.mapNotNullTo(HashSet()) { carriedFrom[it] }
         // Downloaded chapters stay (their files are still readable); bookmarks stay unless they moved to the new entry.
         val removable = removed.mapNotNull { local[it] }.filter { !it.downloaded && (!it.bookmarked || it.id in carried) }.map { it.id }
-        if (removable.isNotEmpty()) dao.deleteChapters(removable)
+        if (removable.isNotEmpty()) {
+            removable.chunked(SQL_IN_CHUNK).forEach { dao.deleteChapters(it) }
+        }
         if (inserts.isNotEmpty() || updates.isNotEmpty() || removable.isNotEmpty()) {
             val reading = ChapterOrder.reading(dao.chapters(entryId).map { it.toDomain() })
             dao.snapshotChapterCount(entryId, ChapterOrder.slots(reading).size)
@@ -519,7 +521,12 @@ class CatalogRepository(
         }
     }
 
-    suspend fun setBookmarked(ids: Collection<Long>, bookmarked: Boolean) = dao.setBookmarked(ids, bookmarked)
+    suspend fun setBookmarked(ids: Collection<Long>, bookmarked: Boolean) {
+        if (ids.isEmpty()) return
+        db.withTransaction {
+            ids.distinct().chunked(SQL_IN_CHUNK).forEach { dao.setBookmarked(it, bookmarked) }
+        }
+    }
     suspend fun clearNew(entryId: Long) = dao.clearNew(entryId)
     suspend fun setReaderSettings(entryId: Long, json: String?) = dao.setReaderSettings(entryId, json)
     suspend fun readerSettings(entryId: Long): String? = dao.get(entryId)?.readerSettingsJson
@@ -564,7 +571,7 @@ class CatalogRepository(
             .mapNotNull { it.toLongOrNull() }
             .toSet()
         val shelves = db.collections().allItemRefs().groupBy({ it.itemId }, { it.collectionId })
-        val dates = if (rows.isEmpty()) emptyMap() else dao.uploadDates(rows.map { it.item.id }).groupBy({ it.itemId }, { it.uploadDate })
+        val dates = if (rows.isEmpty()) emptyMap() else rows.map { it.item.id }.distinct().chunked(SQL_IN_CHUNK).flatMap { dao.uploadDates(it) }.groupBy({ it.itemId }, { it.uploadDate })
         val now = System.currentTimeMillis()
         rows.map { row ->
             val sourceAvailable = sources.get(row.item.sourceId) != null
@@ -625,7 +632,12 @@ class CatalogRepository(
      * Checks all favourites for new chapters. Sources are checked in parallel, the titles of one source one after another
      * (with a short pause) so that a big library does not hit a single site with dozens of parallel requests.
      */
-    suspend fun checkUpdates(onProgress: (Int, Int) -> Unit = { _, _ -> }, force: Boolean = false): UpdateCheckResult = withContext(Dispatchers.IO) {
+    suspend fun checkUpdates(
+        onProgress: (Int, Int) -> Unit = { _, _ -> },
+        force: Boolean = false,
+        onTitleUpdated: (suspend (TitleUpdate) -> Unit)? = null,
+    ): UpdateCheckResult = withContext(Dispatchers.IO) {
+        sources.awaitReady()
         val rows = dao.checkRows().filter { it.item.type != ContentType.BOOK.name && it.item.type != ContentType.AUDIO.name && sources.get(it.item.sourceId) != null }
         // One policy decides for every title: the interval, the title's own upload rhythm, the chosen restrictions and
         // the shelves the user excluded. The decision is pure (UpdatePolicy), this method only feeds it.
@@ -637,8 +649,9 @@ class CatalogRepository(
             .mapNotNull { it.toLongOrNull() }
             .toSet()
         val shelves = db.collections().allItemRefs().groupBy({ it.itemId }, { it.collectionId })
-        val dates = if (rows.isEmpty()) emptyMap() else dao.uploadDates(rows.map { it.item.id }).groupBy({ it.itemId }, { it.uploadDate })
+        val dates = if (rows.isEmpty()) emptyMap() else rows.map { it.item.id }.distinct().chunked(SQL_IN_CHUNK).flatMap { dao.uploadDates(it) }.groupBy({ it.itemId }, { it.uploadDate })
         val now = System.currentTimeMillis()
+        val deadline = now + UPDATE_CHECK_BUDGET_MS
         val skippedTitles = mutableListOf<Pair<String, UpdateSkip>>()
         val due = rows.filter { row ->
             val status = when {
@@ -681,19 +694,39 @@ class CatalogRepository(
             due.groupBy { it.item.sourceId }.values.map { group ->
                 async {
                     parallelSources.withPermit {
-                        group.forEachIndexed { i, f ->
+                        var consecutiveTimeouts = 0
+                        for (i in group.indices) {
+                            if (System.currentTimeMillis() >= deadline) break
+                            val f = group[i]
                             if (i > 0) delay(UPDATE_PAUSE_MS)
                             val r = runCatching { refreshNew(f.item.id, SourceCalls.UPDATE_TIMEOUT_MS) }
                             // A cancelled check stops here; a CancellationException thrown by a source itself is just a failed title.
                             ensureActive()
+                            val err = r.exceptionOrNull()
+                            val isTimeout = err is kotlinx.coroutines.TimeoutCancellationException ||
+                                err is java.net.SocketTimeoutException ||
+                                err?.cause is java.net.SocketTimeoutException
+                            consecutiveTimeouts = if (isTimeout) consecutiveTimeouts + 1 else 0
+                            var newlyUpdated: TitleUpdate? = null
                             synchronized(updated) {
-                                r.onSuccess { ids -> if (ids.isNotEmpty()) updated += TitleUpdate(f.item.id, f.item.title, ids) }
-                                r.exceptionOrNull()?.let { failed += f.item.title to it }
+                                r.onSuccess { ids ->
+                                    if (ids.isNotEmpty()) {
+                                        val u = TitleUpdate(f.item.id, f.item.title, ids)
+                                        updated += u
+                                        newlyUpdated = u
+                                    }
+                                }
+                                err?.let { failed += f.item.title to it }
                                 done++
                                 onProgress(done, due.size)
                             }
+                            newlyUpdated?.let { runCatching { onTitleUpdated?.invoke(it) } }
                             // The attempt is recorded even when it failed; the success time only moves on a real answer.
                             dao.recordCheck(f.item.id, now, success = r.isSuccess)
+                            if (consecutiveTimeouts >= MAX_CONSECUTIVE_SOURCE_TIMEOUTS) {
+                                timber.log.Timber.w("Stopping update poll for source ${f.item.sourceId} after $consecutiveTimeouts consecutive timeouts")
+                                break
+                            }
                         }
                     }
                 }
@@ -1110,30 +1143,78 @@ class CatalogRepository(
         }
     }.conflate()
 
+    private data class BrowseCacheKey(val sourceId: Long, val mode: BrowseMode, val page: Int)
+    /** Waits for extension and saved-source loading to finish so cold background workers see all sources. */
+    suspend fun awaitSourcesReady(timeoutMs: Long = 15_000L): Boolean = sources.awaitReady(timeoutMs)
+
+    private val browseCache = object : LinkedHashMap<BrowseCacheKey, TimedValue<ItemsPage>>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<BrowseCacheKey, TimedValue<ItemsPage>>?): Boolean = size > 32
+    }
+    private val browseCacheLocks = Array(16) { kotlinx.coroutines.sync.Mutex() }
+
+    private suspend fun cachedBrowse(
+        sourceId: Long,
+        mode: BrowseMode,
+        page: Int,
+        fetch: suspend () -> ItemsPage,
+    ): ItemsPage {
+        val key = BrowseCacheKey(sourceId, mode, page)
+        val now = System.currentTimeMillis()
+        synchronized(browseCache) { browseCache[key] }?.takeIf { now - it.storedAtMs < BROWSE_CACHE_TTL_MS }?.let { return it.value }
+        return browseCacheLocks[(key.hashCode() and 0x7FFFFFFF) % browseCacheLocks.size].withLock {
+            val again = System.currentTimeMillis()
+            synchronized(browseCache) { browseCache[key] }?.takeIf { again - it.storedAtMs < BROWSE_CACHE_TTL_MS }?.let { return@withLock it.value }
+            fetch().also { result ->
+                if (result.items.isNotEmpty()) {
+                    synchronized(browseCache) { browseCache[key] = TimedValue(result, System.currentTimeMillis()) }
+                }
+            }
+        }
+    }
+
+    /** Drops cached page-1 browse results for [sourceId]/[mode] (used by explicit pull-to-refresh). */
+    fun invalidateBrowseCache(sourceId: Long, mode: BrowseMode) {
+        synchronized(browseCache) { browseCache.remove(BrowseCacheKey(sourceId, mode, 1)) }
+    }
+
     /** Lightweight page-1 preview used to populate Source Hub carousels without mutating source usage order. */
     suspend fun browsePreview(sourceId: Long, mode: BrowseMode): ItemsPage {
         val s = source(sourceId)
-        return sourceCall(sourceId, timeoutMs = FAST_TIMEOUT_MS, attempts = 1, stage = "catalog") {
-            when (mode) {
-                BrowseMode.POPULAR -> s.getPopular(1)
-                BrowseMode.LATEST -> s.getLatest(1)
-                BrowseMode.SEARCH -> s.search("", s.getFilterList(), 1)
-                BrowseMode.NAVIGATE -> s.browse("", 1)
-            }
-        }.also { rememberItemsCovers(sourceId, it.items) }
+        val fetch: suspend () -> ItemsPage = {
+            sourceCall(sourceId, timeoutMs = FAST_TIMEOUT_MS, attempts = 1, stage = "catalog") {
+                when (mode) {
+                    BrowseMode.POPULAR -> s.getPopular(1)
+                    BrowseMode.LATEST -> s.getLatest(1)
+                    BrowseMode.SEARCH -> s.search("", s.getFilterList(), 1)
+                    BrowseMode.NAVIGATE -> s.browse("", 1)
+                }
+            }.also { rememberItemsCovers(sourceId, it.items) }
+        }
+        return if (mode == BrowseMode.POPULAR || mode == BrowseMode.LATEST) {
+            cachedBrowse(sourceId, mode, 1, fetch)
+        } else {
+            fetch()
+        }
     }
 
     suspend fun browse(sourceId: Long, mode: BrowseMode, page: Int, query: String = "", filters: app.yomu.source.FilterList? = null, url: String? = null): ItemsPage {
         val s = source(sourceId)
         sources.touch(sourceId)
-        return sourceCall(sourceId, stage = if (mode == BrowseMode.SEARCH) "search" else "catalog") {
-            when (mode) {
-                BrowseMode.POPULAR -> s.getPopular(page)
-                BrowseMode.LATEST -> s.getLatest(page)
-                BrowseMode.SEARCH -> s.search(query, filters ?: s.getFilterList(), page)
-                BrowseMode.NAVIGATE -> s.browse(url.orEmpty(), page)
-            }
-        }.also { rememberItemsCovers(sourceId, it.items) }
+        val fetch: suspend () -> ItemsPage = {
+            sourceCall(sourceId, stage = if (mode == BrowseMode.SEARCH) "search" else "catalog") {
+                when (mode) {
+                    BrowseMode.POPULAR -> s.getPopular(page)
+                    BrowseMode.LATEST -> s.getLatest(page)
+                    BrowseMode.SEARCH -> s.search(query, filters ?: s.getFilterList(), page)
+                    BrowseMode.NAVIGATE -> s.browse(url.orEmpty(), page)
+                }
+            }.also { rememberItemsCovers(sourceId, it.items) }
+        }
+        return if ((mode == BrowseMode.POPULAR || mode == BrowseMode.LATEST) && page == 1) {
+            cachedBrowse(sourceId, mode, page, fetch)
+        } else {
+            fetch()
+        }
     }
 
     /** Checks the first real catalog page without recording a visit or fetching another page. */
@@ -1407,6 +1488,7 @@ class CatalogRepository(
             }
             val c = dao.chapter(chapterId) ?: error("Chapter not found")
             val e = dao.get(c.itemId) ?: error("Entry not found")
+            if (sources.get(e.sourceId) == null) sources.awaitReady()
             val s = source(e.sourceId)
             val pages = sourceCall(e.sourceId, stage = "pages") {
                 if (forcePort443 && s is MangaDexSource) s.getPages(c.toSChapter(), forcePort443 = true)
@@ -1437,6 +1519,7 @@ class CatalogRepository(
                 novelContentCache.remove(chapterId)
             }
             val entry = dao.get(chapter.itemId) ?: error("Entry not found")
+            if (sources.get(entry.sourceId) == null) sources.awaitReady()
             val text = sourceCall(entry.sourceId, SourceCalls.UPDATE_TIMEOUT_MS, stage = "content") { source(entry.sourceId).getContent(chapter.toSChapter()) }
             if (text.isBlank()) throw SourceException("The source returned an empty chapter: ${chapter.name}")
             novelContentCache[chapterId] = TimedValue(text, System.currentTimeMillis())
@@ -1477,11 +1560,15 @@ class CatalogRepository(
         private val MIGRATION_JSON = Json { ignoreUnknownKeys = true; encodeDefaults = true }
         /** Pause between two titles of the same source during the update check. */
         const val UPDATE_PAUSE_MS = 400L
+        private const val SQL_IN_CHUNK = 900
+        private const val UPDATE_CHECK_BUDGET_MS = 8 * 60_000L
+        private const val MAX_CONSECUTIVE_SOURCE_TIMEOUTS = 2
         private const val FAST_TIMEOUT_MS = 12_000L
         private const val TAG_SCAN_CONCURRENCY = 8
         private const val FAST_FILTER_SCHEMA_MS = 1_500L
         private const val WARM_TAGS_TIMEOUT_MS = 2_500L
         private const val PAGE_LIST_TTL_MS = 5 * 60_000L
+        private const val BROWSE_CACHE_TTL_MS = 2 * 60_000L
         private const val NOVEL_CONTENT_TTL_MS = 10 * 60_000L
         private const val MAX_SOURCE_TAG_CACHE = 128
     }

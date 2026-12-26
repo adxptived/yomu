@@ -31,7 +31,9 @@ open class Pref<S, T>(
     val flow: Flow<T> = store.data
         // A read failure of the file (I/O error) falls back to the default instead of crashing the collector.
         .catch { e -> if (e is IOException) emit(emptyPreferences()) else throw e }
-        .map { p -> p[key]?.let { runCatching { decode(it) }.getOrNull() } ?: default }
+        .map { p -> p[key] }
+        .distinctUntilChanged()
+        .map { raw -> raw?.let { runCatching { decode(it) }.getOrNull() } ?: default }
         .distinctUntilChanged()
 
     suspend fun get(): T = flow.first()

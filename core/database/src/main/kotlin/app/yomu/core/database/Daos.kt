@@ -216,6 +216,9 @@ interface TagDao {
     @Query("SELECT t.name FROM tags t JOIN book_tags bt ON bt.tagId = t.id WHERE bt.bookId = :bookId ORDER BY t.name")
     suspend fun tagsFor(bookId: Long): List<String>
 
+    @Query("SELECT t.name FROM tags t JOIN book_tags bt ON bt.tagId = t.id WHERE bt.bookId = :bookId ORDER BY t.name")
+    fun observeTagsFor(bookId: Long): Flow<List<String>>
+
     @Query("SELECT bt.bookId, t.name FROM tags t JOIN book_tags bt ON bt.tagId = t.id WHERE bt.bookId IN (:bookIds) ORDER BY bt.bookId, t.name")
     suspend fun tagsForBooks(bookIds: Collection<Long>): List<BookTagNameRow>
 
@@ -484,9 +487,13 @@ interface DictionaryDao {
 
     @Query(
         "SELECT e.headword FROM dictionary_entries e JOIN dictionaries d ON d.id = e.dictId " +
-            "WHERE d.entryCount > 0 AND e.normalized LIKE :prefix || '%' GROUP BY e.normalized ORDER BY length(e.normalized) LIMIT 20",
+            "WHERE d.entryCount > 0 AND e.normalized >= :prefix AND e.normalized < :upper " +
+            "GROUP BY e.normalized ORDER BY length(e.normalized) LIMIT 20",
     )
-    suspend fun suggest(prefix: String): List<String>
+    suspend fun suggestRange(prefix: String, upper: String): List<String>
+
+    suspend fun suggest(prefix: String): List<String> =
+        if (prefix.isEmpty()) emptyList() else suggestRange(prefix, prefix + "\uFFFF")
 
     @Query("SELECT * FROM dictionaries WHERE id = :id")
     suspend fun get(id: Long): DictionaryEntity?
@@ -632,11 +639,17 @@ interface SourceDao {
     @Query("SELECT * FROM extension_repos")
     suspend fun repos(): List<ExtensionRepoEntity>
 
+    @Query("SELECT * FROM extension_repos WHERE kind = :kind ORDER BY addedAt")
+    suspend fun reposByKind(kind: String): List<ExtensionRepoEntity>
+
     @Upsert
     suspend fun upsertRepo(repo: ExtensionRepoEntity)
 
     @Query("DELETE FROM extension_repos WHERE url = :url")
     suspend fun deleteRepo(url: String)
+
+    @Query("DELETE FROM extension_repos WHERE url = :url AND kind = :kind")
+    suspend fun deleteRepoByKind(url: String, kind: String)
 }
 
 @Dao
@@ -753,7 +766,14 @@ interface CatalogDao {
     @Query("UPDATE catalog_items SET readerSettingsJson = :json WHERE id = :id")
     suspend fun setReaderSettings(id: Long, json: String?)
 
-    @Query("DELETE FROM catalog_items WHERE favorite = 0 AND id NOT IN (SELECT itemId FROM chapters WHERE lastReadAt IS NOT NULL OR downloaded = 1)")
+    @Query(
+        "DELETE FROM catalog_items WHERE favorite = 0 " +
+            "AND id NOT IN (SELECT itemId FROM chapters WHERE lastReadAt IS NOT NULL OR downloaded = 1 OR bookmarked = 1) " +
+            "AND id NOT IN (SELECT itemId FROM tracks WHERE itemId IS NOT NULL) " +
+            "AND id NOT IN (SELECT catalogItemId FROM reading_sessions WHERE catalogItemId IS NOT NULL) " +
+            "AND id NOT IN (SELECT itemId FROM downloads WHERE itemId IS NOT NULL) " +
+            "AND id NOT IN (SELECT catalogItemId FROM work_ratings WHERE catalogItemId IS NOT NULL)",
+    )
     suspend fun pruneUnused()
 
     @Query("SELECT * FROM chapters WHERE itemId = :itemId ORDER BY sourceOrder")
@@ -940,8 +960,11 @@ interface DownloadDao {
     @Query("UPDATE downloads SET status = 'QUEUED', attempts = :attempts, error = :error, updatedAt = :at, retryAt = :retryAt WHERE id = :id")
     suspend fun requeueAt(id: Long, attempts: Int, error: String?, at: Long, retryAt: Long)
 
-    /** Manual retry: failed or paused tasks go back to the queue with a fresh retry budget. */
-    @Query("UPDATE downloads SET status = 'QUEUED', attempts = 0, error = NULL, updatedAt = :at, retryAt = 0 WHERE id IN (:ids) AND status IN ('PAUSED','FAILED')")
+    @Query("SELECT * FROM downloads WHERE itemId = :itemId AND status IN ('QUEUED','RUNNING','PAUSED','FAILED') ORDER BY priority DESC, createdAt, id")
+    fun observeActiveForItem(itemId: Long): Flow<List<DownloadTaskEntity>>
+
+    /** Manual retry: failed, paused or cancelled tasks go back to the queue with a fresh retry budget. */
+    @Query("UPDATE downloads SET status = 'QUEUED', attempts = 0, error = NULL, updatedAt = :at, retryAt = 0 WHERE id IN (:ids) AND status IN ('PAUSED','FAILED','CANCELLED')")
     suspend fun restart(ids: Collection<Long>, at: Long)
 
     @Query("SELECT id FROM downloads WHERE status = :status")
@@ -1367,4 +1390,19 @@ interface RatingDao {
 
     @Query("SELECT COALESCE(MAX(tierPosition), -1) + 1 FROM work_ratings WHERE tierId = :tierId")
     suspend fun nextPositionInTier(tierId: Long): Int
+}
+
+@Dao
+interface CatalogExternalMetadataDao {
+    @Query("SELECT * FROM catalog_external_metadata WHERE entryId = :entryId")
+    fun observe(entryId: Long): Flow<CatalogExternalMetadataEntity?>
+
+    @Query("SELECT * FROM catalog_external_metadata WHERE entryId = :entryId")
+    suspend fun get(entryId: Long): CatalogExternalMetadataEntity?
+
+    @Upsert
+    suspend fun upsert(entity: CatalogExternalMetadataEntity)
+
+    @Query("DELETE FROM catalog_external_metadata WHERE entryId = :entryId")
+    suspend fun delete(entryId: Long)
 }

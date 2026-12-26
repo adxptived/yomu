@@ -1700,9 +1700,9 @@ class TitleViewModel(
     val events = _events.receiveAsFlow()
 
     /** Download tasks of this title's chapters that are still pending, by chapter id. */
-    val downloadStates: StateFlow<Map<Long, DownloadItem>> = downloads.observe()
+    val downloadStates: StateFlow<Map<Long, DownloadItem>> = downloads.observeActiveForItem(entryId)
         .map { list ->
-            list.filter { it.entryId == entryId && it.chapterId != null && it.status in ACTIVE }
+            list.filter { it.chapterId != null && it.status in ACTIVE }
                 .groupBy { it.chapterId!! }
                 .mapValues { (_, tasks) -> tasks.minBy { it.status.shownRank() } }
         }
@@ -1964,7 +1964,7 @@ class TitleViewModel(
                 val (e, trackList) = candidate ?: return@collect
                 if (autoMatchAttempted) return@collect
                 if (settings.incognito.get()) return@collect
-                if (settings.metadataLinks.get()[entryId] != null) return@collect
+                if (metadata.getLink(entryId) != null) return@collect
                 if (entryId.toString() in settings.metadataAutoMatchDismissed.get()) return@collect
                 autoMatchAttempted = true
                 val matched = resolveAutoMatch(e, trackList) ?: return@collect

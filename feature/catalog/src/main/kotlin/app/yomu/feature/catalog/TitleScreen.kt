@@ -1090,11 +1090,16 @@ private fun TitleContent(
                                 },
                                 end = when (downloadState) {
                                     RowDownload.DONE -> SwipeAction(ActionIcons.Delete, deleteLabel, scheme.errorContainer, scheme.onErrorContainer) {
-                                        // Files go only once the snackbar closes without "Undo".
+                                        // Files go once the snackbar closes without "Undo", or if the user leaves the screen.
                                         haptic.confirm()
                                         scope.launch {
-                                            val r = snackbar.showSnackbar(deletedText, undoLabel, duration = SnackbarDuration.Long)
-                                            if (r != SnackbarResult.ActionPerformed) viewModel.deleteDownloads(listOf(ch.id), notify = false)
+                                            val undone = try {
+                                                snackbar.showSnackbar(deletedText, undoLabel, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed
+                                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                                viewModel.deleteDownloads(listOf(ch.id), notify = false)
+                                                throw e
+                                            }
+                                            if (!undone) viewModel.deleteDownloads(listOf(ch.id), notify = false)
                                         }
                                     }
                                     RowDownload.NONE, RowDownload.FAILED -> SwipeAction.neutral(

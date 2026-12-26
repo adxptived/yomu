@@ -421,16 +421,36 @@ class ImportService(
         val files = SafTree.walk(context, treeUri, requireRoot = true) { ensureActive() }
         val directories = files.filter { it.isDirectory }.associateBy { it.path }
         val known = books.urisInFolder(treeUri.toString()).toSet()
+        val skipCache = loadScanSkipCache()
+        var skipCacheChanged = false
         // Folders with several audio files are audiobooks: their tracks are not separate books.
         val audioDirs = files.asSequence().filter { !it.isDirectory && AudioFiles.isAudio(it.name) }
             .groupingBy { it.path.substringBeforeLast('/', "") }.eachCount()
             .filter { (dir, tracks) -> dir.isNotEmpty() && tracks >= 2 }.keys
-        val supported = files.filter {
-            !it.isDirectory && FormatDetector.extension(it.name).let { ext -> ext in SUPPORTED_EXT } && it.uri.toString() !in known &&
-                !(AudioFiles.isAudio(it.name) && it.path.substringBeforeLast('/', "") in audioDirs)
+        val supported = files.filter { f ->
+            if (f.isDirectory) return@filter false
+            val ext = FormatDetector.extension(f.name)
+            if (ext !in SUPPORTED_EXT) return@filter false
+            val uriStr = f.uri.toString()
+            if (uriStr in known) return@filter false
+            if (AudioFiles.isAudio(f.name) && f.path.substringBeforeLast('/', "") in audioDirs) return@filter false
+            // Skip previously seen duplicate/corrupt files whose size and mtime haven't changed.
+            val stamp = "${f.size}:${f.lastModified}"
+            skipCache[uriStr] != stamp
         }
         val out = mutableListOf<ImportOutcome>()
-        if (supported.isNotEmpty()) out += import(supported.map { it.uri }, link = true, scanFolder = treeUri.toString())
+        if (supported.isNotEmpty()) {
+            val outcomes = import(supported.map { it.uri }, link = true, scanFolder = treeUri.toString())
+            out += outcomes
+            outcomes.forEachIndexed { idx, outcome ->
+                val f = supported.getOrNull(idx) ?: return@forEachIndexed
+                if (outcome is ImportOutcome.Duplicate || outcome is ImportOutcome.Failed) {
+                    skipCache[f.uri.toString()] = "${f.size}:${f.lastModified}"
+                    skipCacheChanged = true
+                }
+            }
+        }
+        if (skipCacheChanged) saveScanSkipCache(skipCache)
         audioDirs.forEach { dirPath ->
             ensureActive()
             val dir = directories[dirPath] ?: return@forEach
@@ -450,6 +470,38 @@ class ImportService(
             out += importFolder(dir.uri, dir.name, treeUri.toString())
         }
         out
+    }
+
+    private fun scanSkipCacheFile(): File = File(context.filesDir, "scan-skip-cache.tsv")
+
+    private fun loadScanSkipCache(): MutableMap<String, String> {
+        val file = scanSkipCacheFile()
+        if (!file.isFile) return LinkedHashMap()
+        val map = LinkedHashMap<String, String>()
+        runCatching {
+            file.forEachLine { line ->
+                val tab = line.indexOf('\t')
+                if (tab > 0) map[line.substring(0, tab)] = line.substring(tab + 1)
+            }
+        }
+        return map
+    }
+
+    private fun saveScanSkipCache(map: Map<String, String>) {
+        runCatching {
+            val trimmed = if (map.size > 4000) map.entries.toList().takeLast(4000) else map.entries.toList()
+            val file = scanSkipCacheFile()
+            val tmp = File(file.parentFile, file.name + ".tmp")
+            tmp.bufferedWriter().use { w ->
+                for ((k, v) in trimmed) {
+                    w.write(k)
+                    w.write('\t'.code)
+                    w.write(v)
+                    w.newLine()
+                }
+            }
+            java.nio.file.Files.move(tmp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        }
     }
 
     companion object {

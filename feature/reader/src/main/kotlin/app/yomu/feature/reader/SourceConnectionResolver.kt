@@ -41,7 +41,17 @@ class SourceConnectionResolver(
             catalog.rejectOfflineChapter(chapter, file?.exists() != true)
         }
         val (source, pages) = catalog.pages(chapter.id)
-        return catalog.onlinePages(source, pages, "ch_${chapter.id}")
+        val localArchiveUri = pages.singleOrNull()?.imageUrl
+            ?.takeIf { it.startsWith(app.yomu.sources.local.LocalSource.LOCAL_ARCHIVE_PREFIX) }
+            ?.removePrefix(app.yomu.sources.local.LocalSource.LOCAL_ARCHIVE_PREFIX)
+        if (localArchiveUri != null) {
+            return withContext(Dispatchers.IO) {
+                PageSources.openLocalArchive(context, chapter.id, android.net.Uri.parse(localArchiveUri), chapter.name)
+            }
+        }
+        return withContext(Dispatchers.IO) {
+            catalog.onlinePages(source, pages, "ch_${chapter.id}")
+        }
     }
 
     /** Which kind of window an online title opens: bounded text document or bounded manga pages. */

@@ -111,6 +111,7 @@ data class SourceConnectionState(
     val apiKey: String = "",
     /** Transient JWT returned by Audiobookshelf login/authorize; never written to saved state. */
     val absToken: String? = null,
+    val absRefreshToken: String? = null,
     /** The address whose preview is shown; saving repeats exactly this one. */
     val checkedAddress: String = "",
     val checkedTitle: String? = null,
@@ -145,7 +146,7 @@ data class SourceConnectionState(
             left.substringAfter("://").substringBefore('/').equals(right.substringAfter("://").substringBefore('/'), ignoreCase = true)
     }
 
-    fun withoutLogin() = copy(loginAddress = null, username = "", password = "", apiKey = "", absToken = null)
+    fun withoutLogin() = copy(loginAddress = null, username = "", password = "", apiKey = "", absToken = null, absRefreshToken = null)
 
     override fun toString() = "SourceConnectionState(method=$method)"
 }
@@ -188,6 +189,7 @@ object SourceConnectionFlow {
             password = password,
             apiKey = apiKey,
             absToken = if (changedUrl) null else state.absToken,
+            absRefreshToken = if (changedUrl) null else state.absRefreshToken,
             saveError = null,
         )
     } else if (state.loginEnabled && state.address == address) {

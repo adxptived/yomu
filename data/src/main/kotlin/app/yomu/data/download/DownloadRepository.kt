@@ -97,7 +97,13 @@ data class StorageUsage(
 data class QueueProgress(val title: String, val fraction: Float, val remaining: Int)
 
 /** How a run of the queue ended. [outOfSpace]: the storage is full, the rest of the queue was paused. */
-data class QueueOutcome(val done: Int, val failed: Int, val waitingForNetwork: Boolean, val outOfSpace: Boolean = false)
+data class QueueOutcome(
+    val done: Int,
+    val failed: Int,
+    val waitingForNetwork: Boolean,
+    val outOfSpace: Boolean = false,
+    val retryAfterDelayMs: Long? = null,
+)
 
 /**
  * Download queue persisted in Room; processed by [DownloadWorker] with pause, resume, HTTP Range resume, automatic
@@ -134,11 +140,17 @@ class DownloadRepository(
 
     fun observe(): Flow<List<DownloadItem>> = dao.observeAll().map { l -> l.map { it.toDomain() } }
 
+    /** Active (queued/running/paused/failed) tasks for one title, avoiding full-table rescans on every progress tick. */
+    fun observeActiveForItem(entryId: Long): Flow<List<DownloadItem>> =
+        dao.observeActiveForItem(entryId).map { l -> l.map { it.toDomain() } }
+
     suspend fun activeCount(): Int = dao.activeCount()
 
     /** Titles of catalog entries, for grouping the queue by title. */
     suspend fun entryTitles(ids: Collection<Long>): Map<Long, String> =
-        if (ids.isEmpty()) emptyMap() else db.catalog().items(ids).associate { it.id to it.title }
+        if (ids.isEmpty()) emptyMap() else ids.distinct().chunked(SQL_IN_CHUNK)
+            .flatMap { db.catalog().items(it) }
+            .associate { it.id to it.title }
 
     suspend fun enqueueBook(
         title: String,
@@ -188,7 +200,7 @@ class DownloadRepository(
         val queued = db.withTransaction {
             val entry = catalog.entry(entryId) ?: return@withTransaction 0
             val chapters = catalog.chapters(entryId).associateBy { it.id }
-            val pending = dao.pendingForChapters(chapterIds).associateBy { it.chapterId }
+            val pending = chapterIds.distinct().chunked(SQL_IN_CHUNK).flatMap { dao.pendingForChapters(it) }.associateBy { it.chapterId }
             val now = System.currentTimeMillis()
             val priority = if (top) dao.maxPriority() + 1 else 0
             val restart = mutableListOf<Long>()
@@ -220,8 +232,10 @@ class DownloadRepository(
                 }
             }
             if (restart.isNotEmpty()) {
-                dao.restart(restart, now)
-                if (top) dao.setPriority(restart, priority, now)
+                restart.chunked(SQL_IN_CHUNK).forEach { batch ->
+                    dao.restart(batch, now)
+                    if (top) dao.setPriority(batch, priority, now)
+                }
             }
             count
         }
@@ -310,7 +324,11 @@ class DownloadRepository(
 
     /** Resumes paused downloads and retries failed ones (with a fresh retry budget). */
     suspend fun resume(ids: Collection<Long>) = controls.withLock {
-        dao.restart(ids, System.currentTimeMillis())
+        if (ids.isEmpty()) return@withLock
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            ids.distinct().chunked(SQL_IN_CHUNK).forEach { dao.restart(it, now) }
+        }
         DownloadWorker.start(context, settings.downloadWifiOnly.get())
     }
 
@@ -322,7 +340,12 @@ class DownloadRepository(
     suspend fun clearQueue() = controls.withLock {
         val ids = dao.withStatus(CANCELLABLE).map { it.id }
         cancelAttempts(ids)
-        dao.delete(ids.filter { dao.get(it)?.status == DownloadStatus.CANCELLED.name })
+        val cancelled = ids.filter { dao.get(it)?.status == DownloadStatus.CANCELLED.name }
+        if (cancelled.isNotEmpty()) {
+            db.withTransaction {
+                cancelled.chunked(SQL_IN_CHUNK).forEach { dao.delete(it) }
+            }
+        }
     }
 
     private suspend fun cancelAttempts(ids: Collection<Long>) = withContext(NonCancellable + Dispatchers.IO) {
@@ -336,7 +359,14 @@ class DownloadRepository(
         val (tasks, jobs) = claim.withLock {
             val allowed = if (status == DownloadStatus.PAUSED) listOf(DownloadStatus.RUNNING.name, DownloadStatus.QUEUED.name) else CANCELLABLE
             val tasks = ids.distinct().mapNotNull { dao.get(it)?.takeIf { task -> task.status in allowed } }
-            dao.setStatus(tasks.map { it.id }, status.name, null, System.currentTimeMillis())
+            if (tasks.isNotEmpty()) {
+                val now = System.currentTimeMillis()
+                db.withTransaction {
+                    tasks.map { it.id }.chunked(SQL_IN_CHUNK).forEach { batch ->
+                        dao.setStatus(batch, status.name, null, now)
+                    }
+                }
+            }
             val jobs = tasks.mapNotNull { attempts[it.id] }.distinct()
             jobs.forEach { it.cancel() }
             tasks to jobs
@@ -348,7 +378,11 @@ class DownloadRepository(
     /** Moves downloads before the rest of the queue. */
     suspend fun moveToTop(ids: Collection<Long>) {
         if (ids.isEmpty()) return
-        dao.setPriority(ids, dao.maxPriority() + 1, System.currentTimeMillis())
+        val prio = dao.maxPriority() + 1
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            ids.distinct().chunked(SQL_IN_CHUNK).forEach { dao.setPriority(it, prio, now) }
+        }
     }
 
     suspend fun retryFailed() {
@@ -380,7 +414,11 @@ class DownloadRepository(
 
     suspend fun remove(ids: Collection<Long>) = controls.withLock {
         cancelAttempts(ids)
-        dao.delete(ids)
+        if (ids.isNotEmpty()) {
+            db.withTransaction {
+                ids.distinct().chunked(SQL_IN_CHUNK).forEach { dao.delete(it) }
+            }
+        }
     }
 
     /**
@@ -389,6 +427,7 @@ class DownloadRepository(
      * storage is full (the queue is paused).
      */
     suspend fun runQueue(onProgress: suspend (QueueProgress) -> Unit): QueueOutcome = queueRun.withLock {
+        catalog.awaitSourcesReady()
         recoverQueue()
         runOwnedQueue(onProgress)
     }
@@ -399,11 +438,12 @@ class DownloadRepository(
         val failed = AtomicInteger()
         val offline = AtomicBoolean(false)
         val noSpace = AtomicBoolean(false)
-        val stop = { offline.get() || noSpace.get() }
+        val longRetryDelayMs = java.util.concurrent.atomic.AtomicLong(0L)
+        val stop = { offline.get() || noSpace.get() || longRetryDelayMs.get() > 0L }
         try {
             do {
                 val parallel = settings.maxParallelDownloads.get().coerceIn(1, 5)
-                List(parallel) { launch(Dispatchers.IO) { work(onProgress, done, failed, offline, noSpace, stop) } }.joinAll()
+                List(parallel) { launch(Dispatchers.IO) { work(onProgress, done, failed, offline, noSpace, longRetryDelayMs, stop) } }.joinAll()
                 // Tasks queued while the last jobs were finishing are picked up here instead of waiting for the next start.
             } while (isActive && !stop() && (dao.nextQueued(1, System.currentTimeMillis()).isNotEmpty() ||
                     dao.nextRetryAt(System.currentTimeMillis()) != null)
@@ -419,7 +459,8 @@ class DownloadRepository(
                 }
             }
         }
-        QueueOutcome(done.get(), failed.get(), offline.get() && !noSpace.get(), noSpace.get())
+        val deferred = longRetryDelayMs.get().takeIf { it > 0L && !offline.get() && !noSpace.get() }
+        QueueOutcome(done.get(), failed.get(), offline.get() && !noSpace.get(), noSpace.get(), deferred)
     }
 
     private suspend fun CoroutineScope.work(
@@ -428,6 +469,7 @@ class DownloadRepository(
         failed: AtomicInteger,
         offline: AtomicBoolean,
         noSpace: AtomicBoolean,
+        longRetryDelayMs: java.util.concurrent.atomic.AtomicLong,
         stop: () -> Boolean,
     ) {
         while (isActive && !stop()) {
@@ -444,8 +486,14 @@ class DownloadRepository(
                 if (dao.nextQueued(1, now).isEmpty()) {
                     val next = dao.nextRetryAt(now)
                     if (next == null) return
+                    val waitMs = (next - now).coerceAtLeast(0L)
+                    // If the server asked to wait more than 2 minutes, release the worker and schedule a delayed run.
+                    if (waitMs > LONG_RETRY_THRESHOLD_MS) {
+                        longRetryDelayMs.compareAndSet(0L, waitMs)
+                        return
+                    }
                     // Room emits the current minimum on subscription, including inserts between the two queries.
-                    withTimeoutOrNull((next - now).coerceIn(50L, RETRY_WAIT_MAX_MS)) {
+                    withTimeoutOrNull(waitMs.coerceIn(50L, RETRY_WAIT_MAX_MS)) {
                         dao.observeEarliestQueued().first { it != next }
                     }
                     continue
@@ -688,28 +736,31 @@ class DownloadRepository(
                     throw UnexpectedContentException("HTML instead of ${t.mimeType ?: ext}")
                 }
                 val name = Files.sanitize(disposition?.let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrNull() } ?: (t.title + ext))
+                if (!stillRunning(t.id)) return
+                // Perform file move and library import outside the queue mutex so other downloads and Pause/Cancel
+                // are never blocked behind a large library import.
+                val (dest, outcome, finalPath) = withContext(NonCancellable) {
+                    val target = uniqueFile(booksDir, if (name.contains('.')) name else name + ext)
+                    validatorFile.delete()
+                    if (!part.renameTo(target)) {
+                        part.copyTo(target, overwrite = false)
+                        part.delete()
+                    }
+                    val imported = importer.importLocalFile(target, target.name)
+                    val resolved = when (imported) {
+                        is ImportOutcome.Failed -> {
+                            target.delete()
+                            throw imported.error
+                        }
+                        // Same book already in the library: keep its file, or hand it this one if its file was lost.
+                        is ImportOutcome.Duplicate -> importer.adoptFileForDuplicate(imported.bookId, target) ?: target.path
+                        is ImportOutcome.Added -> target.path
+                    }
+                    Triple(target, imported, resolved)
+                }
                 claim.withLock {
-                    if (!stillRunning(t.id)) return@withLock
                     withContext(NonCancellable) {
-                        // Always a fresh file: an existing library book may already point to a file with the same name.
-                        val dest = uniqueFile(booksDir, if (name.contains('.')) name else name + ext)
-                        validatorFile.delete()
-                        if (!part.renameTo(dest)) {
-                            part.copyTo(dest, overwrite = false)
-                            part.delete()
-                        }
-                        val outcome = importer.importLocalFile(dest, dest.name)
-                        val finalPath = when (outcome) {
-                            is ImportOutcome.Failed -> {
-                                dest.delete()
-                                throw outcome.error
-                            }
-                            // Same book already in the library: keep its file, or hand it this one if its file was lost.
-                            is ImportOutcome.Duplicate -> importer.adoptFileForDuplicate(outcome.bookId, dest) ?: dest.path
-                            is ImportOutcome.Added -> dest.path
-                        }
-                        // The claim lock keeps the import and status update ahead of a concurrent pause or cancel.
-                        val done = dao.complete(t.id, finalPath, 0, 0, System.currentTimeMillis())
+                        val done = if (stillRunning(t.id)) dao.complete(t.id, finalPath, 0, 0, System.currentTimeMillis()) else 0
                         if (done == 0 && finalPath == dest.path) {
                             dest.delete()
                             if (outcome is ImportOutcome.Added) db.books().delete(listOf(outcome.bookId))
@@ -1277,7 +1328,9 @@ class DownloadRepository(
         val allCacheDir = Files.dirSize(context.cacheDir)
         val temp = (allCacheDir - audio - net).coerceAtLeast(0L)
         return StorageUsage(
-            books = Files.dirSize(File(context.filesDir, "books")) + Files.dirSize(booksDir),
+            books = Files.dirSize(File(context.filesDir, "books")) +
+                Files.dirSize(booksDir) +
+                Files.dirSize(File(context.filesDir, "audiobooks")),
             chapters = Files.dirSize(chaptersDir),
             covers = Files.dirSize(File(context.filesDir, "covers")),
             cache = allCacheDir + img,
@@ -1387,6 +1440,7 @@ class DownloadRepository(
 
         /** Upper bound of the "pages of a chapter at once" setting. */
         const val MAX_PAGE_THREADS = 6
+        private const val SQL_IN_CHUNK = 900
 
         /** Check interval of a job waiting for a busy source. */
         const val SLOT_WAIT_MS = 1_500L
@@ -1396,6 +1450,9 @@ class DownloadRepository(
 
         /** A single wait for a Retry-After is re-checked at least this often, so the worker stays responsive. */
         const val RETRY_WAIT_MAX_MS = 10 * 60_000L
+
+        /** Waits longer than this release the download worker and schedule a delayed WorkManager run instead. */
+        const val LONG_RETRY_THRESHOLD_MS = 2 * 60_000L
 
         /** Extensions a downloaded page image may carry, for the cheap first filter of an archive. */
 

@@ -20,6 +20,7 @@ import app.yomu.data.source.SourceCalls
 import app.yomu.data.work.Notifications
 import app.yomu.domain.audio.AudioOffline
 import app.yomu.domain.audio.AudioOfflinePlan
+import app.yomu.domain.audio.EpisodeIdentity
 import app.yomu.domain.model.AudioTrack
 import app.yomu.domain.model.AudiobookManifest
 import app.yomu.domain.model.Book
@@ -27,6 +28,7 @@ import app.yomu.domain.repository.BookRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -102,13 +104,15 @@ class AudiobookDownloader(
     private val context: Context,
     private val store: AudiobookStore,
     private val client: () -> OkHttpClient,
+    private val authHeadersForUrl: (String) -> Map<String, String> = { emptyMap() },
 ) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false; explicitNulls = false }
     private val pausedBooks = MutableStateFlow<Set<Long>>(emptySet())
-    private val manifestLocks = java.util.concurrent.ConcurrentHashMap<Long, kotlinx.coroutines.sync.Mutex>()
+    private val activePlans = java.util.concurrent.ConcurrentHashMap<Long, Pair<AudioOfflinePlan, Int>>()
+    private val bookDownloadDirs = java.util.concurrent.ConcurrentHashMap<Long, File>()
     val pausedQueue: Flow<Set<Long>> = pausedBooks.asStateFlow()
 
-    private fun manifestLock(bookId: Long) = manifestLocks.computeIfAbsent(bookId) { kotlinx.coroutines.sync.Mutex() }
+    private fun manifestLock(bookId: Long) = store.manifestLock(bookId)
 
     /** Null when [book] is not an online audiobook (its files are already on the device). */
     fun state(book: Book): AudioDownloadState? {
@@ -157,6 +161,7 @@ class AudiobookDownloader(
     ) = withContext(Dispatchers.IO) {
         val dir = store.downloadDir(book) ?: error("Not an online audiobook")
         dir.mkdirs()
+        bookDownloadDirs[book.id] = dir
         var manifest = store.manifest(book) ?: error("Not an online audiobook")
         val remote = manifest.tracks.indices.filter { isRemote(manifest.tracks[it].uri) }.toSet()
         val selected = AudioOffline.indices(manifest.tracks.size, remote, plan, fromTrack)
@@ -176,12 +181,21 @@ class AudiobookDownloader(
             }
             requireSpace(dir.usableSpace)
             onProgress(completed.toFloat() / selected.size, i, manifest.tracks.size)
+            val trackIdentity = EpisodeIdentity.of(track)
             val file = fetch(track, dir, i) { f -> onProgress((completed + f) / selected.size, i, manifest.tracks.size) }
             // Re-read manifest under per-book lock so concurrent remove() or feed refreshes are not clobbered.
+            // Match by episode identity first so a feed refresh that shifted indices still attaches the file to the right episode.
             manifestLock(book.id).withLock {
                 val latest = store.manifest(book) ?: manifest
-                if (i in latest.tracks.indices) {
-                    manifest = latest.copy(tracks = latest.tracks.toMutableList().also { it[i] = latest.tracks[i].copy(file = "file://" + file.absolutePath) })
+                val targetIndex = latest.tracks.indexOfFirst { EpisodeIdentity.of(it) == trackIdentity }
+                    .takeIf { it >= 0 }
+                    ?: i.takeIf { it in latest.tracks.indices }
+                if (targetIndex != null) {
+                    manifest = latest.copy(
+                        tracks = latest.tracks.toMutableList().also {
+                            it[targetIndex] = latest.tracks[targetIndex].copy(file = "file://" + file.absolutePath)
+                        },
+                    )
                     store.writeManifest(book, manifest)
                 }
             }
@@ -200,9 +214,11 @@ class AudiobookDownloader(
         val remote = manifest.tracks.indices.filter { isRemote(manifest.tracks[it].uri) }.toSet()
         val selected = AudioOffline.indices(manifest.tracks.size, remote, plan, fromTrack)
             .filter { AudiobookStore.playableUri(manifest.tracks[it]) == manifest.tracks[it].uri }
+        val toMeasure = selected.take(MAX_ESTIMATE_TRACKS)
+        val skippedUnknown = (selected.size - toMeasure.size).coerceAtLeast(0)
         val gate = kotlinx.coroutines.sync.Semaphore(4)
         val lengths = kotlinx.coroutines.coroutineScope {
-            selected.map { index ->
+            toMeasure.map { index ->
                 async {
                     gate.withPermit {
                         coroutineContext.ensureActive()
@@ -213,7 +229,7 @@ class AudiobookDownloader(
         }
         var bytes = 0L
         var known = 0
-        var unknown = 0
+        var unknown = skippedUnknown
         for (length in lengths) {
             if (length != null && length > 0) {
                 bytes += length
@@ -230,12 +246,19 @@ class AudiobookDownloader(
         if (youtubeId != null) {
             return@runCatching store.youtube.stream(youtubeId, progressive = true).contentLength
         }
-        client().newCall(Request.Builder().url(track.uri).head().build()).execute().use { r ->
+        val headers = authHeadersForUrl(track.uri)
+        val headReq = Request.Builder().url(track.uri).head().apply {
+            headers.forEach { (k, v) -> header(k, v) }
+        }.build()
+        client().newCall(headReq).execute().use { r ->
             if (r.isSuccessful) {
                 r.header("Content-Length")?.toLongOrNull()
             } else {
                 // A server without HEAD: one byte is enough to read the total from Content-Range.
-                client().newCall(Request.Builder().url(track.uri).header("Range", "bytes=0-0").build()).execute().use { ranged ->
+                val rangeReq = Request.Builder().url(track.uri).header("Range", "bytes=0-0").apply {
+                    headers.forEach { (k, v) -> header(k, v) }
+                }.build()
+                client().newCall(rangeReq).execute().use { ranged ->
                     if (ranged.isSuccessful) totalOf(ranged) else null
                 }
             }
@@ -278,9 +301,9 @@ class AudiobookDownloader(
             val s = store.youtube.stream(youtubeId, progressive = true)
             Source(s.url, s.headers, s.mimeType, s.contentLength)
         } else {
-            Source(track.uri, emptyMap(), null, null)
+            Source(track.uri, authHeadersForUrl(track.uri), null, null)
         }
-        val base = "%04d".format(java.util.Locale.ROOT, index + 1)
+        val base = episodeFileBase(track)
         val part = File(dir, "$base.part")
         val meta = File(dir, "$base.part.meta")
         val itag = itagOf(source.url)
@@ -450,6 +473,8 @@ class AudiobookDownloader(
 
     fun start(bookId: Long, wifiOnly: Boolean, plan: AudioOfflinePlan = AudioOfflinePlan.All, fromTrack: Int = 0) {
         pausedBooks.update { it - bookId }
+        activePlans[bookId] = plan to fromTrack
+        savedPlans[bookId] = plan to fromTrack
         val request = OneTimeWorkRequestBuilder<AudiobookDownloadWorker>()
             .setInputData(
                 workDataOf(
@@ -473,7 +498,22 @@ class AudiobookDownloader(
 
     fun cancel(bookId: Long) {
         pausedBooks.update { it - bookId }
+        activePlans.remove(bookId)
+        savedPlans.remove(bookId)
         WorkManager.getInstance(context).cancelUniqueWork(workName(bookId))
+        // Clean up partial files ONLY inside this book's download directory so other active downloads are untouched.
+        val bookDir = bookDownloadDirs.remove(bookId) ?: return
+        kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+            runCatching {
+                if (bookDir.isDirectory) {
+                    bookDir.listFiles()?.forEach { f ->
+                        if (f.name.endsWith(".part") || f.name.endsWith(".part.meta")) {
+                            runCatching { f.delete() }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /** Pauses every active/queued audiobook download by cancelling WorkManager work while keeping its book id to resume. */
@@ -490,14 +530,20 @@ class AudiobookDownloader(
         val toResume = pausedBooks.value
         if (toResume.isEmpty()) return
         pausedBooks.value = emptySet()
-        toResume.forEach { start(it, wifiOnly) }
+        toResume.forEach { id ->
+            val (plan, from) = activePlans[id] ?: savedPlans[id] ?: (AudioOfflinePlan.All to 0)
+            start(id, wifiOnly, plan, from)
+        }
     }
 
     suspend fun retryFailed(wifiOnly: Boolean) {
         val failed = runCatching { queue().first() }.getOrDefault(emptyList())
             .filter { it.progress.error != null }
             .map { it.bookId }
-        failed.forEach { start(it, wifiOnly) }
+        failed.forEach { id ->
+            val (plan, from) = activePlans[id] ?: savedPlans[id] ?: (AudioOfflinePlan.All to 0)
+            start(id, wifiOnly, plan, from)
+        }
     }
 
     /** The download of [bookId] while it is queued or running, then its last result (null when there is none). */
@@ -540,6 +586,34 @@ class AudiobookDownloader(
 
         private const val TAG = "audiobook_download"
         private const val BOOK_TAG = "audiobook_book:"
+        private const val MAX_ESTIMATE_TRACKS = 10
+        private val savedPlans = java.util.concurrent.ConcurrentHashMap<Long, Pair<AudioOfflinePlan, Int>>()
+
+        /** Re-enqueues active/enqueued audiobook downloads with updated Wi-Fi-only constraints. */
+        suspend fun rescheduleActive(context: Context, wifiOnly: Boolean) {
+            val wm = WorkManager.getInstance(context)
+            val infos = runCatching { wm.getWorkInfosByTagFlow(TAG).first() }.getOrDefault(emptyList())
+            infos.filter { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING || it.state == WorkInfo.State.BLOCKED }
+                .forEach { info ->
+                    val bookId = info.tags.firstNotNullOfOrNull { it.removePrefix(BOOK_TAG).takeIf { s -> s != it }?.toLongOrNull() }
+                        ?: return@forEach
+                    val (plan, from) = savedPlans[bookId] ?: (AudioOfflinePlan.All to 0)
+                    val request = OneTimeWorkRequestBuilder<AudiobookDownloadWorker>()
+                        .setInputData(
+                            workDataOf(
+                                AudiobookDownloadWorker.KEY_BOOK to bookId,
+                                AudiobookDownloadWorker.KEY_PLAN to Json.encodeToString(AudioOfflinePlan.serializer(), plan),
+                                AudiobookDownloadWorker.KEY_FROM to from,
+                            ),
+                        )
+                        .setConstraints(Constraints.Builder().setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED).build())
+                        .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, WORK_BACKOFF_MS, TimeUnit.MILLISECONDS)
+                        .addTag(TAG)
+                        .addTag(BOOK_TAG + bookId)
+                        .build()
+                    wm.enqueueUniqueWork(workName(bookId), ExistingWorkPolicy.REPLACE, request)
+                }
+        }
         private const val REQUEST_ATTEMPTS = 4
         private const val RETRY_BASE_MS = 2_000L
         private const val WORK_BACKOFF_MS = 30_000L
@@ -548,6 +622,13 @@ class AudiobookDownloader(
         const val MAX_RUNS = 6
 
         fun workName(bookId: Long) = "audiobook_download_$bookId"
+
+        /** Stable filename stem derived from the episode's identity hash so index shifts never overwrite another episode. */
+        internal fun episodeFileBase(track: AudioTrack): String {
+            val digest = java.security.MessageDigest.getInstance("SHA-1")
+                .digest(EpisodeIdentity.of(track).toByteArray(Charsets.UTF_8))
+            return "ep_" + digest.take(8).joinToString("") { "%02x".format(java.util.Locale.ROOT, it) }
+        }
 
         fun isRemote(uri: String) = uri.startsWith("http://") || uri.startsWith("https://") || AudiobookManifest.youtubeId(uri) != null
 

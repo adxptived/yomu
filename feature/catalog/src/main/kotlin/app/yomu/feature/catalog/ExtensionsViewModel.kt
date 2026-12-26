@@ -387,7 +387,7 @@ class ExtensionsViewModel(
 
     init {
         viewModelScope.launch(ScreenErrors) {
-            extensions.reload()
+            if (extensions.installed.value.isEmpty()) extensions.reload()
             if (System.currentTimeMillis() - extensions.lastStoreRefreshAt > STORE_REFRESH_MS) refreshStores()
         }
         viewModelScope.launch(ScreenErrors) {

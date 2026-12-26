@@ -3,6 +3,7 @@ package app.yomu.data.source.audiobookshelf
 import app.yomu.core.database.RemoteBookBindingEntity
 import app.yomu.core.database.YomuDatabase
 import app.yomu.data.source.SourceManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -41,8 +42,8 @@ class AudiobookshelfSync(
 
     /**
      * Reconciles local playback [localPositionMs] / [localDurationMs] / [localUpdatedAtMs] with the Audiobookshelf
-     * server. When the server has a newer timestamp (`remote.lastUpdateMs > localUpdatedAtMs`), returns [AbsSyncOutcome.Pulled]
-     * so the caller can seek; otherwise pushes local changes to the server.
+     * server. Compares the server's `lastUpdateMs` against the last server timestamp recorded in `binding.lastSyncedAt`
+     * so device clock skew never clobbers newer progress from another device.
      */
     suspend fun syncBook(
         bookId: Long,
@@ -55,25 +56,31 @@ class AudiobookshelfSync(
         val source = sources.get(binding.sourceId) as? AudiobookshelfSource ?: return@withContext AbsSyncOutcome.Unbound
         try {
             val remote = source.api.getProgress(binding.remoteItemId)
-            val now = System.currentTimeMillis()
-            if (remote != null && remote.lastUpdateMs > localUpdatedAtMs && remote.lastUpdateMs > binding.lastSyncedAt) {
-                val remoteMs = (remote.currentTimeSec * 1000.0).toLong().coerceAtLeast(0L)
-                db.remoteBookBindings().recordSync(bookId, remoteMs, now)
-                return@withContext AbsSyncOutcome.Pulled(remoteMs, remote.isFinished)
+            if (remote != null && remote.lastUpdateMs > binding.lastSyncedAt) {
+                val noLocalChangeSinceSync = binding.lastSyncedAt > 0L && localPositionMs == binding.lastSyncedPosMs
+                val remoteNewerThanLocal = noLocalChangeSinceSync || remote.lastUpdateMs > localUpdatedAtMs
+                if (remoteNewerThanLocal) {
+                    val remoteMs = (remote.currentTimeSec * 1000.0).toLong().coerceAtLeast(0L)
+                    db.remoteBookBindings().recordSync(bookId, remoteMs, remote.lastUpdateMs)
+                    return@withContext AbsSyncOutcome.Pulled(remoteMs, remote.isFinished)
+                }
             }
             if (localPositionMs != binding.lastSyncedPosMs || (isFinished && remote?.isFinished != true)) {
-                val ok = source.api.updateProgress(
+                val (ok, serverTimeMs) = source.api.updateProgressWithServerTime(
                     itemId = binding.remoteItemId,
                     currentTimeSec = localPositionMs / 1000.0,
                     durationSec = localDurationMs / 1000.0,
                     isFinished = isFinished,
                 )
                 if (ok) {
-                    db.remoteBookBindings().recordSync(bookId, localPositionMs, now)
+                    val syncedAt = maxOf(binding.lastSyncedAt, serverTimeMs ?: remote?.lastUpdateMs ?: binding.lastSyncedAt)
+                    db.remoteBookBindings().recordSync(bookId, localPositionMs, syncedAt)
                     return@withContext AbsSyncOutcome.Pushed(localPositionMs)
                 }
             }
             AbsSyncOutcome.UpToDate
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Timber.w(e, "Audiobookshelf progress sync failed for book $bookId")
             AbsSyncOutcome.Failed(e)
@@ -82,7 +89,7 @@ class AudiobookshelfSync(
 
     /**
      * Pushes local playback progress to Audiobookshelf without issuing a redundant `GET /api/me/progress`.
-     * Used during periodic in-session saves and pause/stop flushes; full reconciliation runs on book open.
+     * Used during periodic in-session saves and pause/stop flushes; full reconciliation runs on book open/resume.
      */
     suspend fun pushProgress(
         bookId: Long,
@@ -94,18 +101,21 @@ class AudiobookshelfSync(
         val source = sources.get(binding.sourceId) as? AudiobookshelfSource ?: return@withContext AbsSyncOutcome.Unbound
         if (!isFinished && localPositionMs == binding.lastSyncedPosMs) return@withContext AbsSyncOutcome.UpToDate
         try {
-            val ok = source.api.updateProgress(
+            val (ok, serverTimeMs) = source.api.updateProgressWithServerTime(
                 itemId = binding.remoteItemId,
                 currentTimeSec = localPositionMs / 1000.0,
                 durationSec = localDurationMs / 1000.0,
                 isFinished = isFinished,
             )
             if (ok) {
-                db.remoteBookBindings().recordSync(bookId, localPositionMs, System.currentTimeMillis())
+                val syncedAt = maxOf(binding.lastSyncedAt, serverTimeMs ?: binding.lastSyncedAt)
+                db.remoteBookBindings().recordSync(bookId, localPositionMs, syncedAt)
                 AbsSyncOutcome.Pushed(localPositionMs)
             } else {
                 AbsSyncOutcome.UpToDate
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Timber.w(e, "Audiobookshelf progress push failed for book $bookId")
             AbsSyncOutcome.Failed(e)

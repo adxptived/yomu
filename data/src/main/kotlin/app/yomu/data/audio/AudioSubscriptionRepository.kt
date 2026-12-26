@@ -4,11 +4,15 @@ import app.yomu.core.database.AudioSubscriptionEntity
 import app.yomu.core.database.YomuDatabase
 import app.yomu.data.library.ImportOutcome
 import app.yomu.data.repository.BookRepositoryImpl
+import app.yomu.data.repository.toJson
+import app.yomu.data.repository.toLocator
 import app.yomu.domain.audio.AudioSubscription
 import app.yomu.domain.audio.AudioSubscriptionReconciler
+import app.yomu.domain.audio.EpisodeIdentity
 import app.yomu.domain.audio.EpisodeReconciliation
 import app.yomu.domain.audio.SubscriptionEpisode
 import app.yomu.domain.model.AudioOrigin
+import app.yomu.domain.model.AudioTrack
 import app.yomu.domain.model.AudiobookManifest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -64,12 +68,11 @@ class AudioSubscriptionRepository(
         val address = feedUrl.trim()
         dao.byFeedUrl(address)?.let { return@withContext Result.success(it.toDomain()) }
         val response = try {
-            fetch(address, null, null)
+            fetchAndParse(address, null, null, AudioOrigin.PODCAST)
         } catch (e: IOException) {
             return@withContext Result.failure(IOException("network", e))
         }
-        val body = response.body ?: return@withContext Result.failure(IOException("not a feed"))
-        val manifest = PodcastFeed.parse(body, address) ?: return@withContext Result.failure(IOException("not a feed"))
+        val manifest = response.manifest ?: return@withContext Result.failure(IOException("not a feed"))
         val outcome = audiobooks.add(manifest.copy(title = title?.takeIf { it.isNotBlank() } ?: manifest.title), cover = null)
         val bookId = when (outcome) {
             is ImportOutcome.Added -> outcome.bookId
@@ -125,10 +128,10 @@ class AudioSubscriptionRepository(
     private suspend fun refreshLocked(id: Long): RefreshResult {
         val row = dao.get(id) ?: return RefreshResult.Failed(RefreshFailure.MISSING_BOOK)
         val book = books.getBook(row.bookId) ?: return RefreshResult.Failed(RefreshFailure.MISSING_BOOK)
-        val manifest = audiobooks.manifest(book) ?: return RefreshResult.Failed(RefreshFailure.NOT_A_FEED)
+        if (audiobooks.manifest(book) == null) return RefreshResult.Failed(RefreshFailure.NOT_A_FEED)
         val now = System.currentTimeMillis()
         val response = try {
-            fetch(row.feedUrl, row.etag, row.lastModified)
+            fetchAndParse(row.feedUrl, row.etag, row.lastModified, AudioOrigin.PODCAST)
         } catch (e: IOException) {
             Timber.w(e, "Refreshing ${row.feedUrl} failed")
             return RefreshResult.Failed(RefreshFailure.NETWORK)
@@ -138,16 +141,20 @@ class AudioSubscriptionRepository(
             dao.setChecked(id, row.etag, row.lastModified, now)
             return RefreshResult.NotModified
         }
-        val body = response.body ?: return RefreshResult.Failed(RefreshFailure.NOT_A_FEED)
-        val fetched = PodcastFeed.parse(body, row.feedUrl, AudioOrigin.PODCAST) ?: return RefreshResult.Failed(RefreshFailure.NOT_A_FEED)
+        val fetched = response.manifest ?: return RefreshResult.Failed(RefreshFailure.NOT_A_FEED)
         val episodes = fetched.tracks.mapNotNull { track ->
             track.guid?.let { SubscriptionEpisode(it, track.title, track.uri, track.durationMs, track.publishedAt) }
         }
         if (episodes.isEmpty()) return RefreshResult.Failed(RefreshFailure.NOT_A_FEED)
-        val reconciliation: EpisodeReconciliation = AudioSubscriptionReconciler.reconcile(manifest.tracks, episodes)
-        if (reconciliation.changed) {
-            audiobooks.writeManifest(book, manifest.copy(tracks = reconciliation.tracks))
-        }
+        val reconciliation = audiobooks.manifestLock(book.id).withLock {
+            val latestManifest = audiobooks.manifest(book) ?: return@withLock null
+            val rec: EpisodeReconciliation = AudioSubscriptionReconciler.reconcile(latestManifest.tracks, episodes)
+            if (rec.changed) {
+                audiobooks.writeManifest(book, latestManifest.copy(tracks = rec.tracks))
+                remapTrackIndices(book.id, latestManifest.tracks, rec.tracks)
+            }
+            rec
+        } ?: return RefreshResult.Failed(RefreshFailure.NOT_A_FEED)
         dao.setChecked(id, response.header("ETag"), response.header("Last-Modified"), now)
         return RefreshResult.Updated(
             added = reconciliation.added,
@@ -155,6 +162,40 @@ class AudioSubscriptionRepository(
             removed = reconciliation.removed,
             retainedFiles = reconciliation.retainedFiles,
         )
+    }
+
+    /**
+     * Remaps saved playback position and bookmarks when episodes shift indices after a feed refresh.
+     */
+    private suspend fun remapTrackIndices(bookId: Long, oldTracks: List<AudioTrack>, newTracks: List<AudioTrack>) {
+        if (oldTracks.isEmpty() || newTracks.isEmpty()) return
+        val newIndexByIdentity = HashMap<String, Int>(newTracks.size)
+        newTracks.forEachIndexed { idx, track ->
+            newIndexByIdentity.putIfAbsent(EpisodeIdentity.of(track), idx)
+        }
+        val indexMap = HashMap<Int, Int>()
+        oldTracks.forEachIndexed { oldIdx, track ->
+            val newIdx = newIndexByIdentity[EpisodeIdentity.of(track)]
+            if (newIdx != null && newIdx != oldIdx) {
+                indexMap[oldIdx] = newIdx
+            }
+        }
+        if (indexMap.isEmpty()) return
+
+        books.getProgress(bookId)?.let { saved ->
+            val remapped = indexMap[saved.chapter]
+            if (remapped != null) {
+                books.saveProgress(bookId, saved.copy(chapter = remapped))
+            }
+        }
+        val bookmarks = db.annotations().bookmarks(bookId)
+        for (bm in bookmarks) {
+            val loc = bm.locatorJson.toLocator()
+            val remapped = indexMap[loc.chapter]
+            if (remapped != null) {
+                db.annotations().updateBookmark(bm.copy(locatorJson = loc.copy(chapter = remapped).toJson()))
+            }
+        }
     }
 
     /** Every enabled subscription, oldest check first; a failure of one does not stop the rest. */
@@ -172,7 +213,7 @@ class AudioSubscriptionRepository(
             .build()
     }
 
-    private fun fetch(url: String, etag: String?, lastModified: String?): FeedResponse {
+    private fun fetchAndParse(url: String, etag: String?, lastModified: String?, origin: AudioOrigin): FeedResponse {
         val request = Request.Builder()
             .url(url)
             .header("Accept", "application/rss+xml, application/atom+xml, application/xml;q=0.9, */*;q=0.8")
@@ -183,26 +224,16 @@ class AudioSubscriptionRepository(
             .build()
         feedClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful && response.code != 304) throw IOException("status ${response.code}")
-            val body = if (response.code == 304) null else runCatching {
+            val manifest = if (response.code == 304) null else {
                 response.body.byteStream().use { input ->
-                    val out = java.io.ByteArrayOutputStream()
-                    val buf = ByteArray(16 * 1024)
-                    var total = 0L
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        total += n
-                        if (total > PodcastFeed.MAX_FEED_BYTES) throw IOException("Feed too large")
-                        out.write(buf, 0, n)
-                    }
-                    out.toString(Charsets.UTF_8.name())
+                    PodcastFeed.parse(input, url, origin, PodcastFeed.MAX_STREAM_FEED_BYTES)
                 }
-            }.getOrNull()
-            return FeedResponse(response.code, body, response.headers)
+            }
+            return FeedResponse(response.code, manifest, response.headers)
         }
     }
 
-    private class FeedResponse(val code: Int, val body: String?, private val headers: okhttp3.Headers) {
+    private class FeedResponse(val code: Int, val manifest: AudiobookManifest?, private val headers: okhttp3.Headers) {
         fun header(name: String): String? = headers[name]
     }
 }

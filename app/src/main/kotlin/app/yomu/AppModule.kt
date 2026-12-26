@@ -259,7 +259,11 @@ class MainViewModel(
         settings.navContinue.flow, settings.navContinueMode.flow, settings.incognito.flow, lock.locked,
     ) { enabled, mode, privateMode, locked -> mode.takeIf { enabled && !privateMode && locked == false } }
         .flatMapLatest { mode ->
-            if (mode == null) flowOf(null) else history.observe().map { latestForShortcut(it, mode) }
+            when (mode) {
+                null -> flowOf(null)
+                NavContinueMode.RECENT -> history.observeRecent(1).map { it.firstOrNull() }
+                else -> history.observe().map { latestForShortcut(it, mode) }
+            }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), null)
 

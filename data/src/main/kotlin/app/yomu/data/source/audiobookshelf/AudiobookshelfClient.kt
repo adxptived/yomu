@@ -1,7 +1,10 @@
 package app.yomu.data.source.audiobookshelf
 
 import app.yomu.data.importing.readBounded
-import app.yomu.source.await
+import app.yomu.source.HttpStatusException
+import app.yomu.source.awaitUse
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -26,6 +29,7 @@ data class AbsLoginResult(
     val token: String,
     val username: String,
     val serverName: String? = null,
+    val refreshToken: String? = null,
 )
 
 data class AbsLibrary(
@@ -92,10 +96,20 @@ data class AbsMediaProgress(
  */
 class AudiobookshelfClient(
     serverUrl: String,
-    private val token: String,
+    token: String,
     private val client: () -> OkHttpClient,
+    refreshToken: String? = null,
+    private val onTokensRefreshed: (suspend (accessToken: String, refreshToken: String?) -> Unit)? = null,
 ) {
     val baseUrl: String = serverUrl.trim().trimEnd('/')
+
+    @Volatile
+    private var currentToken: String = token
+
+    @Volatile
+    private var currentRefreshToken: String? = refreshToken?.takeIf { it.isNotBlank() }
+
+    private val refreshLock = Mutex()
 
     private val httpClient: OkHttpClient by lazy {
         client().newBuilder()
@@ -110,24 +124,73 @@ class AudiobookshelfClient(
         val builder = Request.Builder()
             .url(url)
             .header("Accept", "application/json")
-        if (token.isNotBlank() && isSameOrigin(baseUrl, url)) {
-            builder.header("Authorization", "Bearer $token")
+        val tok = currentToken
+        if (tok.isNotBlank() && isSameOrigin(baseUrl, url)) {
+            builder.header("Authorization", "Bearer $tok")
         }
         return builder
     }
 
-    private suspend fun getJson(path: String): JsonObject {
-        http().newCall(request(path).build()).await().use { response ->
-            if (!response.isSuccessful) {
-                val message = if (response.code == 401 || response.code == 403) {
-                    "Authentication required (HTTP ${response.code})"
-                } else {
-                    "Audiobookshelf HTTP ${response.code}"
+    private suspend fun tryRefreshToken(failedAccessToken: String): Boolean {
+        val rt = currentRefreshToken?.takeIf { it.isNotBlank() } ?: return false
+        return refreshLock.withLock {
+            // Another coroutine already refreshed the token while we waited for the lock.
+            if (currentToken != failedAccessToken && currentToken.isNotBlank()) return@withLock true
+            val latestRt = currentRefreshToken?.takeIf { it.isNotBlank() } ?: return@withLock false
+            val req = Request.Builder()
+                .url("$baseUrl/auth/refresh")
+                .post("{}".toRequestBody(JSON_MEDIA))
+                .header("Accept", "application/json")
+                .header("x-refresh-token", latestRt)
+                .build()
+            runCatching {
+                val refreshed = http().newCall(req).awaitUse { resp ->
+                    if (!resp.isSuccessful) return@awaitUse null
+                    val body = resp.body.byteStream().use { it.readBounded(256 * 1024L).decodeToString() }
+                    val parsed = parseAuthPayload(body)
+                    if (parsed.token.isBlank()) return@awaitUse null
+                    currentToken = parsed.token
+                    if (!parsed.refreshToken.isNullOrBlank()) {
+                        currentRefreshToken = parsed.refreshToken
+                    }
+                    currentToken to currentRefreshToken
                 }
-                throw IOException(message)
+                if (refreshed != null) {
+                    onTokensRefreshed?.invoke(refreshed.first, refreshed.second)
+                    true
+                } else {
+                    false
+                }
+            }.getOrDefault(false)
+        }
+    }
+
+    private suspend fun <T> withAuthRetry(block: suspend () -> Pair<Int, T?>): T {
+        val firstToken = currentToken
+        val (code, value) = block()
+        if (code == 401 && tryRefreshToken(firstToken)) {
+            val (retryCode, retryValue) = block()
+            if (retryValue != null && retryCode in 200..299) return retryValue
+            throw HttpStatusException(retryCode, "Authentication required (HTTP $retryCode)")
+        }
+        if (value != null && code in 200..299) return value
+        val message = if (code == 401 || code == 403) {
+            "Authentication required (HTTP $code)"
+        } else {
+            "Audiobookshelf HTTP $code"
+        }
+        throw HttpStatusException(code, message)
+    }
+
+    private suspend fun getJson(path: String): JsonObject = withAuthRetry {
+        http().newCall(request(path).build()).awaitUse { response ->
+            if (!response.isSuccessful) {
+                response.code to null
+            } else {
+                val text = response.body.byteStream().use { it.readBounded(MAX_RESPONSE_BYTES).decodeToString() }
+                val obj = json.parseToJsonElement(text) as? JsonObject ?: throw IOException("Unexpected JSON response")
+                response.code to obj
             }
-            val text = response.body.byteStream().use { it.readBounded(MAX_RESPONSE_BYTES).decodeToString() }
-            return json.parseToJsonElement(text) as? JsonObject ?: throw IOException("Unexpected JSON response")
         }
     }
 
@@ -181,8 +244,9 @@ class AudiobookshelfClient(
         val root = getJson("/api/items/${enc(itemId)}?expanded=1")
         val summary = parseLibraryItem(root) ?: throw IOException("Malformed Audiobookshelf item")
         val media = root["media"] as? JsonObject
-        val audioFiles = (media?.get("audioFiles") as? JsonArray).orEmpty().mapNotNull { el ->
+        val bookAudioFiles = (media?.get("audioFiles") as? JsonArray).orEmpty().mapNotNull { el ->
             val f = el as? JsonObject ?: return@mapNotNull null
+            if (f.bool("exclude") == true) return@mapNotNull null
             val ino = f.str("ino") ?: return@mapNotNull null
             val meta = f["metadata"] as? JsonObject
             AbsAudioFile(
@@ -193,6 +257,26 @@ class AudiobookshelfClient(
                 sizeBytes = meta?.long("size") ?: 0L,
             )
         }
+        val podcastEpisodeFiles = if (bookAudioFiles.isNotEmpty()) {
+            emptyList()
+        } else {
+            (media?.get("episodes") as? JsonArray).orEmpty().mapNotNull { el ->
+                val ep = el as? JsonObject ?: return@mapNotNull null
+                val af = ep["audioFile"] as? JsonObject ?: return@mapNotNull null
+                if (af.bool("exclude") == true) return@mapNotNull null
+                val ino = af.str("ino") ?: return@mapNotNull null
+                val meta = af["metadata"] as? JsonObject
+                val epTitle = ep.str("title")?.takeIf { it.isNotBlank() }
+                AbsAudioFile(
+                    ino = ino,
+                    filename = epTitle ?: meta?.str("filename") ?: "episode-$ino.mp3",
+                    durationSec = af.dbl("duration") ?: ep.dbl("duration") ?: 0.0,
+                    mimeType = af.str("mimeType") ?: "audio/mpeg",
+                    sizeBytes = meta?.long("size") ?: ep.long("size") ?: 0L,
+                )
+            }
+        }
+        val audioFiles = bookAudioFiles.ifEmpty { podcastEpisodeFiles }
         val chapters = (media?.get("chapters") as? JsonArray).orEmpty().mapNotNull { el ->
             val ch = el as? JsonObject ?: return@mapNotNull null
             AbsChapter(
@@ -214,36 +298,77 @@ class AudiobookshelfClient(
     }
 
     suspend fun getProgress(itemId: String): AbsMediaProgress? {
-        http().newCall(request("/api/me/progress/${enc(itemId)}").build()).await().use { response ->
-            if (response.code == 404) return null
-            if (!response.isSuccessful) throw IOException("Audiobookshelf progress HTTP ${response.code}")
-            val text = response.body.byteStream().use { it.readBounded(MAX_RESPONSE_BYTES).decodeToString() }
-            val o = json.parseToJsonElement(text) as? JsonObject ?: return null
-            return AbsMediaProgress(
-                itemId = o.str("libraryItemId") ?: itemId,
-                currentTimeSec = o.dbl("currentTime") ?: 0.0,
-                durationSec = o.dbl("duration") ?: 0.0,
-                progress = o.dbl("progress") ?: 0.0,
-                isFinished = o.bool("isFinished") ?: false,
-                lastUpdateMs = o.long("lastUpdate") ?: 0L,
-            )
+        suspend fun attempt(): Pair<Int, AbsMediaProgress?> {
+            return http().newCall(request("/api/me/progress/${enc(itemId)}").build()).awaitUse { response ->
+                if (response.code == 404) return@awaitUse 200 to null
+                if (!response.isSuccessful) return@awaitUse response.code to null
+                val text = response.body.byteStream().use { it.readBounded(MAX_RESPONSE_BYTES).decodeToString() }
+                val o = json.parseToJsonElement(text) as? JsonObject ?: return@awaitUse 200 to null
+                200 to AbsMediaProgress(
+                    itemId = o.str("libraryItemId") ?: itemId,
+                    currentTimeSec = o.dbl("currentTime") ?: 0.0,
+                    durationSec = o.dbl("duration") ?: 0.0,
+                    progress = o.dbl("progress") ?: 0.0,
+                    isFinished = o.bool("isFinished") ?: false,
+                    lastUpdateMs = o.long("lastUpdate") ?: 0L,
+                )
+            }
         }
+        val firstToken = currentToken
+        val (code, value) = attempt()
+        if (code == 401 && tryRefreshToken(firstToken)) {
+            val (retryCode, retryValue) = attempt()
+            if (retryCode in 200..299) return retryValue
+            throw HttpStatusException(retryCode, "Audiobookshelf progress HTTP $retryCode")
+        }
+        if (code !in 200..299) throw HttpStatusException(code, "Audiobookshelf progress HTTP $code")
+        return value
     }
 
-    suspend fun updateProgress(itemId: String, currentTimeSec: Double, durationSec: Double, isFinished: Boolean): Boolean {
+    suspend fun updateProgress(itemId: String, currentTimeSec: Double, durationSec: Double, isFinished: Boolean): Boolean =
+        updateProgressWithServerTime(itemId, currentTimeSec, durationSec, isFinished).first
+
+    /**
+     * Pushes playback progress and returns `(ok, serverTimeMs)` where `serverTimeMs` is derived from the server's
+     * response body (`lastUpdate`) or HTTP `Date` header so callers never mix device and server clocks.
+     * Only sends `isFinished` when `true` so a normal save never resets a finished book on Audiobookshelf.
+     */
+    suspend fun updateProgressWithServerTime(
+        itemId: String,
+        currentTimeSec: Double,
+        durationSec: Double,
+        isFinished: Boolean,
+    ): Pair<Boolean, Long?> {
         val ratio = if (durationSec > 0.0) (currentTimeSec / durationSec).coerceIn(0.0, 1.0) else 0.0
         val payload = buildJsonObject {
             put("currentTime", currentTimeSec.coerceAtLeast(0.0))
             if (durationSec > 0.0) put("duration", durationSec)
             put("progress", if (isFinished) 1.0 else ratio)
-            put("isFinished", isFinished)
+            if (isFinished) put("isFinished", true)
         }.toString()
-        val req = request("/api/me/progress/${enc(itemId)}")
-            .patch(payload.toRequestBody(JSON_MEDIA))
-            .build()
-        http().newCall(req).await().use { response ->
-            return response.isSuccessful
+        suspend fun sendOnce(): Triple<Int, Boolean, Long?> {
+            val req = request("/api/me/progress/${enc(itemId)}")
+                .patch(payload.toRequestBody(JSON_MEDIA))
+                .build()
+            return http().newCall(req).awaitUse { response ->
+                if (!response.isSuccessful) return@awaitUse Triple(response.code, false, null)
+                val bodyTime = runCatching {
+                    val text = response.body.byteStream().use { it.readBounded(64 * 1024L).decodeToString() }
+                    if (text.isBlank()) null
+                    else (json.parseToJsonElement(text) as? JsonObject)?.long("lastUpdate")
+                }.getOrNull()
+                // HTTP Date has 1-second resolution (truncated down); add 999ms so our own push never appears older than itself.
+                val headerTime = response.headers.getDate("Date")?.time?.let { it + 999L }
+                Triple(response.code, true, bodyTime ?: headerTime)
+            }
         }
+        val firstToken = currentToken
+        val (code, ok, serverTime) = sendOnce()
+        if (code == 401 && tryRefreshToken(firstToken)) {
+            val (_, retryOk, retryTime) = sendOnce()
+            return retryOk to retryTime
+        }
+        return ok to serverTime
     }
 
     fun fileUrl(itemId: String, ino: String): String = "$baseUrl/api/items/${enc(itemId)}/file/${enc(ino)}"
@@ -253,7 +378,7 @@ class AudiobookshelfClient(
         else "$baseUrl/api/items/${enc(itemId)}/cover"
 
     fun authHeaders(): Map<String, String> =
-        if (token.isNotBlank()) mapOf("Authorization" to "Bearer $token") else emptyMap()
+        currentToken.takeIf { it.isNotBlank() }?.let { mapOf("Authorization" to "Bearer $it") } ?: emptyMap()
 
     companion object {
         private const val MAX_RESPONSE_BYTES = 4L * 1024L * 1024L
@@ -265,8 +390,8 @@ class AudiobookshelfClient(
             val base = serverUrl.trim().trimEnd('/')
             val http = client().newBuilder().callTimeout(8, TimeUnit.SECONDS).build()
             return runCatching {
-                http.newCall(Request.Builder().url("$base/ping").header("Accept", "application/json").build()).await().use { r ->
-                    if (!r.isSuccessful) return@use false
+                http.newCall(Request.Builder().url("$base/ping").header("Accept", "application/json").build()).awaitUse { r ->
+                    if (!r.isSuccessful) return@awaitUse false
                     val body = r.body.byteStream().use { it.readBounded(4096).decodeToString() }
                     val o = json.parseToJsonElement(body) as? JsonObject
                     o?.bool("success") == true
@@ -286,16 +411,17 @@ class AudiobookshelfClient(
                 .url("$base/login")
                 .post(payload.toRequestBody(JSON_MEDIA))
                 .header("Accept", "application/json")
+                .header("x-return-tokens", "true")
                 .build()
-            http.newCall(req).await().use { response ->
-                if (response.code == 401 || response.code == 403) throw IOException("Invalid Audiobookshelf credentials")
-                if (!response.isSuccessful) throw IOException("Audiobookshelf login HTTP ${response.code}")
+            return http.newCall(req).awaitUse { response ->
+                if (response.code == 401 || response.code == 403) throw HttpStatusException(response.code, "Invalid Audiobookshelf credentials")
+                if (!response.isSuccessful) throw HttpStatusException(response.code, "Audiobookshelf login HTTP ${response.code}")
                 val body = response.body.byteStream().use { it.readBounded(256 * 1024L).decodeToString() }
-                return parseAuthPayload(body)
+                parseAuthPayload(body)
             }
         }
 
-        /** Validates an existing API token via `POST /api/authorize`. */
+        /** Validates an existing API token via `POST /api/authorize`, preserving the entered key without replacement. */
         suspend fun authorize(serverUrl: String, token: String, client: () -> OkHttpClient): AbsLoginResult {
             val base = serverUrl.trim().trimEnd('/')
             val http = client().newBuilder().callTimeout(15, TimeUnit.SECONDS).build()
@@ -305,22 +431,32 @@ class AudiobookshelfClient(
                 .header("Authorization", "Bearer $token")
                 .header("Accept", "application/json")
                 .build()
-            http.newCall(req).await().use { response ->
-                if (response.code == 401 || response.code == 403) throw IOException("Invalid Audiobookshelf token")
-                if (!response.isSuccessful) throw IOException("Audiobookshelf authorize HTTP ${response.code}")
+            return http.newCall(req).awaitUse { response ->
+                if (response.code == 401 || response.code == 403) throw HttpStatusException(response.code, "Invalid Audiobookshelf token")
+                if (!response.isSuccessful) throw HttpStatusException(response.code, "Audiobookshelf authorize HTTP ${response.code}")
                 val body = response.body.byteStream().use { it.readBounded(256 * 1024L).decodeToString() }
                 val parsed = parseAuthPayload(body)
-                return parsed.copy(token = parsed.token.ifBlank { token })
+                parsed.copy(token = token, refreshToken = null)
             }
         }
 
         private fun parseAuthPayload(body: String): AbsLoginResult {
             val root = json.parseToJsonElement(body) as? JsonObject ?: throw IOException("Invalid auth response")
             val user = root["user"] as? JsonObject ?: throw IOException("Missing user in auth response")
-            val token = user.str("token").orEmpty()
+            // Audiobookshelf 3.0+ returns user.accessToken + user.refreshToken; 2.x returns user.token.
+            val accessToken = user.str("accessToken")?.takeIf { it.isNotBlank() }
+                ?: root.str("accessToken")?.takeIf { it.isNotBlank() }
+                ?: user.str("token").orEmpty()
+            val refreshToken = user.str("refreshToken")?.takeIf { it.isNotBlank() }
+                ?: root.str("refreshToken")?.takeIf { it.isNotBlank() }
             val username = user.str("username").orEmpty()
             val serverName = (root["serverSettings"] as? JsonObject)?.str("serverName")
-            return AbsLoginResult(token = token, username = username, serverName = serverName)
+            return AbsLoginResult(
+                token = accessToken,
+                username = username,
+                serverName = serverName,
+                refreshToken = refreshToken,
+            )
         }
 
         internal fun parseLibraryItem(o: JsonObject): AbsLibraryItem? {

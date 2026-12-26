@@ -276,7 +276,10 @@ class BookRepositoryImpl(
 
     override fun observeContinueReading(limit: Int): Flow<List<Book>> = books.observeContinue(limit).map { l -> l.map { it.toDomain() } }
 
-    override fun observeBook(id: Long): Flow<Book?> = books.observe(id).map { it?.toDomain(db.tags().tagsFor(id)) }
+    override fun observeBook(id: Long): Flow<Book?> =
+        kotlinx.coroutines.flow.combine(books.observe(id), db.tags().observeTagsFor(id)) { entity, tags ->
+            entity?.toDomain(tags)
+        }
 
     override suspend fun getBook(id: Long): Book? = books.get(id)?.toDomain(db.tags().tagsFor(id))
 
@@ -340,11 +343,23 @@ class BookRepositoryImpl(
         books.get(bookId)?.let { if (it.seriesId != id) books.update(it.copy(seriesId = id)) }
     }
 
-    override suspend fun setStatus(ids: Collection<Long>, status: ReadingStatus) = books.setStatus(ids, status.name)
+    override suspend fun setStatus(ids: Collection<Long>, status: ReadingStatus) {
+        if (ids.isEmpty()) return
+        db.withTransaction { ids.distinct().chunked(SQL_IN_CHUNK).forEach { books.setStatus(it, status.name) } }
+    }
 
-    override suspend fun setFavorite(ids: Collection<Long>, favorite: Boolean) = books.setFavorite(ids, favorite, System.currentTimeMillis())
+    override suspend fun setFavorite(ids: Collection<Long>, favorite: Boolean) {
+        if (ids.isEmpty()) return
+        val now = System.currentTimeMillis()
+        db.withTransaction { ids.distinct().chunked(SQL_IN_CHUNK).forEach { books.setFavorite(it, favorite, now) } }
+    }
 
-    override suspend fun setRating(ids: Collection<Long>, rating: Int) = books.setRating(ids, rating.coerceIn(0, 5), System.currentTimeMillis())
+    override suspend fun setRating(ids: Collection<Long>, rating: Int) {
+        if (ids.isEmpty()) return
+        val clamped = rating.coerceIn(0, 5)
+        val now = System.currentTimeMillis()
+        db.withTransaction { ids.distinct().chunked(SQL_IN_CHUNK).forEach { books.setRating(it, clamped, now) } }
+    }
 
     /**
      * Applies the batch [edit] to the [list] of books (already in the order they are numbered in, see
@@ -365,8 +380,13 @@ class BookRepositoryImpl(
     suspend fun setManga(id: Long, manga: Boolean) = books.setManga(id, manga)
 
     override suspend fun delete(ids: Collection<Long>, deleteFiles: Boolean) {
-        val list = books.getAll(ids)
-        books.delete(ids)
+        if (ids.isEmpty()) return
+        val unique = ids.distinct()
+        val list = db.withTransaction {
+            val found = unique.chunked(SQL_IN_CHUNK).flatMap { books.getAll(it) }
+            unique.chunked(SQL_IN_CHUNK).forEach { books.delete(it) }
+            found
+        }
         list.forEach { b ->
             covers.delete(b.coverPath)
             BookFiles.convertedFile(context, b.id).delete()
@@ -474,21 +494,28 @@ class BookRepositoryImpl(
     override suspend fun deleteCollection(id: Long) = db.collections().delete(id)
     override suspend fun addToCollection(bookIds: Collection<Long>, collectionId: Long) =
         db.collections().add(bookIds.map { BookCollectionCrossRef(it, collectionId) })
-    override suspend fun removeFromCollection(bookIds: Collection<Long>, collectionId: Long) = db.collections().remove(bookIds, collectionId)
+    override suspend fun removeFromCollection(bookIds: Collection<Long>, collectionId: Long) {
+        if (bookIds.isEmpty()) return
+        db.withTransaction {
+            bookIds.distinct().chunked(SQL_IN_CHUNK).forEach { db.collections().remove(it, collectionId) }
+        }
+    }
     suspend fun collectionsOf(bookId: Long): List<Long> = db.collections().collectionsOf(bookId)
 
     override fun observeTags(): Flow<List<String>> = db.tags().observeNames()
     override fun observeLanguages(): Flow<List<String>> = books.observeLanguages()
 
     override suspend fun setTags(bookId: Long, tags: List<String>) {
-        val dao = db.tags()
-        dao.clear(bookId)
-        val refs = tags.map { it.trim() }.filter { it.isNotEmpty() }.distinct().map { name ->
-            val id = dao.byName(name)?.id ?: dao.insert(TagEntity(name = name))
-            BookTagCrossRef(bookId, id)
+        db.withTransaction {
+            val dao = db.tags()
+            dao.clear(bookId)
+            val refs = tags.map { it.trim() }.filter { it.isNotEmpty() }.distinct().map { name ->
+                val id = dao.byName(name)?.id ?: dao.insert(TagEntity(name = name))
+                BookTagCrossRef(bookId, id)
+            }
+            dao.link(refs)
+            dao.prune()
         }
-        dao.link(refs)
-        dao.prune()
     }
 
     override suspend fun addTag(bookIds: Collection<Long>, tag: String) {

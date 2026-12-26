@@ -10,6 +10,7 @@ import app.yomu.domain.library.ImportReportRules
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import timber.log.Timber
 import java.io.File
@@ -26,8 +27,15 @@ class ImportReportStore(private val context: Context) {
     private val dir: File get() = File(context.filesDir, "import-reports")
     private val file: File get() = File(dir, "latest.json")
 
-    private val _latest by lazy { MutableStateFlow(load()) }
-    val latest: StateFlow<ImportReport?> by lazy { _latest.asStateFlow() }
+    private val _latest = MutableStateFlow<ImportReport?>(null)
+    val latest: StateFlow<ImportReport?> = _latest.asStateFlow()
+
+    init {
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO).launch {
+            val loaded = load()
+            if (loaded != null && _latest.value == null) _latest.value = loaded
+        }
+    }
 
     fun save(report: ImportReport) {
         _latest.value = report

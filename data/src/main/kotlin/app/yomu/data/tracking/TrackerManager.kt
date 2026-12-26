@@ -430,7 +430,10 @@ class TrackerManager(
 
     /** Marks chapters read without firing the reader listeners again: alignment is a background correction. */
     private suspend fun catalogSetRead(ids: Collection<Long>) {
-        db.catalog().setRead(ids, true)
+        if (ids.isEmpty()) return
+        ids.distinct().chunked(900).forEach { batch ->
+            db.catalog().setRead(batch, true)
+        }
     }
 
     /**
