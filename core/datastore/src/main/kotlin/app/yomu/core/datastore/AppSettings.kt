@@ -370,6 +370,11 @@ class AppSettings(
     /** Unified Smart Feed + Source Scope catalog hub; false restores the legacy 5-tab catalog. */
     val catalogSmartFeedEnabled = bool("catalog_smart_feed_enabled", true)
 
+    /** Personalized Recommendations tab & learning toggle (mutable profile state lives in Room). */
+    val recommendationsEnabled = bool("recommendations_enabled", true)
+    /** Whether visible reading/audio sessions contribute to taste profile. */
+    val recommendationsUseHistory = bool("recommendations_use_history", true)
+
     /** Hides 18+ sources from Pinned Sources Rail and adult entries from Global Discover even under MIXED. */
     val concealAdultSearchTags = bool("conceal_adult_search_tags", false)
     val hideNsfwInCatalogFeed = bool("hide_nsfw_in_catalog_feed", false)

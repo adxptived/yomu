@@ -20,8 +20,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         HubFeedCacheEntity::class, RemoteBookBindingEntity::class,
         RatingTierEntity::class, WorkRatingEntity::class,
         CatalogExternalMetadataEntity::class,
+        RecProfileStateEntity::class, RecTagPreferenceEntity::class, RecTierWeightEntity::class,
+        RecHiddenWorkEntity::class, RecAnchorEntity::class, RecExcludedWorkEntity::class,
+        RecSourceSelectionEntity::class, RecManualEditionEntity::class, RecDisabledIntervalEntity::class,
+        RecSignalSnapshotEntity::class, RecImpressionEntity::class, RecCandidatePoolEntity::class,
+        RecSemanticVectorEntity::class,
     ],
-    version = 25,
+    version = 26,
     exportSchema = true,
 )
 abstract class YomuDatabase : RoomDatabase() {
@@ -49,6 +54,7 @@ abstract class YomuDatabase : RoomDatabase() {
     abstract fun remoteBookBindings(): RemoteBookBindingDao
     abstract fun ratings(): RatingDao
     abstract fun catalogExternalMetadata(): CatalogExternalMetadataDao
+    abstract fun recommendations(): RecommendationsDao
 
     companion object {
         const val NAME = "yomu.db"
@@ -424,12 +430,147 @@ abstract class YomuDatabase : RoomDatabase() {
             }
         }
 
+        /** 25 → 26: local recommendations tables + reading_sessions indices for hidden=0 aggregation. */
+        val MIGRATION_25_26 = object : Migration(25, 26) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_reading_sessions_catalogItemId` ON `reading_sessions` (`catalogItemId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_reading_sessions_hidden_startedAt` ON `reading_sessions` (`hidden`, `startedAt`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `rec_profile_state` (" +
+                        "`id` INTEGER NOT NULL, " +
+                        "`generation` INTEGER NOT NULL DEFAULT 0, " +
+                        "`onboardingCompleted` INTEGER NOT NULL DEFAULT 0, " +
+                        "`bannerDismissed` INTEGER NOT NULL DEFAULT 0, " +
+                        "`resetBoundaryMs` INTEGER NOT NULL DEFAULT 0, " +
+                        "`manualSourceSelection` INTEGER NOT NULL DEFAULT 0, " +
+                        "`includeLocalLibrary` INTEGER NOT NULL DEFAULT 1, " +
+                        "PRIMARY KEY(`id`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `rec_tag_preferences` (" +
+                        "`tagKey` TEXT NOT NULL, " +
+                        "`state` TEXT NOT NULL, " +
+                        "`isCanonicalGenre` INTEGER NOT NULL DEFAULT 1, " +
+                        "`sourceScopeId` INTEGER, " +
+                        "`updatedAt` INTEGER NOT NULL DEFAULT 0, " +
+                        "PRIMARY KEY(`tagKey`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `rec_tier_weights` (" +
+                        "`tierId` INTEGER NOT NULL, " +
+                        "`influence` TEXT NOT NULL, " +
+                        "`updatedAt` INTEGER NOT NULL DEFAULT 0, " +
+                        "PRIMARY KEY(`tierId`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `rec_hidden_works` (" +
+                        "`workIdentity` TEXT NOT NULL, " +
+                        "`title` TEXT NOT NULL, " +
+                        "`sourceName` TEXT, " +
+                        "`hiddenAtMs` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`workIdentity`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `rec_anchors` (" +
+                        "`workIdentity` TEXT NOT NULL, " +
+                        "`createdAtMs` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`workIdentity`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `rec_excluded_works` (" +
+                        "`workIdentity` TEXT NOT NULL, " +
+                        "`title` TEXT NOT NULL, " +
+                        "`excludedAtMs` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`workIdentity`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `rec_source_selection` (" +
+                        "`sourceId` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`sourceId`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `rec_manual_editions` (" +
+                        "`workIdentity` TEXT NOT NULL, " +
+                        "`variantKey` TEXT NOT NULL, " +
+                        "`updatedAtMs` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`workIdentity`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `rec_disabled_intervals` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`kind` TEXT NOT NULL, " +
+                        "`startMs` INTEGER NOT NULL, " +
+                        "`endMs` INTEGER)",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_rec_disabled_intervals_kind` ON `rec_disabled_intervals` (`kind`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `rec_signal_snapshots` (" +
+                        "`workIdentity` TEXT NOT NULL, " +
+                        "`score100` INTEGER NOT NULL, " +
+                        "`tierId` INTEGER, " +
+                        "`isLocalFavorite` INTEGER NOT NULL, " +
+                        "`capturedAtMs` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`workIdentity`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `rec_impressions` (" +
+                        "`workIdentity` TEXT NOT NULL, " +
+                        "`lastShownAtMs` INTEGER NOT NULL, " +
+                        "`showCount` INTEGER NOT NULL DEFAULT 1, " +
+                        "PRIMARY KEY(`workIdentity`))",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_rec_impressions_lastShownAtMs` ON `rec_impressions` (`lastShownAtMs`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `rec_candidate_pool` (" +
+                        "`variantKey` TEXT NOT NULL, " +
+                        "`workIdentity` TEXT NOT NULL, " +
+                        "`sourceId` INTEGER NOT NULL, " +
+                        "`sourceName` TEXT NOT NULL, " +
+                        "`url` TEXT NOT NULL, " +
+                        "`title` TEXT NOT NULL, " +
+                        "`author` TEXT, " +
+                        "`language` TEXT, " +
+                        "`content` TEXT NOT NULL, " +
+                        "`coverUrl` TEXT, " +
+                        "`description` TEXT, " +
+                        "`genresJson` TEXT NOT NULL, " +
+                        "`isNsfw` INTEGER NOT NULL DEFAULT 0, " +
+                        "`availability` TEXT NOT NULL DEFAULT 'NEEDS_CHECK', " +
+                        "`fetchedAtMs` INTEGER NOT NULL, " +
+                        "`contextId` TEXT NOT NULL DEFAULT '', " +
+                        "`origin` TEXT NOT NULL DEFAULT 'HUB', " +
+                        "`fromSearchFilterTag` TEXT, " +
+                        "`seriesKey` TEXT, " +
+                        "`volumeNumber` REAL, " +
+                        "`externalIdsJson` TEXT NOT NULL DEFAULT '[]', " +
+                        "PRIMARY KEY(`variantKey`))",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_rec_candidate_pool_sourceId` ON `rec_candidate_pool` (`sourceId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_rec_candidate_pool_fetchedAtMs` ON `rec_candidate_pool` (`fetchedAtMs`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_rec_candidate_pool_origin` ON `rec_candidate_pool` (`origin`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_rec_candidate_pool_workIdentity` ON `rec_candidate_pool` (`workIdentity`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `rec_semantic_vectors` (" +
+                        "`textHash` TEXT NOT NULL, " +
+                        "`modelVersion` TEXT NOT NULL, " +
+                        "`language` TEXT NOT NULL, " +
+                        "`vectorBytes` BLOB NOT NULL, " +
+                        "`lastUsedAtMs` INTEGER NOT NULL, " +
+                        "`byteSize` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`textHash`))",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_rec_semantic_vectors_modelVersion` ON `rec_semantic_vectors` (`modelVersion`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_rec_semantic_vectors_lastUsedAtMs` ON `rec_semantic_vectors` (`lastUsedAtMs`)")
+            }
+        }
+
         val MIGRATIONS: Array<Migration> =
             arrayOf(
                 MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
                 MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13,
                 MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19,
                 MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25,
+                MIGRATION_25_26,
             )
     }
 }

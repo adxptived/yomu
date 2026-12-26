@@ -54,6 +54,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -229,6 +231,8 @@ fun CatalogSmartFeedScreen(
     onExitSource: (() -> Unit)? = null,
     onConnect: (String?, ConnectionMethod?) -> Unit = { _, _ -> onAddSource() },
     onOpenUpdatesPlan: () -> Unit = {},
+    onOpenBook: (Long) -> Unit = {},
+    onOpenRecommendationsSettings: () -> Unit = {},
     updateBanner: (@Composable () -> Unit)? = null,
     tabSelected: Boolean = true,
     openUpdatesTab: Boolean = false,
@@ -547,14 +551,49 @@ fun CatalogSmartFeedScreen(
     val density = LocalDensity.current
     val configuration = LocalConfiguration.current
     val managingSources = state.activeSheet == CatalogSheet.SourcesManager
+    var recommendationsSelected by rememberSaveable { mutableStateOf(false) }
+    var recShowSourcePicker by rememberSaveable { mutableStateOf(false) }
+    var recShowGenresEditor by rememberSaveable { mutableStateOf(false) }
+    var recShowStream by rememberSaveable { mutableStateOf(false) }
+    val activeTab = when {
+        managingSources -> CatalogTab.SOURCES
+        recommendationsSelected -> CatalogTab.RECOMMENDATIONS
+        else -> CatalogTab.DISCOVER
+    }
+    val selectCatalogTab: (CatalogTab) -> Unit = { tab ->
+        when (tab) {
+            CatalogTab.DISCOVER -> {
+                recommendationsSelected = false
+                if (managingSources) viewModel.closeSheet()
+            }
+            CatalogTab.SOURCES -> {
+                recommendationsSelected = false
+                if (!managingSources) viewModel.openSheet(CatalogSheet.SourcesManager)
+            }
+            CatalogTab.RECOMMENDATIONS -> {
+                if (managingSources) viewModel.closeSheet()
+                recommendationsSelected = true
+            }
+        }
+    }
+    val recViewModel: RecommendationsViewModel = koinViewModel()
+    val recState by recViewModel.uiState.collectAsStateWithLifecycle()
+    val recListState = rememberLazyListState()
     val imeInsets = WindowInsets.ime
     val imeOpen by remember(density, imeInsets) {
         androidx.compose.runtime.derivedStateOf { imeInsets.getBottom(density) > 0 }
     }
     val sourcesSearching = managingSources && (imeOpen || sourceQuery.isNotBlank())
     val compactAllowed = density.fontScale < 1.5f && configuration.screenWidthDp >= 340
-    val header = rememberCatalogHeader(if (managingSources) "sources" else state.mode)
+    val header = rememberCatalogHeader(
+        when (activeTab) {
+            CatalogTab.SOURCES -> "sources"
+            CatalogTab.RECOMMENDATIONS -> "recommendations"
+            CatalogTab.DISCOVER -> state.mode
+        },
+    )
     val headerCompact = compactAllowed && header.compact && !hasActiveSearch && !sourcesEditing && !sourcesSearching &&
+        !recShowSourcePicker && !recShowStream &&
         !(state.mode is CatalogMode.SourceScope && state.searchActive)
     val sourceSearchFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     val scopeSearchFocus = remember { androidx.compose.ui.focus.FocusRequester() }
@@ -563,6 +602,7 @@ fun CatalogSmartFeedScreen(
     var discoverExpandedPx by remember(density, state.isIncognito) { mutableIntStateOf(0) }
     var sourceScopeExpandedPx by remember(density, state.isIncognito) { mutableIntStateOf(0) }
     var sourcesExpandedPx by remember(density, state.isIncognito) { mutableIntStateOf(0) }
+    var recExpandedPx by remember(density, state.isIncognito) { mutableIntStateOf(0) }
     var lastHeaderHeightPx by remember { mutableIntStateOf(0) }
     var wasHeaderCompact by remember { mutableStateOf(headerCompact) }
     var headerSettling by remember { mutableStateOf(false) }
@@ -574,10 +614,11 @@ fun CatalogSmartFeedScreen(
             headerSettling = false
         }
     }
-    LaunchedEffect(lastHeaderHeightPx, headerCompact, headerSettling, managingSources, state.mode) {
+    LaunchedEffect(lastHeaderHeightPx, headerCompact, headerSettling, activeTab, state.mode) {
         if (!headerCompact && lastHeaderHeightPx > 0) {
             when {
-                managingSources -> sourcesExpandedPx = if (headerSettling) maxOf(sourcesExpandedPx, lastHeaderHeightPx) else lastHeaderHeightPx
+                activeTab == CatalogTab.SOURCES -> sourcesExpandedPx = if (headerSettling) maxOf(sourcesExpandedPx, lastHeaderHeightPx) else lastHeaderHeightPx
+                activeTab == CatalogTab.RECOMMENDATIONS -> recExpandedPx = if (headerSettling) maxOf(recExpandedPx, lastHeaderHeightPx) else lastHeaderHeightPx
                 state.mode is CatalogMode.SourceScope -> sourceScopeExpandedPx = if (headerSettling) maxOf(sourceScopeExpandedPx, lastHeaderHeightPx) else lastHeaderHeightPx
                 else -> discoverExpandedPx = if (headerSettling) maxOf(discoverExpandedPx, lastHeaderHeightPx) else lastHeaderHeightPx
             }
@@ -588,19 +629,27 @@ fun CatalogSmartFeedScreen(
             header.expand()
         }
     }
-    LaunchedEffect(discoverListState, managingSources, state.mode) {
-        if (!managingSources && state.mode is CatalogMode.Discover) {
-            snapshotFlow { discoverListState.firstVisibleItemIndex == 0 && discoverListState.firstVisibleItemScrollOffset == 0 }
-                .distinctUntilChanged()
-                .collect { atTop -> if (atTop) header.expand() }
+    LaunchedEffect(discoverListState, recListState, activeTab, state.mode) {
+        when {
+            activeTab == CatalogTab.DISCOVER && state.mode is CatalogMode.Discover -> {
+                snapshotFlow { discoverListState.firstVisibleItemIndex == 0 && discoverListState.firstVisibleItemScrollOffset == 0 }
+                    .distinctUntilChanged()
+                    .collect { atTop -> if (atTop) header.expand() }
+            }
+            activeTab == CatalogTab.RECOMMENDATIONS -> {
+                snapshotFlow { recListState.firstVisibleItemIndex == 0 && recListState.firstVisibleItemScrollOffset == 0 }
+                    .distinctUntilChanged()
+                    .collect { atTop -> if (atTop) header.expand() }
+            }
         }
     }
 
     BackHandler(
         enabled = wheel.state == null &&
-            (state.activeSheet !is CatalogSheet.None || hasActiveSearch || state.mode is CatalogMode.SourceScope),
+            (recommendationsSelected || state.activeSheet !is CatalogSheet.None || hasActiveSearch || state.mode is CatalogMode.SourceScope),
     ) {
         when {
+            recommendationsSelected -> recommendationsSelected = false
             managingSources && sourcesEditing && !sourcesShowBulk -> sourcesEditing = false
             state.activeSheet !is CatalogSheet.None -> viewModel.closeSheet()
             hasActiveSearch -> {
@@ -857,19 +906,38 @@ fun CatalogSmartFeedScreen(
                     val discoverTopInset = with(density) { discoverExpandedPx.toDp() }
                     val sourceScopeTopInset = with(density) { sourceScopeExpandedPx.toDp() }
                     val sourcesTopInset = with(density) { sourcesExpandedPx.toDp() }
+                    val recTopInset = with(density) { recExpandedPx.toDp() }
                     CatalogGestureBox(
                         modifier = Modifier.fillMaxSize(),
                         header = header,
-                        managing = managingSources,
-                        enabled = canSwipe,
-                        onSwitch = {
-                            if (managingSources) viewModel.closeSheet()
-                            else viewModel.openSheet(CatalogSheet.SourcesManager)
-                        },
+                        activeTab = activeTab,
+                        enabled = canSwipe && !recShowSourcePicker && !recShowStream,
+                        onSelectTab = selectCatalogTab,
                     ) {
                         TopLevelBody(padding, Modifier.fillMaxSize().hazeSource(topBarBackdrop), drawBehindTopBar = true) {
                             CatalogTabTransition(
-                                managingSources = managingSources,
+                                activeTab = activeTab,
+                                recommendations = {
+                                    RecommendationsTabContent(
+                                        viewModel = recViewModel,
+                                        listState = recListState,
+                                        topInset = recTopInset,
+                                        snackbar = snackbar,
+                                        showSourcePicker = recShowSourcePicker,
+                                        onDismissSourcePicker = { recShowSourcePicker = false },
+                                        showGenresEditor = recShowGenresEditor,
+                                        onOpenGenresEditor = { recShowGenresEditor = true },
+                                        onDismissGenresEditor = { recShowGenresEditor = false },
+                                        showStream = recShowStream,
+                                        onOpenStream = { recShowStream = true },
+                                        onDismissStream = { recShowStream = false },
+                                        onOpenDiscoverTab = { selectCatalogTab(CatalogTab.DISCOVER) },
+                                        onOpenSourcesTab = { selectCatalogTab(CatalogTab.SOURCES) },
+                                        onOpenTitle = onOpenTitle,
+                                        onOpenBook = onOpenBook,
+                                        onOpenSettings = onOpenRecommendationsSettings,
+                                    )
+                                },
                                 sources = {
                                     SourcesManagerContent(
                                         state = state,
@@ -1092,31 +1160,48 @@ fun CatalogSmartFeedScreen(
                                         .padding(bottom = if (!managingSources && state.isIncognito) Dimens.xxs else 2.dp),
                                 ) {
                                     CatalogHeaderRows(
-                                        managing = managingSources,
+                                        activeTab = activeTab,
                                         updates = state.extensionUpdates,
                                         compact = headerCompact,
-                                        showTabs = managingSources || state.mode == CatalogMode.Discover || !hasActiveSearch,
+                                        showTabs = !recShowSourcePicker && !recShowStream &&
+                                            (activeTab != CatalogTab.DISCOVER || state.mode == CatalogMode.Discover || !hasActiveSearch),
                                         searchPhase = { searchPhase.value },
-                                        swipeEnabled = canSwipe,
+                                        swipeEnabled = canSwipe && !recShowSourcePicker && !recShowStream,
                                         collapsedButtonsWidth = collapsedButtonsWidth,
-                                        onSwitch = {
-                                            if (managingSources) viewModel.closeSheet()
-                                            else viewModel.openSheet(CatalogSheet.SourcesManager)
-                                        },
+                                        onSelectTab = selectCatalogTab,
                                     ) { collapsed, hintModifier ->
-                                        LaunchedEffect(focusSourceSearch, collapsed, managingSources) {
-                                            if (focusSourceSearch && !collapsed && managingSources) {
-                                                sourceSearchFocus.requestFocus()
-                                                focusSourceSearch = false
+                                        if (activeTab == CatalogTab.RECOMMENDATIONS && !recShowSourcePicker && !recShowStream) {
+                                            val totalSources = recState.sourcePickerEntries.size
+                                            val selectedCount = if (recState.profileSummary.manualSourceSelectionActive) {
+                                                recState.profileSummary.selectedSourceIds.size +
+                                                    if (recState.profileSummary.includeLocalLibrary) 1 else 0
+                                            } else {
+                                                totalSources
                                             }
-                                        }
-                                        LaunchedEffect(focusScopeSearch, collapsed, managingSources) {
-                                            if (focusScopeSearch && !collapsed && !managingSources && state.mode is CatalogMode.SourceScope) {
-                                                scopeSearchFocus.requestFocus()
-                                                focusScopeSearch = false
+                                            RecommendationsTopControls(
+                                                collapsed = collapsed,
+                                                selectedSourcesCount = selectedCount,
+                                                activeGenresCount = recState.profileSummary.likedCount + recState.profileSummary.excludedCount,
+                                                streamAvailable = recState.enabled && !recState.incognito && recState.streamQueue.isNotEmpty(),
+                                                onOpenSourcePicker = { recShowSourcePicker = true },
+                                                onOpenGenresEditor = { recShowGenresEditor = true },
+                                                onOpenStream = { recShowStream = true },
+                                                onOpenSettings = onOpenRecommendationsSettings,
+                                            )
+                                        } else {
+                                            LaunchedEffect(focusSourceSearch, collapsed, managingSources) {
+                                                if (focusSourceSearch && !collapsed && managingSources) {
+                                                    sourceSearchFocus.requestFocus()
+                                                    focusSourceSearch = false
+                                                }
                                             }
-                                        }
-                                        CatalogCompactTopBar(
+                                            LaunchedEffect(focusScopeSearch, collapsed, managingSources) {
+                                                if (focusScopeSearch && !collapsed && !managingSources && state.mode is CatalogMode.SourceScope) {
+                                                    scopeSearchFocus.requestFocus()
+                                                    focusScopeSearch = false
+                                                }
+                                            }
+                                            CatalogCompactTopBar(
                                             managingSources = managingSources,
                                             collapsed = collapsed,
                                             hintModifier = hintModifier,
@@ -1204,9 +1289,10 @@ fun CatalogSmartFeedScreen(
                                             onCheckUpdates = { showMenu = false; viewModel.checkUpdates() },
                                             onOpenUpdatesPlan = { showMenu = false; onOpenUpdatesPlan() },
                                         )
+                                        }
                                     }
 
-                                    if (!managingSources) {
+                                    if (activeTab == CatalogTab.DISCOVER) {
                                         AnimatedVisibility(
                                             visible = state.mode is CatalogMode.SourceScope &&
                                                 state.searchActive &&
@@ -2420,26 +2506,47 @@ internal fun isRussianLocale(): Boolean {
 }
 
 @Composable
-internal fun CatalogTabs(managing: Boolean, updates: Int, onSwitch: () -> Unit) {
+internal fun CatalogTabs(activeTab: CatalogTab, updates: Int, onSelectTab: (CatalogTab) -> Unit) {
+    val scrollState = rememberScrollState()
+    LaunchedEffect(activeTab) {
+        val target = when (activeTab) {
+            CatalogTab.DISCOVER -> 0
+            CatalogTab.SOURCES -> scrollState.maxValue / 2
+            CatalogTab.RECOMMENDATIONS -> scrollState.maxValue
+        }
+        scrollState.animateScrollTo(target)
+    }
     Row(
-        Modifier.fillMaxWidth().selectableGroup().padding(start = Dimens.m, end = Dimens.xs),
+        Modifier
+            .fillMaxWidth()
+            .selectableGroup()
+            .horizontalScroll(scrollState)
+            .padding(start = Dimens.m, end = Dimens.xs),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+        horizontalArrangement = Arrangement.spacedBy(Dimens.s),
     ) {
-        for (sources in listOf(false, true)) {
-            val selected = sources == managing
-            val label = stringResource(if (sources) R.string.catalog_tab_sources else R.string.catalog_tab_discover)
+        val tabs = CatalogTab.entries
+        tabs.forEachIndexed { index, tab ->
+            val selected = tab == activeTab
+            val label = stringResource(
+                when (tab) {
+                    CatalogTab.DISCOVER -> R.string.catalog_tab_discover
+                    CatalogTab.SOURCES -> R.string.catalog_tab_sources
+                    CatalogTab.RECOMMENDATIONS -> R.string.catalog_tab_recommendations
+                },
+            )
+            val cd = stringResource(R.string.catalog_tab_position_cd, label, index + 1, tabs.size)
             Box(
-                Modifier.weight(1f, fill = false)
+                Modifier
                     .heightIn(min = Dimens.touch)
                     .clip(CircleShape)
-                    .selectable(selected, role = Role.Tab, onClick = { if (!selected) onSwitch() })
+                    .selectable(selected, role = Role.Tab, onClick = { if (!selected) onSelectTab(tab) })
                     .padding(horizontal = Dimens.xs)
-                    .semantics { contentDescription = label },
+                    .semantics { contentDescription = cd },
                 contentAlignment = Alignment.CenterStart,
             ) {
                 Text(
-                    if (sources && updates > 0) "$label · $updates" else label,
+                    if (tab == CatalogTab.SOURCES && updates > 0) "$label · $updates" else label,
                     style = MaterialTheme.typography.titleLarge.copy(
                         shadow = androidx.compose.ui.graphics.Shadow(
                             MaterialTheme.colorScheme.background.copy(alpha = 0.9f),
@@ -2452,7 +2559,8 @@ internal fun CatalogTabs(managing: Boolean, updates: Int, onSwitch: () -> Unit) 
                         label = "catalog-tab-ink",
                     ).value,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    softWrap = false,
+                    overflow = TextOverflow.Visible,
                 )
             }
         }

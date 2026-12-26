@@ -396,7 +396,15 @@ data class DownloadTaskEntity(
     @ColumnInfo(defaultValue = "0") val retryAt: Long = 0,
 )
 
-@Entity(tableName = "reading_sessions", indices = [Index("startedAt"), Index("bookId")])
+@Entity(
+    tableName = "reading_sessions",
+    indices = [
+        Index("startedAt"),
+        Index("bookId"),
+        Index("catalogItemId"),
+        Index(value = ["hidden", "startedAt"]),
+    ],
+)
 data class ReadingSessionEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val bookId: Long?,

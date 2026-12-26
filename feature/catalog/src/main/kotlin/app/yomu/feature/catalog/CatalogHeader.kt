@@ -57,27 +57,36 @@ import kotlin.math.roundToInt
 
 internal typealias CatalogHeaderState = CollapsibleSearchHeaderState
 
+/** The three top-level tabs of the Catalog hub: Discover, Sources, and Recommendations ("For you"). */
+internal enum class CatalogTab { DISCOVER, SOURCES, RECOMMENDATIONS }
+
 @Composable
 internal fun rememberCatalogHeader(key: Any?): CatalogHeaderState = rememberCollapsibleSearchHeader(key)
 
-private class TabSwipe(val managing: Boolean, val switch: () -> Unit)
+private class TabSwipe(val activeTab: CatalogTab, val onSwipeDelta: (Int) -> Unit)
 private val LocalTabSwipe = compositionLocalOf<TabSwipe?> { null }
 
 @Composable
 internal fun CatalogGestureBox(
     modifier: Modifier,
     header: CatalogHeaderState,
-    managing: Boolean,
+    activeTab: CatalogTab,
     enabled: Boolean,
-    onSwitch: () -> Unit,
+    onSelectTab: (CatalogTab) -> Unit,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val currentSwitch by rememberUpdatedState(onSwitch)
-    val swipe = remember(managing) { TabSwipe(managing) { currentSwitch() } }
+    val currentSelect by rememberUpdatedState(onSelectTab)
+    val swipe = remember(activeTab) {
+        TabSwipe(activeTab) { delta ->
+            val targetIdx = (activeTab.ordinal + delta).coerceIn(0, CatalogTab.entries.lastIndex)
+            val target = CatalogTab.entries[targetIdx]
+            if (target != activeTab) currentSelect(target)
+        }
+    }
     CompositionLocalProvider(LocalTabSwipe provides swipe.takeIf { enabled }) {
         val base = modifier.nestedScroll(header)
         Box(
-            if (enabled) base.catalogTabSwipe(managing, swipe.switch) else base,
+            if (enabled) base.catalogTabSwipe(activeTab, swipe.onSwipeDelta) else base,
             content = content,
         )
     }
@@ -91,38 +100,44 @@ internal fun Modifier.catalogCardSwipe(
     plainCover: Boolean = false,
 ): Modifier {
     val swipe = LocalTabSwipe.current ?: return this
-    return catalogTabSwipe(swipe.managing, swipe.switch, allowConsumed = plainCover, card = true, shelf = shelf)
+    return catalogTabSwipe(swipe.activeTab, swipe.onSwipeDelta, allowConsumed = plainCover, card = true, shelf = shelf)
 }
 
 @Composable
 private fun Modifier.catalogTabSwipe(
-    managing: Boolean,
-    onSwitch: () -> Unit,
+    activeTab: CatalogTab,
+    onSwipeDelta: (Int) -> Unit,
     allowConsumed: Boolean = false,
     card: Boolean = false,
     shelf: ScrollableState? = null,
 ): Modifier {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val switch by rememberUpdatedState(onSwitch)
-    val direction = if (managing != rtl) 1f else -1f
-    return pointerInput(direction, allowConsumed, card, shelf) {
+    val onDelta by rememberUpdatedState(onSwipeDelta)
+    val canPrev = activeTab.ordinal > 0
+    val canNext = activeTab.ordinal < CatalogTab.entries.lastIndex
+    return pointerInput(activeTab, rtl, allowConsumed, card, shelf) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             val canSwitch = allowConsumed || !down.isConsumed
             if (card && !canSwitch) return@awaitEachGesture
-            // A shelf owns the entire gesture when it can still scroll at touch-down.
-            if (shelf != null && (if (managing) shelf.canScrollBackward else shelf.canScrollForward)) {
-                return@awaitEachGesture
-            }
             var end: Offset
+            var swipeSign = 0 // +1 = next tab, -1 = prev tab
             while (true) {
                 val change = awaitPointerEvent().changes.singleOrNull() ?: return@awaitEachGesture
                 if (change.id != down.id || !change.pressed || change.isConsumed) return@awaitEachGesture
                 val delta = change.position - down.position
                 if (delta.getDistance() < viewConfiguration.touchSlop) continue
                 if (abs(delta.x) <= abs(delta.y)) return@awaitEachGesture
-                if (shelf != null && delta.x * direction <= 0f) return@awaitEachGesture
-                // Cancel the pending click even on a button, without switching tabs.
+                // In LTR: dragging left (delta.x < 0) goes to next tab (+1); dragging right goes to prev tab (-1).
+                val logicalDelta = if (rtl) (if (delta.x > 0f) 1 else -1) else (if (delta.x < 0f) 1 else -1)
+                if (logicalDelta > 0 && !canNext) return@awaitEachGesture
+                if (logicalDelta < 0 && !canPrev) return@awaitEachGesture
+                // A shelf owns the gesture when it can still scroll in the drag direction.
+                if (shelf != null) {
+                    val shelfCanScroll = if (logicalDelta > 0) shelf.canScrollForward else shelf.canScrollBackward
+                    if (shelfCanScroll) return@awaitEachGesture
+                }
+                swipeSign = logicalDelta
                 change.consume()
                 end = change.position
                 break
@@ -132,22 +147,24 @@ private fun Modifier.catalogTabSwipe(
                 change.consume()
             }
             val travel = end - down.position
-            val directed = travel.x * direction
-            if (canSwitch && completed && directed > 60.dp.toPx() && directed > abs(travel.y) * 1.4f) switch()
+            val directed = if (rtl) travel.x * swipeSign else -travel.x * swipeSign
+            if (canSwitch && completed && directed > 60.dp.toPx() && directed > abs(travel.y) * 1.4f) {
+                onDelta(swipeSign)
+            }
         }
     }
 }
 
 @Composable
 internal fun CatalogHeaderRows(
-    managing: Boolean,
+    activeTab: CatalogTab,
     updates: Int,
     compact: Boolean,
     showTabs: Boolean,
     searchPhase: () -> Float = { 0f },
     swipeEnabled: Boolean,
     collapsedButtonsWidth: Dp,
-    onSwitch: () -> Unit,
+    onSelectTab: (CatalogTab) -> Unit,
     controls: @Composable (collapsed: Boolean, hintModifier: Modifier) -> Unit,
 ) {
     val reduceMotion = LocalReduceMotion.current
@@ -167,7 +184,19 @@ internal fun CatalogHeaderRows(
     // during layout so typing state and menus aren't recomposed on every frame.
     Box(Modifier.fillMaxWidth()) {
         if (showTabs) {
-            val tabGestures = if (swipeEnabled) Modifier.catalogTabSwipe(managing, onSwitch, allowConsumed = true) else Modifier
+            val tabGestures = if (swipeEnabled) {
+                Modifier.catalogTabSwipe(
+                    activeTab = activeTab,
+                    onSwipeDelta = { delta ->
+                        val targetIdx = (activeTab.ordinal + delta).coerceIn(0, CatalogTab.entries.lastIndex)
+                        val target = CatalogTab.entries[targetIdx]
+                        if (target != activeTab) onSelectTab(target)
+                    },
+                    allowConsumed = true,
+                )
+            } else {
+                Modifier
+            }
             Box(tabGestures.graphicsLayer {
                 val fade = (searchPhase() * 3.2f).coerceIn(0f, 1f)
                 alpha = 1f - fade
@@ -178,7 +207,7 @@ internal fun CatalogHeaderRows(
                 val child = measurable.measure(constraints.copy(minWidth = 0, maxWidth = width))
                 layout(child.width, child.height) { child.placeRelative(0, 0) }
             }) {
-                CatalogTabs(managing, updates, onSwitch)
+                CatalogTabs(activeTab, updates, onSelectTab)
             }
         }
         Box(Modifier.graphicsLayer {
@@ -212,13 +241,14 @@ private fun smoothStep(value: Float): Float {
 
 @Composable
 internal fun CatalogTabTransition(
-    managingSources: Boolean,
+    activeTab: CatalogTab,
     sources: @Composable () -> Unit,
     discover: @Composable () -> Unit,
+    recommendations: @Composable () -> Unit,
 ) {
     val reduceMotion = LocalReduceMotion.current
     AnimatedContent(
-        targetState = managingSources,
+        targetState = activeTab,
         modifier = Modifier.fillMaxSize(),
         transitionSpec = {
             if (reduceMotion) {
@@ -229,14 +259,18 @@ internal fun CatalogTabTransition(
             }
         },
         label = "catalog-tabs",
-    ) { sourcesTab ->
-        val page = if (sourcesTab == managingSources) Modifier else Modifier.clearAndSetSemantics {}.pointerInput(Unit) {
+    ) { tab ->
+        val page = if (tab == activeTab) Modifier else Modifier.clearAndSetSemantics {}.pointerInput(Unit) {
             awaitPointerEventScope {
                 while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
             }
         }
         Box(page.fillMaxSize()) {
-            if (sourcesTab) sources() else discover()
+            when (tab) {
+                CatalogTab.DISCOVER -> discover()
+                CatalogTab.SOURCES -> sources()
+                CatalogTab.RECOMMENDATIONS -> recommendations()
+            }
         }
     }
 }

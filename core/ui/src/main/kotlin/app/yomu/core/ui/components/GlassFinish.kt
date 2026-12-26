@@ -385,12 +385,12 @@ internal fun Modifier.glassSheetFinish(shape: Shape, blurredWindow: Boolean): Mo
         else -> colors.surfaceContainerLow
     }
     val alpha = when {
-        blurredWindow && isAmoled -> 0.80f
-        blurredWindow && dark -> 0.78f
-        blurredWindow -> 0.84f
-        isAmoled -> 0.96f
-        dark -> 0.94f
-        else -> 0.96f
+        blurredWindow && isAmoled -> 0.95f
+        blurredWindow && dark -> 0.94f
+        blurredWindow -> 0.95f
+        isAmoled -> 0.98f
+        dark -> 0.97f
+        else -> 0.98f
     }
     val fill = if (blurredWindow) base.copy(alpha = alpha) else base.copy(alpha = alpha).compositeOver(page)
     return clip(shape).background(fill).glassReflection(role, shape, dark, compactEdges = true)

@@ -38,6 +38,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.BugReport
@@ -177,6 +178,7 @@ enum class SettingsSection(val title: Int, val summary: Int, val icon: ImageVect
     QUICK_ACTIONS(R.string.set_quick, R.string.set_quick_sum, Icons.Outlined.TouchApp, listOf(R.string.set_radial_drag, R.string.set_radial_labels, R.string.set_page_menu_style, R.string.set_selection_menu_style, R.string.set_page_actions, R.string.set_reader_bar)),
     TRANSLATION(R.string.set_translation, R.string.set_translation_sum, Icons.Outlined.Translate, listOf(R.string.set_translation_mode, R.string.set_engine, R.string.set_target_lang, R.string.set_source_lang, R.string.set_deepl_key, R.string.set_libre_url, R.string.set_llm_url, R.string.set_llm_model, R.string.set_llm_prompt, R.string.set_language_packs, R.string.set_online_dictionary, R.string.set_dictionaries, R.string.set_daily_goal, R.string.set_reminder, R.string.set_review_modes)),
     CATALOG(R.string.set_catalog, R.string.set_catalog_sum, Icons.Outlined.Public, listOf(R.string.set_metadata_provider, R.string.set_metadata_provider_manga, R.string.set_metadata_provider_novel, R.string.set_update_interval, R.string.set_update_restrictions, R.string.set_update_restriction_started, R.string.set_update_restriction_unread, R.string.set_update_restriction_unstarted, R.string.set_update_restriction_completed, R.string.set_update_restriction_publication_ended, R.string.set_update_excluded_shelves, R.string.set_update_wifi, R.string.set_show_nsfw, R.string.set_catalog_hide_nsfw_feed, R.string.set_always_open_browser, R.string.set_incognito, R.string.set_extensions, R.string.set_hidden_sources, R.string.set_revoke_trust)),
+    RECOMMENDATIONS(R.string.set_recommendations, R.string.set_recommendations_sum, Icons.Outlined.AutoAwesome, listOf(R.string.set_rec_enabled, R.string.set_rec_genres, R.string.set_rec_influences, R.string.set_rec_use_history, R.string.set_rec_hidden_works, R.string.set_rec_description_model, R.string.set_rec_reset)),
     YOUTUBE(R.string.set_youtube, R.string.set_youtube_sum, Icons.Outlined.SmartDisplay, listOf(R.string.set_youtube_account, R.string.set_youtube_sign_in, R.string.set_youtube_sign_out)),
     TRACKING(R.string.set_tracking, R.string.set_tracking_sum, Icons.Outlined.TrackChanges, listOf(R.string.set_track_auto, R.string.set_track_align, R.string.set_track_push, R.string.set_track_keys)),
     DOWNLOADS(R.string.set_downloads, R.string.set_downloads_sum, ActionIcons.Download, listOf(R.string.set_download_wifi, R.string.set_parallel, R.string.set_page_threads, R.string.set_auto_download_new, R.string.set_download_ahead, R.string.set_download_retries, R.string.set_auto_delete, R.string.set_pack_cbz, R.string.set_storage, R.string.set_clear_cache)),
@@ -612,7 +614,7 @@ private val ROOT_GROUPS = listOf(
         SettingsSection.TRANSLATION,
     ),
     R.string.set_group_library to listOf(
-        SettingsSection.LIBRARY, SettingsSection.CATALOG, SettingsSection.PROFILE, SettingsSection.NOTIFICATIONS,
+        SettingsSection.LIBRARY, SettingsSection.CATALOG, SettingsSection.RECOMMENDATIONS, SettingsSection.PROFILE, SettingsSection.NOTIFICATIONS,
     ),
     R.string.set_group_trackers to listOf(SettingsSection.TRACKING, SettingsSection.SYNC),
     R.string.set_group_downloads to listOf(SettingsSection.DOWNLOADS, SettingsSection.NETWORK),
@@ -776,6 +778,7 @@ private fun SectionContent(s: SettingsSection, vm: SettingsViewModel, links: Set
                 SettingsSection.MANGA -> MangaSection(vm)
                 SettingsSection.TRANSLATION -> TranslationSection(vm, links)
                 SettingsSection.CATALOG -> CatalogSection(vm, links)
+                SettingsSection.RECOMMENDATIONS -> RecommendationsSection()
                 SettingsSection.DOWNLOADS -> DownloadsSection(vm, links, onOpenStorage = { onOpen(SettingsSection.STORAGE) })
                 SettingsSection.STORAGE -> StorageSection(vm)
                 SettingsSection.NETWORK -> NetworkSection(vm)

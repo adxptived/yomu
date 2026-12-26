@@ -646,6 +646,10 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                                 onOpenSourceSettings = { nav.navigate(SourceSettingsRoute(it)) },
                                 onAddSource = { nav.openSourceWizard() },
                                 onOpenUpdatesPlan = { nav.navigate(UpcomingRoute) },
+                                onOpenBook = { nav.navigate(BookDetailsRoute(it)) },
+                                onOpenRecommendationsSettings = {
+                                    nav.navigate(SettingsSectionRoute("RECOMMENDATIONS")) { launchSingleTop = true }
+                                },
                                 onOpenDiscoverTitle = { id ->
                                     nav.navigate(TrackerTitleRoute(app.yomu.domain.tracking.TrackService.ANILIST.id, id))
                                 },
@@ -848,6 +852,10 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                             onOpenWebView = { nav.openBrowser(it) },
                             onOpenSourceSettings = { nav.navigate(SourceSettingsRoute(it)) },
                             onOpenUpdatesPlan = { nav.navigate(UpcomingRoute) },
+                            onOpenBook = { nav.navigate(BookDetailsRoute(it)) },
+                            onOpenRecommendationsSettings = {
+                                nav.navigate(SettingsSectionRoute("RECOMMENDATIONS")) { launchSingleTop = true }
+                            },
                         )
                     } else SourceBrowseScreen(
                         viewModel = koinViewModel<SourceBrowseViewModel> { parametersOf(BrowseArgs(r.sourceId, r.query, r.navUrl, r.navTitle, r.tab)) },

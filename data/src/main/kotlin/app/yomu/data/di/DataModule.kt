@@ -144,7 +144,39 @@ val dataModule = module {
             catalog.chaptersReadListeners += { event -> get<DownloadRepository>().onChaptersReadAsync(event) }
         }
     }
-    single { app.yomu.data.catalog.HubFeedCache(androidContext(), get()) }
+    single {
+        app.yomu.data.catalog.HubFeedCache(
+            context = androidContext(),
+            db = get(),
+            onShelfPersisted = { key, items, fetchedAtMs ->
+                val info = get<SourceManager>().infos.value.firstOrNull { it.id == key.sourceId }
+                if (info != null) {
+                    get<app.yomu.data.recommendations.CandidatePoolIngestor>().ingest(
+                        source = info,
+                        items = items,
+                        origin = app.yomu.data.recommendations.CandidatePoolIngestor.ORIGIN_HUB,
+                        contextId = key.configFingerprint,
+                        nowMs = fetchedAtMs,
+                    )
+                }
+            },
+        )
+    }
+    single { app.yomu.data.recommendations.CandidatePoolIngestor(get(), get()) }
+    single<app.yomu.domain.recommendations.DescriptionEmbedder> {
+        app.yomu.domain.recommendations.NoOpDescriptionEmbedder
+    }
+    single {
+        app.yomu.data.recommendations.RecommendationsRepositoryImpl(
+            db = get(),
+            settings = get(),
+            sources = get(),
+            catalog = get(),
+            network = getOrNull(),
+            ingestor = get(),
+            embedder = get(),
+        )
+    } bind app.yomu.domain.recommendations.RecommendationsRepository::class
     single { MetadataRepository(get(), get(), { get<NetworkClients>().client }, db = get()) } bind app.yomu.data.catalog.TrackerPageSource::class
     single { DownloadRepository(androidContext(), get(), get(), get(), get(), get(), get()) }
     single { DownloadOverview(get(), get(), get(), get(), get()) }

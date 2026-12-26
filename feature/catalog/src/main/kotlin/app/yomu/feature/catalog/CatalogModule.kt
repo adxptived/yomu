@@ -32,6 +32,7 @@ val catalogModule = module {
         )
     }
     viewModel { DiscoverViewModel(get(), get(), get(), get(), get()) }
+    viewModel { RecommendationsViewModel(get(), get(), get(), getOrNull()) }
     viewModel { (args: BrowseArgs) -> SourceBrowseViewModel(args.sourceId, args.query, args.navUrl, args.navTitle, args.tab, androidContext(), get(), get(), get()) }
     viewModel { (args: SearchArgs) -> GlobalSearchViewModel(args.query, args.migrateFrom, get(), get(), get(), get(), args.tags) }
     viewModel { (entryId: Long) -> TitleViewModel(entryId, get(), get(), get(), get(), get(), get(), get(), get(), get(), getOrNull()) }

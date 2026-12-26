@@ -121,6 +121,7 @@ private data class HubSnapshotEnvelope(
 class HubFeedCache(
     private val context: Context?,
     private val db: YomuDatabase?,
+    private val onShelfPersisted: (suspend (HubShelfKey, List<SItem>, Long) -> Unit)? = null,
 ) {
     private val memory = ConcurrentHashMap<HubShelfKey, HubCachedShelf>()
     private val json = Json {
@@ -183,6 +184,7 @@ class HubFeedCache(
                         fetchedAtMs = fetchedAtMs,
                     ),
                 )
+                onShelfPersisted?.invoke(key, sanitized, fetchedAtMs)
             }.onFailure { Timber.w(it, "Failed to persist hub shelf %s", key) }
         }
     }
