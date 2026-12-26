@@ -28,7 +28,6 @@ import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -76,7 +75,7 @@ private fun BookCoverFallback(title: String) {
             0.085f to cloth, 1f to shade,
         )
     }
-    Box(Modifier.fillMaxSize().background(binding))
+    CoverFallbackLabel(title, Modifier.fillMaxSize().background(binding))
 }
 
 /**
@@ -96,8 +95,15 @@ fun CoverImage(
     sourceId: Long? = null,
     onAspectMeasured: ((Float) -> Unit)? = null,
 ) {
-    val url = CoverCache.remoteCoverUrl(model) ?: (model as? String)?.takeIf { it.isNotBlank() }
+    // Local files without artwork need neither a request nor any image state.
+    if (model == null && !adaptiveAspect) {
+        Box(modifier.aspectRatio(aspect.coerceAtLeast(0.1f)).clip(MaterialTheme.shapes.small)) {
+            BookCoverFallback(title)
+        }
+        return
+    }
     val remote = CoverCache.remoteCoverUrl(model)
+    val url = remote ?: (model as? String)?.takeIf { it.isNotBlank() }
     val isRemote = remote != null
     var measuredAspect by remember(model, aspect) { mutableStateOf(url?.let { CoverAspectCache.ratioOf(it) }) }
     val lowerAspect = minAspect.coerceAtLeast(0.1f)
@@ -135,7 +141,6 @@ fun CoverImage(
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer))
         } else {
             BookCoverFallback(title)
-            CoverFallbackLabel(title)
         }
         if (showImage && !blocked) {
             key(revision, headers) {
@@ -174,7 +179,7 @@ fun CoverImage(
  * keeping cover scrolling in grids and carousels free of measure-time subcompositions.
  */
 @Composable
-private fun CoverFallbackLabel(title: String) {
+private fun CoverFallbackLabel(title: String, modifier: Modifier) {
     val initials = remember(title) { coverInitials(title) }
     val breakableTitle = remember(title) {
         title.take(60).replace("-", "-\u200B").replace("_", "_\u200B")
@@ -198,7 +203,7 @@ private fun CoverFallbackLabel(title: String) {
                 modifier = Modifier.padding(Dimens.s),
             )
         },
-        modifier = Modifier.fillMaxSize(),
+        modifier = modifier,
     ) { measurables, constraints ->
         val narrow = constraints.maxWidth < 80.dp.roundToPx()
         val chosen = measurables[if (narrow) 0 else 1].measure(constraints.copy(minWidth = 0, minHeight = 0))
@@ -288,13 +293,14 @@ fun BookGridItem(
                 )
             }
             if (badge != null) {
-                Surface(
-                    color = yomuAccentContainerColor(),
-                    shape = RoundedCornerShape(50),
-                    modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
-                ) {
-                    Text(badge, style = MaterialTheme.typography.labelSmall, color = yomuAccentContentColor(), modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp))
-                }
+                Text(
+                    badge,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = yomuAccentContentColor(),
+                    modifier = Modifier.align(Alignment.TopStart).padding(6.dp)
+                        .background(yomuAccentContainerColor(), RoundedCornerShape(50))
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                )
             }
             if (selectionMode || finished) {
                 val checked = if (selectionMode) selected else finished

@@ -1657,7 +1657,7 @@ class ReaderViewModel(
         val leftInBook = if (exactChars) {
             (progress.bookTotal - progress.bookOffset).coerceAtLeast(0).toLong()
         } else {
-            val totalWeight = (0 until doc.chapterCount).sumOf { doc.weight(it).coerceAtLeast(1) }
+            val totalWeight = doc.totalWeight
             ((1f - total) * totalWeight).toLong().coerceAtLeast(charsLeft.toLong())
         }
         val title = doc.chapterTitle(chapter)
@@ -2589,6 +2589,16 @@ class ReaderViewModel(
 
     /** Book weight units per screen page, measured on chapters long enough to be representative. */
     private var weightPerPage = 0f
+    private var pageEstimate: PageEstimate? = null
+
+    private class PageEstimate(
+        val document: java.lang.ref.WeakReference<app.yomu.feature.reader.epub.TextDocument>,
+        val chapter: Int,
+        val pages: Int,
+        val per: Float,
+        val before: Int,
+        val all: Int,
+    )
     private var hereLocator: Locator? = null
     /** Positions the reader jumped away from, newest last: "back" walks the whole chain, not just one step. */
     private val jumpStack = ArrayDeque<JumpBack>()
@@ -2610,9 +2620,14 @@ class ReaderViewModel(
         val w = doc.weight(chapter).coerceAtLeast(1).toFloat()
         if (pages >= 3 || weightPerPage <= 0f) weightPerPage = w / pages
         val per = weightPerPage.coerceAtLeast(1f)
+        val cached = pageEstimate
+        if (cached != null && cached.document.get() === doc && cached.chapter == chapter &&
+            cached.pages == pages && cached.per == per
+        ) return (cached.before + progress.page + 1).coerceAtMost(cached.all) to cached.all
         fun pagesOf(i: Int) = if (i == chapter) pages else kotlin.math.ceil(doc.weight(i).coerceAtLeast(1) / per).toInt().coerceAtLeast(1)
         val before = (0 until chapter).sumOf { pagesOf(it) }
         val all = before + (chapter until doc.chapterCount).sumOf { pagesOf(it) }
+        pageEstimate = PageEstimate(java.lang.ref.WeakReference(doc), chapter, pages, per, before, all)
         return (before + progress.page + 1).coerceAtMost(all) to all
     }
 

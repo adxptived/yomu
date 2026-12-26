@@ -273,6 +273,37 @@ import kotlinx.coroutines.launch
 @Composable
 private fun rememberCoverFile(path: String?): Any? = remember(path) { path?.let(::File) }
 
+@Composable
+private fun ImportStatusBanner(
+    progressFlow: StateFlow<app.yomu.data.library.ImportProgress>,
+    importedSummary: String?,
+) {
+    // Collected here, not in LibraryScreen: each imported file updates progress and would otherwise
+    // recompose the entire library screen during batch import.
+    val progress by progressFlow.collectAsStateWithLifecycle()
+    Column(Modifier.fillMaxWidth().yomuAnimateContentSize(360)) {
+        if (progress.running) {
+            YomuProgressBar(
+                progress = if (progress.total == 0) 0f else progress.done.toFloat() / progress.total,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                stringResource(R.string.library_importing, progress.done, progress.total, progress.current.orEmpty()),
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs),
+                maxLines = 1,
+            )
+        } else importedSummary?.let { summary ->
+            Text(
+                summary,
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs)
+                    .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
+            )
+        }
+    }
+}
+
 /**
  * The online library pane, provided by the app: the library's "Online" tab (given the snackbar host and the search
  * text) shows every title added with the heart in the catalog, with the catalog's own sort and filters. The same
@@ -330,7 +361,8 @@ fun LibraryScreen(
     val shelfBelow by viewModel.shelfBelow.collectAsStateWithLifecycle()
     val selection by viewModel.selection.collectAsStateWithLifecycle()
     val typedSelection by viewModel.typedSelection.collectAsStateWithLifecycle()
-    val progress by viewModel.importProgress.collectAsStateWithLifecycle()
+    val importRunning by viewModel.importRunning.collectAsStateWithLifecycle()
+    val batchImport by viewModel.batchImport.collectAsStateWithLifecycle()
     val total by viewModel.total.collectAsStateWithLifecycle()
     val sort by viewModel.sort.collectAsStateWithLifecycle()
     val ascending by viewModel.ascending.collectAsStateWithLifecycle()
@@ -528,8 +560,8 @@ fun LibraryScreen(
             }
         }
     }
-    LaunchedEffect(progress.running) {
-        if (progress.running) importedSummary = null
+    LaunchedEffect(importRunning) {
+        if (importRunning) importedSummary = null
     }
     LaunchedEffect(importedSummary) {
         if (importedSummary != null) {
@@ -589,6 +621,20 @@ fun LibraryScreen(
     val loading = (booksLoading && showBooks) ||
         (!showBooks && !onlineLoaded) ||
         (bookCount == 0 && (total < 0 || !onlineLoaded))
+    if (app.yomu.core.ui.components.LocalReportLibraryFrame.current &&
+        androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsStateWithLifecycle().value == androidx.lifecycle.Lifecycle.State.RESUMED
+    ) {
+        app.yomu.core.ui.components.StartupFrame(
+            when {
+                states.refresh is LoadState.Error -> "pagingError"
+                loading -> null
+                fullEmpty -> "empty"
+                bookCount > 0 -> "books"
+                onlineTiles.isNotEmpty() || shelf -> "online"
+                else -> null
+            },
+        )
+    }
     val emptyResults = bookCount == 0 && onlineLoaded && onlineTiles.isEmpty() && !shelf && !noBooksCard
     val drawBehindTopBar = inOnline || (!loading && !fullEmpty && !emptyResults)
     val toolbarBackdrop = rememberHazeState()
@@ -845,26 +891,10 @@ fun LibraryScreen(
                         }
                     }
                 }
-                Column(Modifier.fillMaxWidth().yomuAnimateContentSize(360)) {
-                    if (progress.running) {
-                        YomuProgressBar(
-                            progress = if (progress.total == 0) 0f else progress.done.toFloat() / progress.total,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Text(
-                            stringResource(R.string.library_importing, progress.done, progress.total, progress.current.orEmpty()),
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs),
-                            maxLines = 1,
-                        )
-                    } else importedSummary?.let { summary ->
-                        Text(
-                            summary, style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs)
-                                .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
-                        )
-                    }
-                }
+                ImportStatusBanner(
+                    progressFlow = viewModel.importProgress,
+                    importedSummary = importedSummary,
+                )
             }
         },
         bottomBar = {
@@ -1044,7 +1074,7 @@ fun LibraryScreen(
                                     books = items,
                                     showBooks = showBooks,
                                     // Newest-first inserts otherwise keep restarting placement animations.
-                                    batchImport = progress.running && progress.total > 1,
+                                    batchImport = batchImport,
                                     grid = grid,
                                     columns = columns,
                                     topInset = topInset,

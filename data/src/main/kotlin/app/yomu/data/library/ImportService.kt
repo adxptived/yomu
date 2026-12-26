@@ -79,12 +79,23 @@ class ImportService(
         AudiobookStore(context, books, { okhttp3.OkHttpClient() }, YouTubeClient { okhttp3.OkHttpClient() }),
 ) {
     private val mutex = Mutex()
+    // A pull-to-refresh can overlap the scheduled scan. Read known URIs and the shared skip
+    // cache only after the preceding scan commits. import() itself takes the separate write lock.
+    private val scanMutex = Mutex()
     private val _progress = MutableStateFlow(ImportProgress(0, 0, null))
     val progress: StateFlow<ImportProgress> = _progress.asStateFlow()
 
     private val booksDir: File get() = File(context.filesDir, "books").also { it.mkdirs() }
 
-    suspend fun import(uris: List<Uri>, link: Boolean? = null, scanFolder: String? = null): List<ImportOutcome> = withContext(Dispatchers.IO) {
+    suspend fun import(uris: List<Uri>, link: Boolean? = null, scanFolder: String? = null): List<ImportOutcome> =
+        importBatch(uris, link, scanFolder, null)
+
+    private suspend fun importBatch(
+        uris: List<Uri>,
+        link: Boolean?,
+        scanFolder: String?,
+        scannedNames: List<String>?,
+    ): List<ImportOutcome> = withContext(Dispatchers.IO) {
         mutex.withLock {
             val asLink = link ?: (settings.importMode.get() == "LINK")
             val out = mutableListOf<ImportOutcome>()
@@ -92,9 +103,17 @@ class ImportService(
             try {
                 // When the reader manually picks 2+ audio files at once, combine them into one multi-track audiobook
                 // instead of cluttering the library with separate single-track entries.
-                if (scanFolder == null && uris.size >= 2) {
-                    val named = uris.map { uri -> (Files.displayName(context, uri) ?: uri.lastPathSegment ?: "file") to uri }
-                    if (named.all { (n, _) -> AudioFiles.isAudio(n) }) {
+                // SAF already returned names during the tree walk. A second provider query per book
+                // also races renames between discovery and the format check.
+                val names = scannedNames ?: if (scanFolder == null && uris.size >= 2) {
+                    uris.map { uri ->
+                        currentCoroutineContext().ensureActive()
+                        Files.displayName(context, uri) ?: uri.lastPathSegment ?: "file"
+                    }
+                } else null
+                if (scanFolder == null && names != null) {
+                    if (names.all { AudioFiles.isAudio(it) }) {
+                        val named = names.zip(uris)
                         val bookTitle = deriveMultiAudioTitle(named.map { it.first })
                         _progress.value = ImportProgress(0, uris.size, bookTitle)
                         val combined = try {
@@ -111,7 +130,7 @@ class ImportService(
                 }
                 uris.forEachIndexed { i, uri ->
                     currentCoroutineContext().ensureActive()
-                    val name = Files.displayName(context, uri) ?: uri.lastPathSegment ?: "file"
+                    val name = names?.get(i) ?: Files.displayName(context, uri) ?: uri.lastPathSegment ?: "file"
                     _progress.value = ImportProgress(i, uris.size, name)
                     out += try {
                         importOne(uri, name, asLink, scanFolder, null)
@@ -417,7 +436,11 @@ class ImportService(
     }
 
     /** Scans a SAF folder tree: new documents are linked, folders with only images become comics. */
-    suspend fun scanTree(treeUri: Uri): List<ImportOutcome> = withContext(Dispatchers.IO) {
+    suspend fun scanTree(treeUri: Uri): List<ImportOutcome> = scanMutex.withLock {
+        scanTreeLocked(treeUri)
+    }
+
+    private suspend fun scanTreeLocked(treeUri: Uri): List<ImportOutcome> = withContext(Dispatchers.IO) {
         val files = SafTree.walk(context, treeUri, requireRoot = true) { ensureActive() }
         val directories = files.filter { it.isDirectory }.associateBy { it.path }
         val known = books.urisInFolder(treeUri.toString()).toSet()
@@ -440,7 +463,10 @@ class ImportService(
         }
         val out = mutableListOf<ImportOutcome>()
         if (supported.isNotEmpty()) {
-            val outcomes = import(supported.map { it.uri }, link = true, scanFolder = treeUri.toString())
+            val outcomes = importBatch(
+                supported.map { it.uri }, link = true, scanFolder = treeUri.toString(),
+                scannedNames = supported.map { it.name },
+            )
             out += outcomes
             outcomes.forEachIndexed { idx, outcome ->
                 val f = supported.getOrNull(idx) ?: return@forEachIndexed

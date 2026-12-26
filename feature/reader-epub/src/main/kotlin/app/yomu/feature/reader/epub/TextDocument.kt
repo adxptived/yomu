@@ -31,6 +31,7 @@ interface TextDocument : Closeable {
 
     /** Relative weight of a chapter (used to compute the progression in the whole book). */
     fun weight(index: Int): Long
+    val totalWeight: Long get() = (0 until chapterCount).sumOf { weight(it).coerceAtLeast(1) }
 
     /** Raw (X)HTML of chapter [index]. */
     suspend fun chapterHtml(index: Int): String
@@ -108,14 +109,17 @@ class EpubTextDocument(private val container: ResourceContainer, val pkg: EpubPa
     }
     private val weights = pkg.spine.map { container.size(it.path).coerceAtLeast(1) }
     private val progress = ChapterProgress(chapterCount, ::weight)
-    private val titles: Map<Int, String> = pkg.toc.groupBy { it.chapter }.mapValues { it.value.first().title }
+    override val totalWeight: Long = weights.sum()
+    private val titles = java.util.TreeMap<Int, String>().apply {
+        for (item in pkg.toc) putIfAbsent(item.chapter, item.title)
+    }
 
     override fun isFixedLayout(index: Int): Boolean = pkg.spine.getOrNull(index)?.layoutOverride ?: pkg.fixedLayout
     override fun isImageChapter(index: Int): Boolean = pkg.spine.getOrNull(index)?.isImage == true
 
     override fun chapterPath(index: Int): String = pkg.spine[index.coerceIn(0, pkg.spine.lastIndex)].path
     override fun chapterIndexOf(path: String): Int = pkg.spineIndexOf(path)
-    override fun chapterTitle(index: Int): String? = titles[index] ?: titles.filterKeys { it <= index }.maxByOrNull { it.key }?.value
+    override fun chapterTitle(index: Int): String? = titles.floorEntry(index)?.value
     override fun weight(index: Int): Long = weights.getOrElse(index) { 1 }
 
     override fun totalProgression(chapter: Int, progression: Float): Float = progress.totalProgression(chapter, progression)

@@ -218,6 +218,16 @@ fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolea
     // The tab the app opens with is fixed for the lifetime of the screen: a new order applies from the next start.
     val tabsState = rememberSaveable(saver = TabsState.Saver) { TabsState(shown.first()) }
     val onHome = entry?.destination?.hasRoute(HomeRoute::class) == true
+    if (app.yomu.core.ui.components.LocalReportLibraryFrame.current && entry != null) {
+        app.yomu.core.ui.components.StartupFrame(
+            when {
+                entry?.destination?.hasRoute(ReaderRoute::class) == true -> "readerRoute"
+                !onHome -> "destination"
+                tabsState.selected != TopLevel.LIBRARY -> "otherTab"
+                else -> null
+            },
+        )
+    }
     // Reading, editing and metadata matching take the full work area. Other destinations retain tab navigation.
     val onMetadataMatch = entry?.destination?.hasRoute(MetadataMatchRoute::class) == true
     val immersive = onMetadataMatch || entry?.destination?.isImmersiveRoute() == true

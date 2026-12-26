@@ -211,6 +211,9 @@ class MainViewModel(
     private val history: ReadingHistoryRepository,
     private val lock: AppLockController,
 ) : ViewModel() {
+    private val restoreDecision = MutableStateFlow(false)
+    val startupChecked = restoreDecision.asStateFlow()
+
     val state: StateFlow<AppUiState?> = combine(
         combine(settings.themeMode.flow, settings.dynamicColor.flow, settings.amoled.flow, settings.accent.flow, settings.accentCustom.flow) { mode, dynamic, amoled, accent, custom ->
             ThemeConfig(
@@ -334,7 +337,7 @@ class MainViewModel(
                     if (chapter == null) MainEvent.OpenTitle(id) else MainEvent.OpenChapter(chapter)
                 }
             if (event != null) _events.send(event)
-        }
+        }.invokeOnCompletion { restoreDecision.value = true }
     }
 
     fun dismissWhatsNew() {

@@ -31,6 +31,7 @@ import app.yomu.ui.YomuRoot
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
@@ -51,6 +52,9 @@ class YomuActivity : AppCompatActivity() {
         val splashStartMs = SystemClock.elapsedRealtime()
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        lifecycleScope.launch {
+            app.yomu.core.common.traceWork("Yomu.settings.ready") { viewModel.state.first { it != null } }
+        }
         splashScreen.setKeepOnScreenCondition {
             val ready = viewModel.state.value != null && lock.locked.value != null
             !ready && (SystemClock.elapsedRealtime() - splashStartMs) < SPLASH_TIMEOUT_MS

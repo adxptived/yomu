@@ -131,14 +131,26 @@ internal fun SourceHubFeed(
     val offlineFailures = remember(offline, sections) {
         if (!offline) emptyList() else sections.filter { it.items.isEmpty() && !it.loading && it.error.isConnectivityFailure() }
     }
-    val visibleSections = remember(sections, offlineFailures) { sections - offlineFailures.toSet() }
+    val visibleSections = remember(sections, offlineFailures) {
+        if (offlineFailures.isEmpty()) sections else sections - offlineFailures.toSet()
+    }
     val heroKeys = remember(heroSlides) {
         heroSlides.mapTo(HashSet()) { "${it.source.id}:${it.item.url}" }
     }
     val byStatus = remember(sections) {
-        sections.flatMap { section -> section.items.map { item -> section.source to item } }
-            .distinctBy { (source, item) -> source.id to item.url }
-            .groupBy { (_, item) -> item.status }
+        val seen = HashMap<Long, MutableSet<String>>()
+        val shelves = HashMap<Int, MutableList<Pair<SourceInfo, SItem>>>()
+        for (section in sections) {
+            val urls = seen.getOrPut(section.source.id) { HashSet() }
+            for (item in section.items) {
+                // First occurrence wins even when another feed disagrees about status.
+                if (!urls.add(item.url)) continue
+                if (item.status == Status.ONGOING || item.status == Status.COMPLETED) {
+                    shelves.getOrPut(item.status) { ArrayList() }.add(section.source to item)
+                }
+            }
+        }
+        shelves
     }
     var openStatus by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Int?>(null) }
     openStatus?.let { status ->
@@ -297,8 +309,8 @@ internal fun SourceHubFeed(
 
             listOf(Status.ONGOING, Status.COMPLETED).forEach { status ->
                 val allStatus = byStatus[status].orEmpty()
-                val deduped = allStatus.filterNot { (source, item) -> "${source.id}:${item.url}" in heroKeys }
-                val entries = if (deduped.isNotEmpty()) deduped else allStatus
+                val deduped = allStatus.asSequence().filterNot { (source, item) -> "${source.id}:${item.url}" in heroKeys }.take(8).toList()
+                val entries = deduped.ifEmpty { allStatus.take(8) }
                 if (entries.isNotEmpty()) item(key = "status-$status") {
                     Column {
                         YomuSectionHeader(
@@ -312,7 +324,7 @@ internal fun SourceHubFeed(
                             contentPadding = PaddingValues(horizontal = Dimens.l),
                             horizontalArrangement = Arrangement.spacedBy(Dimens.m),
                         ) {
-                            items(entries.take(8), key = { (source, item) -> "${source.id}:${item.url}" }) { (source, item) ->
+                            items(entries, key = { (source, item) -> "${source.id}:${item.url}" }) { (source, item) ->
                                 Box(Modifier.width(112.dp).catalogCardSwipe(shelf, plainCover = true)) {
                                     val inLib = item.url in favoriteUrlsBySource[source.id].orEmpty()
                                     BookGridItem(

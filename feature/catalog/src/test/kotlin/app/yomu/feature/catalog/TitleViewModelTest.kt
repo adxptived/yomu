@@ -116,6 +116,7 @@ class TitleViewModelTest {
         every { network.online } returns onlineFlow
 
         every { metadata.observeLink(entryId) } returns linkFlow
+        coEvery { metadata.getLink(entryId) } answers { linkFlow.value }
         coEvery { metadata.setAutomaticLink(entryId, any()) } answers {
             val found = arg<ExternalMetadata?>(1)
             linkFlow.value = found
@@ -151,10 +152,12 @@ class TitleViewModelTest {
         val vm = createVm()
         coEvery { catalog.refresh(entryId) } returns 0
         coEvery { catalog.chapters(entryId) } returns listOf(ChapterInfo(id = 1L, entryId = entryId, url = "/1", name = "1"))
+        coEvery { catalog.hasChapters(entryId) } returns true
         vm.refresh().join()
         assertEquals(false, vm.emptyChaptersConfirmed.value)
 
         coEvery { catalog.chapters(entryId) } returns emptyList()
+        coEvery { catalog.hasChapters(entryId) } returns false
         vm.refresh().join()
         assertTrue(vm.emptyChaptersConfirmed.value)
     }
@@ -189,6 +192,10 @@ class TitleViewModelTest {
         secondScreen.cancel()
         reopened.clearAndAwaitForTest()
     }
+
+    // Metadata flows run on Default. Virtual time can expire before a real emission reaches the test.
+    private suspend fun <T> awaitTracker(block: suspend () -> T): T? =
+        kotlinx.coroutines.withContext(Dispatchers.Default) { withTimeoutOrNull(3_000) { block() } }
 
     private fun sampleEntry() = CatalogEntry(
         id = entryId,
@@ -258,13 +265,13 @@ class TitleViewModelTest {
         entryFlow.value = sampleEntry()
 
         val loadedDetails = checkNotNull(
-            withTimeoutOrNull(3_000) { vm.trackerDetails.first { it != null } },
+            awaitTracker { vm.trackerDetails.first { it != null } },
         ) {
             "Timed out waiting for trackerDetails (externalMetadata=${vm.externalMetadata.value}, entry=${vm.entry.value})"
         }
         assertEquals(86f, loadedDetails.score)
         val charsPage1 = checkNotNull(
-            withTimeoutOrNull(3_000) { vm.trackerCharacters.first { it is TrackerSectionState.Ready } },
+            awaitTracker { vm.trackerCharacters.first { it is TrackerSectionState.Ready } },
         ) {
             "Timed out waiting for charsPage1 (state=${vm.trackerCharacters.value})"
         } as TrackerSectionState.Ready
@@ -273,7 +280,7 @@ class TitleViewModelTest {
 
         vm.loadMoreTrackerSection(TrackerSection.CHARACTERS)
         val charsPage2 = checkNotNull(
-            withTimeoutOrNull(3_000) {
+            awaitTracker {
                 vm.trackerCharacters.first { it is TrackerSectionState.Ready && it.items.size == 2 }
             },
         ) {
@@ -282,7 +289,7 @@ class TitleViewModelTest {
         assertEquals(listOf("Denji", "Power"), charsPage2.items.map { it.name })
 
         val recs = checkNotNull(
-            withTimeoutOrNull(3_000) { vm.trackerRecommendations.first { it is TrackerSectionState.Ready } },
+            awaitTracker { vm.trackerRecommendations.first { it is TrackerSectionState.Ready } },
         ) {
             "Timed out waiting for recs (state=${vm.trackerRecommendations.value})"
         } as TrackerSectionState.Ready
@@ -307,7 +314,7 @@ class TitleViewModelTest {
         vm.externalMetadata.first { it == match }
         coVerify(exactly = 0) { metadata.trackerTitle(any(), any()) }
         onlineFlow.value = true
-        assertEquals(details, withTimeoutOrNull(3_000) { vm.trackerDetails.first { it != null } })
+        assertEquals(details, awaitTracker { vm.trackerDetails.first { it != null } })
         linkFlow.value = match.copy(description = "Updated description")
         vm.externalMetadata.first { it?.description == "Updated description" }
         coVerify(exactly = 1) { metadata.trackerTitle(TrackService.ANILIST, match.id) }

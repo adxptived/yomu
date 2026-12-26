@@ -782,6 +782,9 @@ interface CatalogDao {
     @Query("SELECT * FROM chapters WHERE itemId = :itemId ORDER BY sourceOrder")
     suspend fun chapters(itemId: Long): List<ChapterEntity>
 
+    @Query("SELECT EXISTS(SELECT 1 FROM chapters WHERE itemId = :itemId)")
+    suspend fun hasChapters(itemId: Long): Boolean
+
     @Query("SELECT * FROM chapters WHERE id = :id")
     suspend fun chapter(id: Long): ChapterEntity?
 
@@ -819,7 +822,7 @@ interface CatalogDao {
     @Query("UPDATE chapters SET downloaded = :downloaded, localPath = :path WHERE id = :id")
     suspend fun setDownloaded(id: Long, downloaded: Boolean, path: String?): Int
 
-    @Query("UPDATE chapters SET isNew = 0 WHERE itemId = :itemId")
+    @Query("UPDATE chapters SET isNew = 0 WHERE itemId = :itemId AND isNew <> 0")
     suspend fun clearNew(itemId: Long)
 
     @Query("SELECT COUNT(*) FROM chapters WHERE isNew = 1")

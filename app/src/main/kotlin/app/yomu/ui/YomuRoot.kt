@@ -108,6 +108,14 @@ fun YomuRoot(viewModel: MainViewModel, lock: AppLockController, hints: HintStore
     // Android's own "Remove animations" (animator duration scale 0) is respected next to the app setting.
     val systemReduceMotion = rememberSystemReduceMotion()
     val s = state ?: return
+    val startupChecked by viewModel.startupChecked.collectAsStateWithLifecycle()
+    app.yomu.core.ui.components.StartupFrame(
+        when {
+            locked == true -> "locked"
+            locked == false && !s.onboardingDone -> "onboarding"
+            else -> null
+        },
+    )
     val reduceMotion = s.reduceMotion || systemReduceMotion
     YomuTheme(s.theme.copy(paperPressEnabled = uiState.paperPress), reduceMotionOverride = reduceMotion) {
         val view = LocalView.current
@@ -120,6 +128,7 @@ fun YomuRoot(viewModel: MainViewModel, lock: AppLockController, hints: HintStore
             onDispose { if (previous != null) controller.isAppearanceLightStatusBars = previous }
         }
         CompositionLocalProvider(
+            app.yomu.core.ui.components.LocalReportLibraryFrame provides (locked == false && startupChecked && s.onboardingDone),
             LocalHapticsEnabled provides s.haptics,
             LocalHideCovers provides hideCovers,
             LocalIncognito provides uiState.incognito,

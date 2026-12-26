@@ -225,7 +225,8 @@ fun TabsHost(
     DisposableEffect(state) { onDispose { state.keepOnlySelected() } }
 
     Layout(
-        modifier = modifier.background(MaterialTheme.colorScheme.background),
+        // A stationary opaque slot already paints the entire host. Only movement exposes the backing.
+        modifier = if (peek != null || blend != null) modifier.background(MaterialTheme.colorScheme.background) else modifier,
         content = {
             for (tab in state.composed) {
                 key(tab) {
