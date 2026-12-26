@@ -141,9 +141,11 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
         // leave its Koin running, and starting a second one throws and fails every later test, so a leftover
         // container is closed first. In the app itself this is the first and only start.
         if (org.koin.core.context.GlobalContext.getOrNull() != null) org.koin.core.context.stopKoin()
-        startKoin {
-            androidContext(this@YomuApp)
-            modules(applicationModules())
+        app.yomu.core.common.traceSection("Yomu.init.koin") {
+            startKoin {
+                androidContext(this@YomuApp)
+                modules(applicationModules())
+            }
         }
 
         // Settings → Storage clears the pictures through the image loader, so its own files are not pulled apart
@@ -230,7 +232,11 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
             override fun onActivityStarted(activity: android.app.Activity) {
                 if (startedActivities++ == 0) {
                     appScope.launch(Dispatchers.IO) {
-                        runCatching { get<app.yomu.data.download.DownloadRepository>().resumePending() }
+                        runCatching {
+                            app.yomu.core.common.traceWork("Yomu.queue.foreground") {
+                                get<app.yomu.data.download.DownloadRepository>().resumePending()
+                            }
+                        }
                     }
                 }
             }
@@ -251,7 +257,11 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
             delay(DEFERRED_INIT_DELAY_MS)
             runCatching { get<app.yomu.data.dictionary.DictionaryRepository>().removeUnfinished() }
             runCatching { get<app.yomu.data.download.DownloadRepository>().sweepStaleTempOnColdStart() }
-            runCatching { get<app.yomu.data.download.DownloadRepository>().resumePending() }.onFailure { Timber.w(it, "Restoring the download queue failed") }
+            runCatching {
+                app.yomu.core.common.traceWork("Yomu.queue.deferred") {
+                    get<app.yomu.data.download.DownloadRepository>().resumePending()
+                }
+            }.onFailure { Timber.w(it, "Restoring the download queue failed") }
         }
         // The network and image layers read the traffic limits without suspending.
         appScope.launch {

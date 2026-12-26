@@ -498,6 +498,14 @@ class LibraryViewModel(
 
     fun setIncognito(on: Boolean) = viewModelScope.launch(ScreenErrors) { settings.incognito.set(on) }
     val importProgress = importer.progress
+    val importRunning: StateFlow<Boolean> = importer.progress
+        .map { it.running }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), importer.progress.value.running)
+    val batchImport: StateFlow<Boolean> = importer.progress
+        .map { it.running && it.total > 1 }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), importer.progress.value.let { it.running && it.total > 1 })
     val downloadSummary: StateFlow<DownloadSummary> = downloads.summary.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DownloadSummary())
 
     private val parsedSearch: StateFlow<SearchSnapshot> = search.debounce { if (it.isEmpty()) 0L else 200L }
@@ -1025,7 +1033,7 @@ class LibraryViewModel(
     fun openBatchEdit(ids: Set<Long>) = viewModelScope.launch(ScreenErrors) {
         if (ids.isEmpty()) return@launch
         batchOrder = ids.toList()
-        _batch.value = ids.mapNotNull { books.getBook(it) }
+        _batch.value = books.booksForBatchEdit(batchOrder)
     }
 
     fun closeBatchEdit() { _batch.value = null }

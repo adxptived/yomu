@@ -1056,6 +1056,52 @@
     l.innerHTML = '';
     l.appendChild(frag);
   }
+  // The node map owns the offsets. Replacing it after a layout/strip change drops the projection too.
+  function documentHighlights() {
+    if (!highlights.length || !isSectioned()) return highlights;
+    var doc = nodes();
+    if (doc.highlightSource === highlights) return doc.highlightRanges;
+    var ranges = [];
+    for (var i = 0; i < highlights.length; i++) {
+      var h = highlights[i];
+      var g = toGlobal(h.chapter, h.start);
+      if (g == null) continue;
+      var ge = toGlobal(h.chapter, h.end);
+      if (ge == null) ge = g + Math.max(1, (h.end || h.start) - h.start);
+      ranges.push({ id: h.id, start: g, end: ge, color: h.color, style: h.style, note: h.note });
+    }
+    doc.highlightSource = highlights;
+    doc.highlightRanges = ranges;
+    return ranges;
+  }
+  // Skip whole blocks without sorting: paint order also determines which overlapping note gets tapped.
+  var highlightIndex = new WeakMap();
+  function highlightsInRange(items, low, high) {
+    if (items.length < 256) return items.filter(function (h) { return h.end >= low && h.start <= high; });
+    var bounds = highlightIndex.get(items);
+    if (!bounds) {
+      bounds = [];
+      for (var i = 0; i < items.length; i += 64) {
+        var first = Infinity, last = -Infinity;
+        for (var j = i; j < i + 64 && j < items.length; j++) {
+          first = Math.min(first, items[j].start);
+          last = Math.max(last, items[j].end);
+        }
+        bounds.push(first, last);
+      }
+      highlightIndex.set(items, bounds);
+    }
+    var result = [];
+    for (var b = 0; b < bounds.length; b += 2) {
+      if (bounds[b] > high || bounds[b + 1] < low) continue;
+      var start = b * 32;
+      for (var k = start; k < start + 64 && k < items.length; k++) {
+        var item = items[k];
+        if (item.end >= low && item.start <= high) result.push(item);
+      }
+    }
+    return result;
+  }
   function drawAll(from, to) {
     if (!ready) return;
     var wants = highlights.length || savedWords.length || Object.keys(marks).length;
@@ -1064,25 +1110,17 @@
     // A caret in the bottom margin can answer with the end of the book. A page holds far fewer characters, so a
     // runaway "last visible" only makes the decoration filter useless.
     if (from != null && to != null && to > from + 8000) to = from + 8000;
-    var items = [];
-    for (var i = 0; i < highlights.length; i++) {
-      var h = highlights[i];
-      if (isSectioned()) {
-        var g = toGlobal(h.chapter, h.start);
-        if (g == null) continue;
-        var ge = toGlobal(h.chapter, h.end);
-        if (ge == null) ge = g + Math.max(1, (h.end || h.start) - h.start);
-        items.push({ id: h.id, start: g, end: ge, color: h.color, style: h.style, note: h.note });
-      } else {
-        items.push(h);
-      }
-    }
+    var items = documentHighlights();
     // Decorate only the text around the page: a whole book can hold many highlights and every page turn used to
     // recreate every one of them. A tap can only hit a decoration that is on the screen anyway.
     if (from != null && to != null) {
       var pad = 2000;
-      items = items.filter(function (h) { return h.end >= from - pad && h.start <= to + pad; });
+      items = highlightsInRange(items, from - pad, to + pad);
     }
+    // drawRanges adds viewport-specific rects. Never retain them in the document cache.
+    if (isSectioned() && items.length) items = items.map(function (h) {
+      return { id: h.id, start: h.start, end: h.end, color: h.color, style: h.style, note: h.note };
+    });
     drawnHighlights = items;
     drawRanges(layer('yomu-hl', 1), items, 'yomu-hl');
     var m = [];
@@ -1504,7 +1542,11 @@
       // A new font, margin or column count changes the page map: the page chip and the chapter ticks follow it.
       setTimeout(function () { if (ready && isSectioned()) B.onLayout(json(layoutInfo())); }, 160);
     },
-    setHighlights: function (list) { highlights = list || []; drawAll(); },
+    setHighlights: function (list) {
+      if (cache) { cache.highlightSource = null; cache.highlightRanges = null; }
+      highlights = list || [];
+      drawAll();
+    },
     mark: function (kind, start, end, scroll) {
       marks[kind] = (start == null) ? null : { chapter: currentChapter(), start: start, end: end };
       if (start != null && scroll) ensureVisible(start);

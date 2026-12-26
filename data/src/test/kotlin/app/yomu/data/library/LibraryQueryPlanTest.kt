@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Room
 import androidx.sqlite.db.SupportSQLiteQuery
 import app.yomu.core.database.BookEntity
+import app.yomu.core.database.CatalogItemEntity
+import app.yomu.core.database.ChapterEntity
 import app.yomu.core.database.YomuDatabase
 import app.yomu.data.repository.BookRepositoryImpl
 import app.yomu.domain.model.LibraryFilter
@@ -125,6 +127,53 @@ class LibraryQueryPlanTest {
         }
         assertEquals(1L, count)
         assertEquals(1, loaded)
+    }
+
+    @Test
+    fun chapterPresenceAndNewFlagsStayScopedToOneTitle() = runBlocking {
+        repository()
+        val dao = db.catalog()
+        val item = CatalogItemEntity(
+            sourceId = 1, url = "/a", title = "A", author = null, artist = null, description = null,
+            genres = "", status = 0, coverUrl = null, type = "MANGA", favorite = true, categoryId = null,
+            addedAt = 0, lastUpdateAt = 0, initialized = true,
+        )
+        val a = dao.insert(item)
+        val b = dao.insert(item.copy(url = "/b"))
+        assertFalse(dao.hasChapters(a))
+        val chapter = ChapterEntity(
+            itemId = a, url = "/1", name = "1", number = 1f, scanlator = null, uploadDate = 0,
+            read = false, bookmarked = true, lastPageRead = 5, downloaded = false, localPath = null,
+            isNew = true, sourceOrder = 0, fetchedAt = 0, lastReadAt = null,
+        )
+        dao.insertChapters(listOf(chapter, chapter.copy(url = "/2", isNew = false), chapter.copy(itemId = b)))
+        assertTrue(dao.hasChapters(a))
+        val sql = db.openHelper.writableDatabase
+        sql.execSQL("CREATE TEMP TABLE touches(id INTEGER)")
+        sql.execSQL("CREATE TEMP TRIGGER countWrites AFTER UPDATE ON chapters BEGIN INSERT INTO touches VALUES(NEW.id); END")
+        dao.clearNew(a)
+        dao.clearNew(a)
+        assertEquals(1, sql.query("SELECT COUNT(*) FROM touches").use { it.moveToFirst(); it.getInt(0) })
+        assertTrue(dao.chapters(a).all { !it.isNew && it.bookmarked && it.lastPageRead == 5 })
+        assertTrue(dao.chapters(b).single().isNew)
+    }
+
+    @Test
+    fun batchEditorPreservesOrderAcrossChunksAndSkipsMissingBooks() = runBlocking {
+        val books = repository()
+        val ids = (1000L downTo 1L).toList()
+        db.books().insertAll(ids.map { entity(it, "Book $it", "TXT", "NEW", it) })
+        val tags = db.tags()
+        tags.link(listOf("Z", "A").map {
+            app.yomu.core.database.BookTagCrossRef(100L, tags.insert(app.yomu.core.database.TagEntity(name = it)))
+        })
+        for (size in listOf(0, 1, 900, 901, 1000)) {
+            val selection = ids.take(size)
+            val result = books.booksForBatchEdit(selection)
+            assertEquals(selection, result.map { it.id })
+            if (size > 900) assertEquals(listOf("A", "Z"), result[900].tags.toList())
+        }
+        assertEquals(ids, books.booksForBatchEdit(listOf(1001L) + ids).map { it.id })
     }
 
     private fun entity(id: Long, title: String, format: String, status: String, at: Long) = BookEntity(

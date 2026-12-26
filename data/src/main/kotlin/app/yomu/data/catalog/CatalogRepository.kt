@@ -285,6 +285,8 @@ class CatalogRepository(
     suspend fun findCachedItem(sourceId: Long, url: String): CatalogEntry? = withContext(Dispatchers.IO) {
         dao.find(sourceId, url)?.toDomain()
     }
+    suspend fun hasChapters(entryId: Long): Boolean = dao.hasChapters(entryId)
+
     suspend fun chapters(entryId: Long): List<ChapterInfo> = dao.chapters(entryId).map { it.toDomain() }
     suspend fun chapter(id: Long): ChapterInfo? = dao.chapter(id)?.toDomain()
 

@@ -291,12 +291,8 @@ private fun HeroSlideCard(
                 onLongClick = onLongClick,
             ).catalogCardSwipe(pagerState),
     ) {
-        Box(Modifier.fillMaxSize()) {
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .background(Brush.linearGradient(listOf(baseTint, fallbackEnd))),
-            )
+        val backdrop = remember(baseTint, fallbackEnd) { Brush.linearGradient(listOf(baseTint, fallbackEnd)) }
+        Box(Modifier.fillMaxSize().background(backdrop)) {
             if (coverUrl != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val context = androidx.compose.ui.platform.LocalContext.current
                 val blurModel = remember(coverUrl, context) {
@@ -314,31 +310,25 @@ private fun HeroSlideCard(
                         .blur(24.dp),
                 )
             }
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .background(
-                        Brush.horizontalGradient(
-                            0f to Color.Black.copy(alpha = 0.34f),
-                            0.36f to Color.Black.copy(alpha = 0.56f),
-                            1f to Color.Black.copy(alpha = 0.80f),
-                        ),
-                    ),
-            )
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0.55f to Color.Transparent,
-                            1f to Color.Black.copy(alpha = 0.42f),
-                        ),
-                    ),
-            )
-
+            // Apply both scrims to the full-size row, above the blurred artwork and below the text.
+            val horizontal = remember {
+                Brush.horizontalGradient(
+                    0f to Color.Black.copy(alpha = 0.34f),
+                    0.36f to Color.Black.copy(alpha = 0.56f),
+                    1f to Color.Black.copy(alpha = 0.80f),
+                )
+            }
+            val vertical = remember {
+                Brush.verticalGradient(
+                    0.55f to Color.Transparent,
+                    1f to Color.Black.copy(alpha = 0.42f),
+                )
+            }
             Row(
                 modifier = Modifier
                     .fillMaxSize()
+                    .background(horizontal)
+                    .background(vertical)
                     .padding(Dimens.l),
                 horizontalArrangement = Arrangement.spacedBy(Dimens.m),
                 verticalAlignment = Alignment.CenterVertically,

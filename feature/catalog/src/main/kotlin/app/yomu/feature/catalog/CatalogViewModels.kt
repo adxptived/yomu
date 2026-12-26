@@ -1911,7 +1911,7 @@ class TitleViewModel(
     init {
         viewModelScope.launch(ScreenErrors) {
             val e = catalog.entry(entryId) ?: return@launch
-            if (e.type == ContentType.BOOK || e.type == ContentType.AUDIO) loadLinks() else if (catalog.chapters(entryId).isEmpty()) refresh() else refreshDetailsQuietly()
+            if (e.type == ContentType.BOOK || e.type == ContentType.AUDIO) loadLinks() else if (!catalog.hasChapters(entryId)) refresh() else refreshDetailsQuietly()
             catalog.clearNew(entryId)
         }
         viewModelScope.launch(ScreenErrors) {
@@ -1993,7 +1993,7 @@ class TitleViewModel(
             // "Added" counts notifications, which exclude the first sync. Room may still be
             // delivering the previous empty snapshot when the transaction returns.
             _emptyChaptersConfirmed.value = added == 0 && allChapters.value.isNullOrEmpty() &&
-                catalog.chapters(entryId).isEmpty()
+                !catalog.hasChapters(entryId)
             added
         }
             .onSuccess { n ->

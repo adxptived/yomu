@@ -221,7 +221,9 @@ class BookRepositoryImpl(
             object : androidx.paging.PagingSource<Int, Book>() {
                 override val jumpingSupported: Boolean get() = delegate.jumpingSupported
                 override val keyReuseSupported: Boolean get() = delegate.keyReuseSupported
-                private val cb: () -> Unit = { invalidate() }
+                private val cb: () -> Unit = {
+                    app.yomu.core.common.traceSection("Yomu.paging.invalidated") { invalidate() }
+                }
                 init {
                     delegate.registerInvalidatedCallback(cb)
                     registerInvalidatedCallback { delegate.unregisterInvalidatedCallback(cb); delegate.invalidate() }
@@ -231,7 +233,9 @@ class BookRepositoryImpl(
                     return anchor
                 }
                 override suspend fun load(params: LoadParams<Int>): LoadResult<Int, Book> {
-                    return when (val r = delegate.load(params)) {
+                    val operation = if (params is LoadParams.Refresh) "Yomu.paging.refresh" else "Yomu.paging.page"
+                    val result = app.yomu.core.common.traceWork(operation) { delegate.load(params) }
+                    return when (val r = result) {
                         is LoadResult.Page -> {
                             val tagMap = batchTags(r.data.map { it.id })
                             LoadResult.Page(
@@ -280,6 +284,13 @@ class BookRepositoryImpl(
         kotlinx.coroutines.flow.combine(books.observe(id), db.tags().observeTagsFor(id)) { entity, tags ->
             entity?.toDomain(tags)
         }
+
+    /** Preserve selection order for series numbering. A book may have been deleted since selection. */
+    suspend fun booksForBatchEdit(ids: List<Long>): List<Book> = withContext(Dispatchers.IO) {
+        val byId = ids.chunked(SQL_IN_CHUNK).flatMap { books.getAll(it) }.associateBy { it.id }
+        val tags = batchTags(ids)
+        ids.mapNotNull { id -> byId[id]?.toDomain(tags[id].orEmpty()) }
+    }
 
     override suspend fun getBook(id: Long): Book? = books.get(id)?.toDomain(db.tags().tagsFor(id))
 

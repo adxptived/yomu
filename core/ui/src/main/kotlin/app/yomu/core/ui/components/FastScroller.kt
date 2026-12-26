@@ -28,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -100,13 +101,17 @@ fun FastScroller(
     modifier: Modifier = Modifier,
     label: (index: Int) -> String?,
 ) {
-    val count = target.itemCount()
-    val visible = target.visibleCount()
-    val long = visible > 0 && count > visible * MIN_SCREENS
+    val long by remember(target) {
+        derivedStateOf {
+            val total = target.itemCount()
+            val visible = target.visibleCount()
+            visible > 0 && total > visible * MIN_SCREENS
+        }
+    }
     var dragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
     var shown by remember { mutableStateOf(false) }
-    val scrolling = target.isScrolling()
+    val scrolling by remember(target) { derivedStateOf { target.isScrolling() } }
     LaunchedEffect(scrolling, dragging) {
         if (scrolling || dragging) shown = true else { delay(HIDE_DELAY_MS); shown = false }
     }
@@ -116,9 +121,13 @@ fun FastScroller(
     val thumbPx = with(LocalDensity.current) { ThumbTouchHeight.roundToPx() }
     val range = (trackPx - thumbPx).coerceAtLeast(1)
 
-    val fraction = if (dragging) dragFraction else target.scrollFraction()
-    val index = (fraction * (count - 1).coerceAtLeast(0)).roundToInt().coerceIn(0, (count - 1).coerceAtLeast(0))
-    val text = if (dragging && count > 0) label(index) else null
+    val text = if (dragging) {
+        val total = target.itemCount()
+        if (total > 0) {
+            val index = (dragFraction * (total - 1)).roundToInt().coerceIn(0, total - 1)
+            label(index)
+        } else null
+    } else null
 
     var lastText by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(text) {
@@ -137,7 +146,10 @@ fun FastScroller(
             modifier = Modifier.align(Alignment.TopEnd),
         ) {
             Row(
-                Modifier.offset { IntOffset(0, (fraction * range).roundToInt()) },
+                Modifier.offset {
+                    val f = if (dragging) dragFraction else target.scrollFraction()
+                    IntOffset(0, (f * range).roundToInt())
+                },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 AnimatedVisibility(
@@ -181,12 +193,12 @@ fun FastScroller(
                                     true
                                 },
                                 CustomAccessibilityAction(endLabel) {
-                                    scope.launch { target.scrollToItem((count - 1).coerceAtLeast(0)) }
+                                    scope.launch { target.scrollToItem((target.itemCount() - 1).coerceAtLeast(0)) }
                                     true
                                 },
                             )
                         }
-                        .pointerInput(target, count, range) {
+                        .pointerInput(target, range) {
                             detectVerticalDragGestures(
                                 onDragStart = { dragFraction = target.scrollFraction(); dragging = true },
                                 onDragEnd = { dragging = false },
@@ -195,8 +207,9 @@ fun FastScroller(
                                 change.consume()
                                 dragFraction = (dragFraction + dy / range).coerceIn(0f, 1f)
                                 // The list can empty while the thumb is held (a filter, a refresh): no index to jump to.
-                                if (count <= 0) return@detectVerticalDragGestures
-                                val i = (dragFraction * (count - 1)).roundToInt().coerceIn(0, count - 1)
+                                val total = target.itemCount()
+                                if (total <= 0) return@detectVerticalDragGestures
+                                val i = (dragFraction * (total - 1)).roundToInt().coerceIn(0, total - 1)
                                 scope.launch { target.scrollToItem(i) }
                             }
                         },

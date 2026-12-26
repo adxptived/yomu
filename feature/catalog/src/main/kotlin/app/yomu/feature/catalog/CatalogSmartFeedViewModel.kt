@@ -868,7 +868,9 @@ class CatalogSmartFeedViewModel(
             }
             stableShelves = shelves
             lastShowcaseSeed = seed
-            val picks = buildHeroSlides(sections, favs, seed, recentlyShownHeroKeys.get().toSet())
+            val picks = app.yomu.core.common.traceWork("Yomu.catalog.hero") {
+                buildHeroSlides(sections, favs, seed, recentlyShownHeroKeys.get().toSet())
+            }
             stableHero = if (anchor == null) picks else {
                 val rest = picks.filterNot { it.source.id == anchor.source.id && it.item.url == anchor.item.url }
                 listOf(anchor) + rest.take(HERO_MAX_SLIDES - 1)
@@ -878,16 +880,19 @@ class CatalogSmartFeedViewModel(
             stableHero
         }
         val fresh = if (rebuild || stableFresh.isEmpty()) {
-            val built = buildFreshReleases(sections, hero)
+            val built = app.yomu.core.common.traceWork("Yomu.catalog.fresh") { buildFreshReleases(sections, hero) }
             stableFresh = built
             built
+        } else if (stableFresh.size == FRESH_SHELF_LIMIT) {
+            // Appending and truncating to 14 cannot change a full, stable shelf.
+            stableFresh
         } else {
             // Keep existing cards in place and only append genuinely new items at the end (no jumping/reshuffling).
             val latest = buildFreshReleases(sections, hero)
             val seen = stableFresh.mapTo(HashSet()) { heroKey(it.source.id, it.item.url) }
             val appended = latest.filter { heroKey(it.source.id, it.item.url) !in seen }
             if (appended.isNotEmpty()) {
-                stableFresh = (stableFresh + appended).take(14)
+                stableFresh = (stableFresh + appended).take(FRESH_SHELF_LIMIT)
             }
             stableFresh
         }

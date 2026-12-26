@@ -2,6 +2,7 @@ package app.yomu.benchmark
 
 import android.content.Intent
 import android.os.SystemClock
+import androidx.benchmark.macro.BaselineProfileMode
 import androidx.benchmark.macro.CompilationMode
 import androidx.benchmark.macro.FrameTimingMetric
 import androidx.benchmark.macro.MacrobenchmarkScope
@@ -34,16 +35,26 @@ class ReaderBenchmark {
 
     @Test fun warmStartup() = startup(StartupMode.WARM)
 
-    private fun startup(mode: StartupMode) = benchmark.measureRepeated(
+    @Test fun profiledStartup() = startup(StartupMode.COLD, profile = true)
+
+    private fun compilation(profile: Boolean): CompilationMode = if (profile) {
+        CompilationMode.Partial(baselineProfileMode = BaselineProfileMode.Require, warmupIterations = 0)
+    } else {
+        CompilationMode.None()
+    }
+
+    private fun startup(mode: StartupMode, profile: Boolean = false) = benchmark.measureRepeated(
         packageName = APP,
         metrics = listOf(StartupTimingMetric(), FrameTimingMetric()),
-        compilationMode = CompilationMode.None(),
+        compilationMode = compilation(profile),
         startupMode = mode,
         iterations = 10,
         setupBlock = { pressHome() },
     ) {
         startActivityAndWait()
-        node(LIBRARY)
+        // Wait for a populated collection label and allow the first content frame to be reported.
+        node("(?:All|Все)\\s*\\([0-9 ,\\u00a0\\u202f]+\\)")
+        device.waitForIdle(1_000)
     }
 
     private fun journey(
@@ -104,6 +115,39 @@ class ReaderBenchmark {
         tab(CATALOG)
         tab(SETTINGS)
         tab(LIBRARY)
+    }
+
+    @Test fun firstCatalog() = catalogJourney(false)
+
+    @Test fun warmCatalog() = catalogJourney(true)
+
+    @Test fun profiledCatalog() = catalogJourney(warm = false, profile = true)
+
+    private fun catalogJourney(warm: Boolean, profile: Boolean = false) {
+        val config = Configurator.getInstance()
+        val previous = config.waitForIdleTimeout
+        try {
+            config.waitForIdleTimeout = 0
+            benchmark.measureRepeated(
+                packageName = APP,
+                metrics = listOf(FrameTimingMetric()),
+                compilationMode = compilation(profile),
+                iterations = 10,
+                setupBlock = {
+                    killProcess()
+                    startActivityAndWait()
+                    tab(LIBRARY)
+                    if (warm) {
+                        tab(CATALOG)
+                        tab(LIBRARY)
+                    }
+                },
+            ) {
+                if (warm) repeat(4) { tab(CATALOG); tab(LIBRARY) } else tab(CATALOG)
+            }
+        } finally {
+            config.waitForIdleTimeout = previous
+        }
     }
 
     @Test fun tabSwitches() {

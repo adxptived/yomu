@@ -521,9 +521,12 @@ private fun SettingsRoot(
     onIncognito: (Boolean) -> Unit,
     topInset: Dp = 0.dp,
 ) {
-    val index = rememberSettingsIndex()
     val q = query.trim()
-    val results = remember(q, index) { filterSettings(index, q) }
+    // Building the localized index looks up every preference and its summary.
+    val results = if (q.isEmpty()) emptyList() else {
+        val index = rememberSettingsIndex()
+        remember(q, index) { filterSettings(index, q) }
+    }
     val root = stringResource(CoreR.string.settings)
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
