@@ -1067,6 +1067,8 @@
     <string name="source_repo_hint">Репозитории APK, JS-плагинов и подборок OPDS/RSS</string>
     <string name="source_add_repo">Добавить репозиторий</string>
     <string name="webview_back">Назад по сайту</string>
+    <string name="webview_hide_toolbar">Скрыть панель</string>
+    <string name="webview_show_toolbar">Показать панель</string>
     <string name="webview_dock">Сдвинуть страницу под панель</string>
     <string name="webview_float">Показывать страницу за панелью</string>
     <string name="webview_forward">Вперёд</string>

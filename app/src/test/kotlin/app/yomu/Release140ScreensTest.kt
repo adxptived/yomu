@@ -126,6 +126,7 @@ class Release140ScreensTest {
         // The card header is taller than in 1.4 (poster cover and the primary action): scroll the chapters into view.
         awaitText("Find a replacement")
         compose.waitUntil(30_000) { model.chapters.value.orEmpty().any { it.number == 30f } }
+        shot("40_title_primary")
         val chapterList = hasScrollAction() and androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(
             androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange,
         )
@@ -135,12 +136,14 @@ class Release140ScreensTest {
 
     @Test
     fun libraryOnlineShelfAndTab() {
-        seed(chapters = 3)
+        val id = seed(chapters = 3)
+        lateinit var library: app.yomu.feature.library.LibraryViewModel
         compose.setContent {
             YomuTheme {
                 val catalog = koinViewModel<CatalogHomeViewModel>()
+                library = koinViewModel()
                 LibraryScreen(
-                    viewModel = koinViewModel(), onOpenBook = {}, onOpenDetails = {}, onFindBooksOnline = {}, onOpenSettings = {},
+                    viewModel = library, onOpenBook = {}, onOpenDetails = {}, onFindBooksOnline = {}, onOpenSettings = {},
                     online = OnlineLibrary { snackbar, query, inset, grid ->
                         OnlineLibraryPane(catalog, snackbar, query, inset, grid, onOpenTitle = {}, onBrowse = {})
                     },
@@ -150,6 +153,13 @@ class Release140ScreensTest {
         awaitText("Second Title")
         compose.mainClock.advanceTimeBy(1_000)
         shot("41_library_online_shelf")
+        compose.runOnIdle { library.toggleSelectOnline(id) }
+        // AnimatedCountLabel renders the digits and suffix as separate nodes.
+        awaitText(" selected")
+        compose.mainClock.advanceTimeBy(1_000)
+        shot("41_library_selection")
+        compose.runOnIdle { library.toggleSelectOnline(id) }
+        compose.mainClock.advanceTimeBy(1_000)
         compose.onAllNodesWithText("Online (4)")[0].performClick()
         compose.mainClock.advanceTimeBy(1_000)
         awaitText("A Light Novel")

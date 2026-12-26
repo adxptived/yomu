@@ -25,6 +25,7 @@ import app.yomu.domain.model.TrackerRecommendation
 import app.yomu.domain.model.TrackerSection
 import app.yomu.domain.model.TrackerTitleDetails
 import app.yomu.domain.tracking.TrackService
+import app.yomu.domain.model.ChapterInfo
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -143,6 +144,19 @@ class TitleViewModelTest {
             state.value = transform(state.value)
             state.value
         }
+    }
+
+    @Test
+    fun firstRefreshCanReturnZeroBeforeTheChapterFlowCatchesUp() = runTest(dispatcher) {
+        val vm = createVm()
+        coEvery { catalog.refresh(entryId) } returns 0
+        coEvery { catalog.chapters(entryId) } returns listOf(ChapterInfo(id = 1L, entryId = entryId, url = "/1", name = "1"))
+        vm.refresh().join()
+        assertEquals(false, vm.emptyChaptersConfirmed.value)
+
+        coEvery { catalog.chapters(entryId) } returns emptyList()
+        vm.refresh().join()
+        assertTrue(vm.emptyChaptersConfirmed.value)
     }
 
     @Test

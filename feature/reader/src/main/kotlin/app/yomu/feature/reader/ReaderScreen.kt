@@ -1034,7 +1034,7 @@ fun ReaderScreen(
                     force = tapZonesForced,
                 )
             } else {
-                Box(Modifier.align(Alignment.Center)) {
+                Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (common.footer) Dimens.touch else Dimens.xl)) {
                     ReaderControlsTheme(common.barsFollowPage, readingLight) {
                         OneTimeHint(
                             "reader_gestures", stringResource(R.string.hint_reader_gestures), Modifier.widthIn(max = 420.dp),
@@ -1052,7 +1052,7 @@ fun ReaderScreen(
         }
 
         // Status line while reading: page, progress, chapter, clock.
-        if (common.footer && sheet == ReaderSheet.NONE && ((data is ReaderContent.Text && textReady) || data is ReaderContent.Pdf)) {
+        if (tapZonesDone && common.footer && sheet == ReaderSheet.NONE && ((data is ReaderContent.Text && textReady) || data is ReaderContent.Pdf)) {
             AnimatedVisibility(
                 visible = !chrome,
                 enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(240, easing = GlassEase)),

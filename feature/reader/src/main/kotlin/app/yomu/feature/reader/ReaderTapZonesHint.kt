@@ -22,7 +22,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -67,7 +66,6 @@ internal fun ReaderTapZonesHint(
     Box(
         modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.35f))
             .semantics { paneTitle = title }
             .clickable(onClickLabel = stringResource(CoreR.string.got_it), onClick = ::dismiss),
     ) {
@@ -87,7 +85,7 @@ internal fun ReaderTapZonesHint(
             EdgeStrip(stringResource(R.string.tapzones_edge_brightness), start = true)
             EdgeStrip(stringResource(R.string.tapzones_edge_warm), start = false)
         }
-        GlassButton(onClick = ::dismiss, modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = Dimens.xl)) {
+        GlassButton(accent = true, onClick = ::dismiss, modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = Dimens.xl)) {
             Text(stringResource(CoreR.string.got_it))
         }
     }
@@ -97,18 +95,18 @@ internal fun ReaderTapZonesHint(
 private fun BoxScope.EdgeStrip(label: String, start: Boolean) {
     Box(
         Modifier.align(if (start) Alignment.CenterStart else Alignment.CenterEnd)
-            .fillMaxHeight().fillMaxWidth(0.12f).background(Color.White.copy(alpha = 0.22f)),
+            .fillMaxHeight().fillMaxWidth(0.12f).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)),
     )
     // The strip is too narrow for its label: the pill reaches into the page, above the zone labels so they never overlap.
     Text(
         "↕ $label",
-        color = Color.White,
+        color = MaterialTheme.colorScheme.onSurface,
         style = MaterialTheme.typography.labelLarge,
         maxLines = 1,
         modifier = Modifier
             .align(BiasAlignment(if (start) -1f else 1f, -0.3f))
             .padding(horizontal = Dimens.s)
-            .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(50))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(50))
             .padding(horizontal = 12.dp, vertical = 6.dp),
     )
 }

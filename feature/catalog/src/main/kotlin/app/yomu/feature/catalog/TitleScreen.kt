@@ -168,6 +168,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
@@ -340,15 +341,16 @@ private fun TitleContent(
     val chapters by viewModel.chapters.collectAsStateWithLifecycle()
     val tabs by viewModel.tabs.collectAsStateWithLifecycle()
     val entryTabs by viewModel.entryTabs.collectAsStateWithLifecycle()
+    val emptyConfirmed by viewModel.emptyChaptersConfirmed.collectAsStateWithLifecycle()
     val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
     val loadError by viewModel.loadError.collectAsStateWithLifecycle()
     val sourceHealth by viewModel.sourceHealth.collectAsStateWithLifecycle()
     val links by viewModel.links.collectAsStateWithLifecycle()
     val selection by viewModel.selection.collectAsStateWithLifecycle()
     val display by viewModel.display.collectAsStateWithLifecycle()
-    // One target for the button and the label: the same function that opens the chapter names it.
-    val continueAt = remember(chapters, display) { viewModel.continueChapter() }
     val total by viewModel.totalChapters.collectAsStateWithLifecycle()
+    // One target for the button and the label: the same function that opens the chapter names it.
+    val continueAt = remember(chapters, display, total) { viewModel.continueChapter() }
     val missing by viewModel.missingChapters.collectAsStateWithLifecycle()
     val scanlators by viewModel.scanlators.collectAsStateWithLifecycle()
     val sourceInfo by viewModel.sourceInfo.collectAsStateWithLifecycle()
@@ -711,34 +713,27 @@ private fun TitleContent(
                 }
                 if (!selecting) {
                     item(key = "primary") {
-                        val bound = chapters?.takeIf { !isBook }
-                        if (bound != null && continueAt != null) {
-                            val started = bound.any { it.read || it.lastPageRead > 0 }
-                            TitlePrimaryAction(
-                                target = continueAt!!,
-                                hasPages = e.type != ContentType.NOVEL,
-                                started = started,
-                                stats = stats,
-                                onRead = { continueAt?.let { read(it) } },
-                            )
-                        } else if (bound == null && stats.total > 0) {
-                            // The first chapters are still loading: reserve the place, the button appears with them.
-                            SkeletonList(Modifier.fillMaxWidth().height(72.dp))
-                        }
-                    }
-                    if (chapters != null && continueAt == null && stats.total > 0) {
-                        item(key = "progress") { ChapterProgress(stats) }
-                    }
-                    if (isBook) {
-                        // A web novel opens its first link directly; files are listed below.
+                        val target = continueAt
                         val first = links?.firstOrNull()
-                        if (first != null) item(key = "primary-book") {
+                        val awaitingChapters = loadError == null && !sourceMissing &&
+                            (chapters == null || refreshing || !emptyConfirmed)
+                        if (isBook && (first != null || links == null)) {
                             TitlePrimaryAction(
                                 target = null,
                                 started = false,
                                 stats = stats,
-                                onRead = { viewModel.downloadBook(first) },
+                                onRead = { first?.let { viewModel.downloadBook(it) } },
                                 bookLabel = stringResource(R.string.download),
+                                pending = first == null,
+                            )
+                        } else if (!isBook && (target != null || awaitingChapters)) {
+                            TitlePrimaryAction(
+                                target = target,
+                                hasPages = e.type != ContentType.NOVEL,
+                                started = chapters.orEmpty().any { it.read || it.lastPageRead > 0 },
+                                stats = stats,
+                                onRead = { target?.let { read(it) } },
+                                pending = target == null,
                             )
                         }
                     }
@@ -940,8 +935,9 @@ private fun TitleContent(
                         }
                     }
                     item(key = "chapters-title") {
-                        Row(Modifier.fillMaxWidth().padding(start = Dimens.l, end = Dimens.s, top = Dimens.s), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
+                        TitleActionRow(
+                            modifier = Modifier.fillMaxWidth().padding(start = Dimens.l, end = Dimens.s, top = Dimens.s),
+                            details = {
                                 Text(
                                     when {
                                         list == null -> stringResource(R.string.chapters)
@@ -971,7 +967,8 @@ private fun TitleContent(
                                         modifier = Modifier.clickable { read(target) },
                                     )
                                 }
-                            }
+                            },
+                        ) {
                             if (!selecting && total > 6) {
                                 GlassIconButton(onClick = {
                                     showChapterSearch = !showChapterSearch
@@ -1137,7 +1134,7 @@ private fun TitleContent(
                     chapters?.getOrNull(idx - offset)?.numberLabel()
                 },
             )
-            val showScrollButtons by remember {
+            val showScrollButtons by remember(selecting) {
                 derivedStateOf {
                     !selecting && listState.layoutInfo.totalItemsCount > 24 && listState.firstVisibleItemIndex > 4
                 }
@@ -1145,11 +1142,11 @@ private fun TitleContent(
             AnimatedVisibility(
                 visible = showScrollButtons,
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = Dimens.l, bottom = navBarBottomPadding(24.dp)),
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = navBarBottomPadding(Dimens.m)),
             ) {
                 val reduce = LocalReduceMotion.current
-                Column(verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Dimens.xs)) {
                     GlassIconButton(onClick = {
                         scope.launch {
                             if (reduce) listState.scrollToItem(0)
@@ -1158,7 +1155,7 @@ private fun TitleContent(
                     }) {
                         Icon(Icons.Filled.ArrowUpward, stringResource(CoreR.string.scroll_to_top))
                     }
-                    GlassIconButton(onClick = {
+                    if (listState.canScrollForward) GlassIconButton(onClick = {
                         scope.launch {
                             val last = (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
                             if (reduce) listState.scrollToItem(last)
@@ -1411,7 +1408,7 @@ private fun rememberNumberWidth(chapters: List<ChapterInfo>?, total: Int): Dp {
 
 /** "Read 12 of 368 · Downloaded 5" with a progress bar, above the chapter list. */
 @Composable
-private fun ChapterProgress(stats: ChapterStats) {
+private fun ChapterProgress(stats: ChapterStats, page: Int? = null) {
     val fraction by animateMotionFloat(if (stats.total > 0) stats.read.toFloat() / stats.total else 0f, label = "read-progress")
     Column(
         Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
@@ -1420,9 +1417,11 @@ private fun ChapterProgress(stats: ChapterStats) {
         YomuProgressBar(progress = fraction, modifier = Modifier.fillMaxWidth())
         MetaLine(
             listOfNotNull(
+                page?.let { MetaItem(Icons.Filled.PlayArrow, stringResource(R.string.title_saved_page, it)) },
                 MetaItem(Icons.Outlined.TaskAlt, stringResource(R.string.chapters_read_of, stats.read, stats.total)),
                 stats.downloaded.takeIf { it > 0 }?.let { MetaItem(Icons.Filled.DownloadDone, stringResource(R.string.chapters_downloaded_n, it)) },
             ),
+            maxLines = if (LocalDensity.current.fontScale >= 1.3f) 3 else 1,
         )
     }
 }
@@ -1834,6 +1833,7 @@ private fun TitlePrimaryAction(
     onRead: () -> Unit,
     bookLabel: String? = null,
     hasPages: Boolean = false,
+    pending: Boolean = false,
 ) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
@@ -1843,6 +1843,7 @@ private fun TitlePrimaryAction(
         val forward = rememberActionMotion()
         GlassButton(
             accent = true,
+            enabled = !pending,
             onClick = { forward.play(); onRead() },
             interactionSource = interaction,
             modifier = Modifier.fillMaxWidth().clip(CircleShape).pressPulse(interaction, scaleOnPress = true),
@@ -1850,27 +1851,56 @@ private fun TitlePrimaryAction(
             Icon(Icons.Filled.PlayArrow, null, Modifier.graphicsLayer {
                 translationX = 2.dp.toPx() * forward.progress
             })
-            val chapterLabel = bookLabel ?: stringResource(
+            val stacked = bookLabel == null && LocalDensity.current.fontScale >= 1.3f
+            val chapterLabel = when {
+                bookLabel != null -> bookLabel
+                pending || stacked -> stringResource(if (started) R.string.title_continue else R.string.title_start)
+                else -> stringResource(
                     if (started) R.string.title_primary_continue else R.string.title_primary_start,
                     target?.name.orEmpty(),
                 )
-            MotionContent(chapterLabel, label = "continue-chapter") { text ->
-                Text(
-                    text, Modifier.padding(start = Dimens.s),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
+            }
+            Column(Modifier.padding(start = Dimens.s), horizontalAlignment = Alignment.CenterHorizontally) {
+                MotionContent(chapterLabel, label = "continue-chapter") { text ->
+                    Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (stacked) {
+                    Text(
+                        target?.name.orEmpty(), style = MaterialTheme.typography.labelSmall,
+                        minLines = 1, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
-        if (hasPages && target != null && target.lastPageRead > 0) {
-            // The button already names the chapter; only the page it will resume on is new information.
-            Text(
-                stringResource(R.string.title_saved_page, target.lastPageRead + 1),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
+        if (bookLabel == null) {
+            // Measure the real progress row even before the independent totals flow emits.
+            val page = target?.lastPageRead?.takeIf { hasPages && it > 0 }?.plus(1)
+            Box(if (stats.total > 0) Modifier else Modifier.graphicsLayer { alpha = 0f }.clearAndSetSemantics {}) {
+                ChapterProgress(stats, page)
+            }
         }
-        if (stats.total > 0) ChapterProgress(stats)
+    }
+}
+
+/** Keep a readable text column beside up to five actions, or give each group its own line. */
+@Composable
+private fun TitleActionRow(
+    modifier: Modifier,
+    details: @Composable () -> Unit,
+    actions: @Composable () -> Unit,
+) {
+    BoxWithConstraints(modifier) {
+        if (maxWidth < Dimens.touch * 5 + 128.dp * LocalDensity.current.fontScale) {
+            Column(Modifier.fillMaxWidth()) {
+                details()
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { actions() }
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) { details() }
+                actions()
+            }
+        }
     }
 }
 
@@ -1883,14 +1913,17 @@ private fun MissingSourceCard(onMigrate: () -> Unit) {
         shape = MaterialTheme.shapes.medium,
         modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
     ) {
-        Row(
-            Modifier.glassFinish(GlassFinishRole.Dock, MaterialTheme.shapes.medium, GlassBackdrop.AlreadyBlurred)
+        TitleActionRow(
+            modifier = Modifier.fillMaxWidth()
+                .glassFinish(GlassFinishRole.Dock, MaterialTheme.shapes.medium, GlassBackdrop.AlreadyBlurred)
                 .padding(start = Dimens.l, top = Dimens.s, bottom = Dimens.s, end = Dimens.xs),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+            details = {
+                Row(Modifier.padding(end = Dimens.m), horizontalArrangement = Arrangement.spacedBy(Dimens.m)) {
+                    Icon(Icons.Outlined.ExtensionOff, null, tint = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.title_source_missing), style = MaterialTheme.typography.bodyMedium)
+                }
+            },
         ) {
-            Icon(Icons.Outlined.ExtensionOff, null, tint = MaterialTheme.colorScheme.error)
-            Text(stringResource(R.string.title_source_missing), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
             YomuTextButton(onClick = onMigrate) { Text(stringResource(R.string.title_find_replacement)) }
         }
     }
@@ -1977,7 +2010,19 @@ private fun ChapterRow(
             val failure = pending?.takeIf { it.status == DownloadStatus.FAILED }?.let { it.error?.takeIf { e -> e.isNotBlank() } ?: stringResource(R.string.download_failed) }
             if (parts.isNotEmpty() || failure != null) {
                 Column {
-                    if (parts.isNotEmpty()) MetaLine(parts, style = MaterialTheme.typography.bodyMedium)
+                    if (LocalDensity.current.fontScale >= 1.3f) {
+                        parts.forEach { part ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+                            ) {
+                                Icon(part.icon, null, Modifier.size(16.dp))
+                                Text(part.text, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    } else if (parts.isNotEmpty()) {
+                        MetaLine(parts, style = MaterialTheme.typography.bodyMedium)
+                    }
                     if (failure != null) {
                         Text(failure, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }

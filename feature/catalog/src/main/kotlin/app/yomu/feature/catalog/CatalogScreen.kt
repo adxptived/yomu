@@ -440,12 +440,13 @@ private fun SourcesTab(
     val installedAdultSourcesHidden by viewModel.installedAdultSourcesHidden.collectAsStateWithLifecycle()
     val grid by viewModel.sourceGrid.collectAsStateWithLifecycle()
     val configuration = LocalConfiguration.current
+    val fontScale = LocalDensity.current.fontScale
     // Four tiles on an ordinary phone (B1); a narrow screen or a large font leaves room for two or three.
-    val columns = remember(configuration.screenWidthDp, configuration.fontScale) {
+    val columns = remember(configuration.screenWidthDp, fontScale) {
         val width = configuration.screenWidthDp
         when {
-            configuration.fontScale >= 1.6f -> 2
-            configuration.fontScale >= 1.25f -> if (width >= 500) 3 else 2
+            fontScale >= 1.6f -> 2
+            fontScale >= 1.25f -> if (width >= 500) 3 else 2
             width >= 600 -> 5
             width >= 400 -> 4
             width >= 330 -> 3
@@ -504,12 +505,12 @@ private fun SourcesTab(
         app.yomu.core.ui.components.OnTabReselect { reduced ->
             if (reduced) list.scrollToItem(0) else list.animateScrollToItem(0)
         }
+        val wideSourceAction = fontScale >= 1.35f || configuration.screenWidthDp < 340
         LazyColumn(
             Modifier.fillMaxSize(),
             state = list,
             contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(Dimens.xl)),
         ) {
-            val wideSourceAction = configuration.fontScale >= 1.35f || configuration.screenWidthDp < 340
             if (!editing && wideSourceAction) item(key = "source-add") {
                 YomuSecondaryButton(
                     onClick = onAddSource,
@@ -975,7 +976,7 @@ private fun SourceRow(
             if (editing) {
                 YomuCheckbox(checked = selected, onCheckedChange = null)
             } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                val actions: @Composable () -> Unit = {
                     GlassIconButton(onClick = onPin) {
                         Icon(
                             if (s.pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
@@ -984,6 +985,11 @@ private fun SourceRow(
                         )
                     }
                     GlassIconButton(onClick = onMenu) { MoreActionIcon(expanded = menuExpanded, contentDescription = stringResource(CoreR.string.more)) }
+                }
+                if (LocalDensity.current.fontScale >= 1.35f) {
+                    Column { actions() }
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) { actions() }
                 }
             }
         },

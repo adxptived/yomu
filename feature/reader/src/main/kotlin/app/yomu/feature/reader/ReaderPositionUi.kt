@@ -11,6 +11,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
@@ -409,22 +411,41 @@ internal fun ReaderFooter(
         }
         return
     }
-    Row(
+    BoxWithConstraints(
         modifier
             .fillMaxWidth()
             .background(backgroundColor)
             .navigationBarsPadding()
             .padding(start = horizontalPadding.dp, end = horizontalPadding.dp, top = 4.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (clock != null) {
-            Text(listOfNotNull(clock, battery?.let { "$it%" }).joinToString(" · "), style = style, color = color, maxLines = 1)
-            Spacer(Modifier.width(12.dp))
+        val measurer = rememberTextMeasurer()
+        val gap = with(androidx.compose.ui.platform.LocalDensity.current) { 12.dp.roundToPx() }
+        fun width(text: String) = measurer.measure(text, style, maxLines = 1).size.width
+        val fullClock = clock?.let { listOfNotNull(it, battery?.let { value -> "$value%" }).joinToString(" · ") }
+        val fullProgress = listOfNotNull(pageInfo, timeLeft).joinToString(" · ")
+        val available = constraints.maxWidth
+        val clockLabel = when {
+            clock == null || fullClock == null -> null
+            width(fullClock) + gap + width(pageInfo) <= available -> fullClock
+            width(clock) + gap + width(pageInfo) <= available -> clock
+            else -> null
         }
-        val chapter = position.chapterTitle?.takeIf { showChapter && it.isNotBlank() }
-        Text(chapter.orEmpty(), style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        Spacer(Modifier.width(12.dp))
-        Text(listOfNotNull(pageInfo, timeLeft).joinToString(" · "), style = style, color = color, maxLines = 1)
+        val remaining = available - (clockLabel?.let { width(it) + gap } ?: 0)
+        val progress = if (width(fullProgress) <= remaining) fullProgress else pageInfo
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (clockLabel != null) {
+                Text(clockLabel, style = style, color = color, maxLines = 1)
+                Spacer(Modifier.width(12.dp))
+            }
+            val chapter = position.chapterTitle?.takeIf { showChapter && it.isNotBlank() }
+            if (chapter != null && remaining - width(progress) >= gap * 5) {
+                Text(chapter, style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Spacer(Modifier.width(12.dp))
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
+            Text(progress, style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 

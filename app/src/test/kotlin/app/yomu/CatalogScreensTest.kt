@@ -627,6 +627,48 @@ class CatalogScreensTest {
         compose.runOnIdle { assertEquals(source.id, opened) }
     }
 
+    @Test
+    @Config(qualifiers = "en-w320dp-h900dp-xhdpi")
+    fun largeTextExtensionAction() {
+        RuntimeEnvironment.setFontScale(2f)
+        try {
+            val manager = GlobalContext.get().get<ExtensionManager>()
+            var opened: Long? = null
+            compose.setContent {
+                YomuTheme { ExtensionsScreen(koinViewModel(), onBack = {}, onOpenSource = { opened = it }) }
+            }
+            awaitText("Installed")
+            runBlocking { manager.reload() }
+            val source = seedExtensionSources(warning = ContentWarning.MIXED).single()
+            awaitText("A test extension")
+            awaitText("Open catalog")
+            shot("large_extension")
+            compose.onNodeWithText("Open catalog").performClick()
+            compose.runOnIdle { assertEquals(source.id, opened) }
+        } finally {
+            RuntimeEnvironment.setFontScale(1f)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-w320dp-h900dp-xhdpi")
+    fun largeTextTitleAndChapters() {
+        RuntimeEnvironment.setFontScale(2f)
+        try {
+            showTitle(seed())
+            awaitText("Chapter 5")
+            shot("large_title")
+            val jump = hasContentDescription("Jump to current chapter")
+            compose.onAllNodes(hasScrollAction())[0].performScrollToNode(jump)
+            compose.onNode(jump).performClick()
+            compose.waitForIdle()
+            compose.onNodeWithText("Chapter 5").assertIsDisplayed()
+            shot("large_chapters")
+        } finally {
+            RuntimeEnvironment.setFontScale(1f)
+        }
+    }
+
     private fun seedExtensionSources(
         count: Int = 1,
         warning: ContentWarning = ContentWarning.SAFE,

@@ -1692,6 +1692,9 @@ class TitleViewModel(
     /** The library tabs and the ones this title is in. */
     val tabs: StateFlow<List<BookCollection>> = catalog.tabs.observe().state(this, emptyList())
     val entryTabs: StateFlow<Set<Long>> = catalog.tabs.observeOnline().map { it[entryId].orEmpty() }.state(this, emptySet())
+    // The database emits an empty list before the first network response.
+    private val _emptyChaptersConfirmed = MutableStateFlow(false)
+    val emptyChaptersConfirmed = _emptyChaptersConfirmed.asStateFlow()
     val refreshing = MutableStateFlow(false)
     val loadError = MutableStateFlow<Throwable?>(null)
     val links = MutableStateFlow<List<SBookLink>?>(null)
@@ -1985,7 +1988,14 @@ class TitleViewModel(
     fun refresh() = viewModelScope.launch(ScreenErrors) {
         refreshing.value = true
         loadError.value = null
-        runCatchingApp { catalog.refresh(entryId) }
+        runCatchingApp {
+            val added = catalog.refresh(entryId)
+            // "Added" counts notifications, which exclude the first sync. Room may still be
+            // delivering the previous empty snapshot when the transaction returns.
+            _emptyChaptersConfirmed.value = added == 0 && allChapters.value.isNullOrEmpty() &&
+                catalog.chapters(entryId).isEmpty()
+            added
+        }
             .onSuccess { n ->
                 titleRefreshStamps[entryId] = System.currentTimeMillis()
                 if (n > 0) _events.send(CatalogEvent.Message(R.string.title_new_chapters, n.toString()))

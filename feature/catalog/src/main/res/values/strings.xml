@@ -1033,6 +1033,8 @@
     <string name="source_repo_hint">APK extensions, JS plugins, or OPDS/RSS catalog packs</string>
     <string name="source_add_repo">Add repository</string>
     <string name="webview_back">Back on site</string>
+    <string name="webview_hide_toolbar">Hide toolbar</string>
+    <string name="webview_show_toolbar">Show toolbar</string>
     <string name="webview_dock">Move page below toolbar</string>
     <string name="webview_float">Show page behind toolbar</string>
     <string name="webview_forward">Forward</string>

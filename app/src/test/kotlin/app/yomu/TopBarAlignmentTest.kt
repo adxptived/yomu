@@ -15,6 +15,9 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
@@ -35,6 +38,7 @@ import app.yomu.core.ui.theme.Dimens
 import app.yomu.core.ui.theme.ThemeConfig
 import app.yomu.core.ui.theme.ThemeMode
 import app.yomu.core.ui.theme.YomuTheme
+import app.yomu.feature.catalog.WebViewScreen
 import app.yomu.feature.dictionary.ReviewScreen
 import app.yomu.feature.dictionary.ReviewViewModel
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
@@ -69,6 +73,52 @@ class TopBarAlignmentTest {
             compose.onNodeWithText("Review").assertIsDisplayed()
             captureScreenRoboImage("build/outputs/roborazzi/yomu_review_header.png")
         } finally {
+            stopKoin()
+        }
+    }
+
+    @Test fun browser() = checkBrowser(1f)
+
+    @Test
+    @Config(qualifiers = "ru-w320dp-h800dp-xhdpi")
+    fun browserNarrow() = checkBrowser(2f)
+
+    private fun checkBrowser(scale: Float) {
+        RuntimeEnvironment.setFontScale(scale)
+        try {
+            val host = "a-very-long-domain.example.org"
+            compose.setContent {
+                YomuTheme(forceDark = scale > 1f) {
+                    // A non-HTTP scheme exercises the real toolbar without contacting a site.
+                    WebViewScreen("test://$host/path") {}
+                }
+            }
+            compose.waitForIdle()
+            captureScreenRoboImage("build/outputs/roborazzi/browser-$scale.png")
+            // WebView can restore the device locale when a new window opens.
+            val controls = listOf(
+                compose.onNode(hasContentDescription("Close") or hasContentDescription("Закрыть")),
+                compose.onNodeWithText(host),
+                compose.onNode(hasContentDescription("Reload") or hasContentDescription("Перезагрузить")),
+                compose.onNode(hasContentDescription("More") or hasContentDescription("Ещё")),
+            )
+            val bounds = controls.map { it.assertIsDisplayed().getUnclippedBoundsInRoot() }
+            bounds.zipWithNext().forEach { (left, right) ->
+                check(left.right < right.left) { "Overlapping browser controls: $bounds" }
+            }
+            controls.forEach { it.assertTouchHeightIsEqualTo(48.dp) }
+            controls.last().performClick()
+            val hide = hasText("Hide toolbar") or hasText("Скрыть панель")
+            compose.awaitNode(hide, timeoutMillis = 10_000)
+            compose.mainClock.advanceTimeBy(600)
+            compose.onNode(hide).performClick()
+            compose.mainClock.advanceTimeBy(600)
+            controls[1].assertDoesNotExist()
+            compose.onNode(hasContentDescription("Show toolbar") or hasContentDescription("Показать панель")).performClick()
+            compose.mainClock.advanceTimeBy(600)
+            controls.forEach { it.assertIsDisplayed() }
+        } finally {
+            RuntimeEnvironment.setFontScale(1f)
             stopKoin()
         }
     }

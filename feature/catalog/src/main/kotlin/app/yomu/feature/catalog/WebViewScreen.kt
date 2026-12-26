@@ -12,6 +12,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
@@ -38,11 +39,11 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.YomuProgressBar
 import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
@@ -66,6 +67,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -211,7 +213,7 @@ fun WebViewScreen(url: String, onBack: () -> Unit) {
             val viewport = if (dockToolbar && !toolbarHidden) safeViewport else Modifier.fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
             RequireWebView(safeViewport) {
-                Box(viewport) {
+                Box(viewport.clipToBounds()) {
                     androidx.compose.runtime.key(renderer) {
                         AndroidView(
                             modifier = Modifier.fillMaxSize(),
@@ -386,8 +388,10 @@ fun WebViewScreen(url: String, onBack: () -> Unit) {
                     }
                 }
             }
+            val toolbar = remember { MutableTransitionState(!toolbarHidden) }
+            toolbar.targetState = !toolbarHidden
             AnimatedVisibility(
-                visible = !toolbarHidden,
+                visibleState = toolbar,
                 enter = if (reduceMotion) EnterTransition.None else slideInVertically(tween(220, easing = GlassEase)) { -it } + fadeIn(tween(180, easing = GlassEase)),
                 exit = if (reduceMotion) ExitTransition.None else slideOutVertically(tween(180, easing = GlassEase)) { -it } + fadeOut(tween(150, easing = GlassEase)),
                 modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth(),
@@ -401,50 +405,45 @@ fun WebViewScreen(url: String, onBack: () -> Unit) {
                         GlassIconButton(onClick = onBack) {
                             Icon(ActionIcons.Close, stringResource(CoreR.string.close))
                         }
-                        Row(
-                            Modifier
-                                .weight(1f)
-                                .height(44.dp)
+                        val showTitle = title.isNotBlank() && title != host && LocalDensity.current.fontScale <= 1.15f
+                        Column(
+                            Modifier.weight(1f)
+                                .height(Dimens.touch)
                                 .glassFieldPull()
                                 .glassFinish(GlassFinishRole.Tool, CircleShape, GlassBackdrop.AlreadyBlurred)
                                 .clip(CircleShape)
-                                .padding(start = Dimens.m, end = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                                .clickable { showAddress = true }
+                                .padding(horizontal = Dimens.m),
+                            verticalArrangement = Arrangement.Center,
                         ) {
-                            Column(
-                                Modifier.weight(1f).clickable { showAddress = true }.padding(vertical = 2.dp),
-                                verticalArrangement = Arrangement.Center,
-                            ) {
+                            if (showTitle) {
                                 Text(
-                                    title.ifBlank { android.net.Uri.parse(current).host.orEmpty() },
+                                    title,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.titleSmall,
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
-                                Text(
-                                    android.net.Uri.parse(current).host.orEmpty(),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
                             }
-                            InlineBrowserLoadButton({ progress }) { stop ->
-                                webViewRef.get()?.let { view ->
-                                    if (stop) {
-                                        view.stopLoading()
-                                        progress = 0f
-                                        if (!visible) failure = stopped
-                                    } else {
-                                        failure = null
-                                        view.reload()
-                                    }
+                            Text(
+                                host ?: current,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = if (showTitle) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelLarge,
+                                color = if (showTitle) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                        BrowserLoadButton({ progress }) { stop ->
+                            webViewRef.get()?.let { view ->
+                                if (stop) {
+                                    view.stopLoading()
+                                    progress = 0f
+                                    if (!visible) failure = stopped
+                                } else {
+                                    failure = null
+                                    view.reload()
                                 }
                             }
-                        }
-                        GlassIconButton(onClick = { toolbarHidden = true }) {
-                            Icon(Icons.Filled.KeyboardArrowUp, stringResource(CoreR.string.close))
                         }
                         Box {
                             GlassIconButton(onClick = { showMenu = true }) {
@@ -454,6 +453,12 @@ fun WebViewScreen(url: String, onBack: () -> Unit) {
                                 expanded = showMenu,
                                 onDismissRequest = { showMenu = false },
                                 items = buildList {
+                                    add(
+                                        ExpressiveMenuItem(
+                                            label = stringResource(R.string.webview_hide_toolbar),
+                                            icon = Icons.Filled.KeyboardArrowUp,
+                                        ) { toolbarHidden = true },
+                                    )
                                     add(
                                         ExpressiveMenuItem(
                                             label = stringResource(if (dockToolbar) R.string.webview_float else R.string.webview_dock),
@@ -502,9 +507,9 @@ fun WebViewScreen(url: String, onBack: () -> Unit) {
                 }
             }
             AnimatedVisibility(
-                visible = toolbarHidden,
+                visible = toolbarHidden && toolbar.isIdle,
                 enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(180, easing = GlassEase)),
-                exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(150, easing = GlassEase)),
+                exit = ExitTransition.None,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
@@ -514,7 +519,7 @@ fun WebViewScreen(url: String, onBack: () -> Unit) {
                     onClick = { toolbarHidden = false },
                     modifier = Modifier.glassFieldPull(),
                 ) {
-                    Icon(Icons.Filled.KeyboardArrowDown, stringResource(CoreR.string.more))
+                    Icon(Icons.Filled.KeyboardArrowDown, stringResource(R.string.webview_show_toolbar))
                 }
             }
         }
@@ -588,9 +593,9 @@ private fun BrowserProgress(value: () -> Float) {
 }
 
 @Composable
-private fun InlineBrowserLoadButton(progress: () -> Float, onClick: (Boolean) -> Unit) {
+private fun BrowserLoadButton(progress: () -> Float, onClick: (Boolean) -> Unit) {
     val loading = progress() in 0.01f..0.99f
-    GlassIconButton(onClick = { onClick(loading) }, modifier = Modifier.size(48.dp)) {
+    GlassIconButton(onClick = { onClick(loading) }) {
         Icon(
             if (loading) Icons.Outlined.Stop else ActionIcons.Refresh,
             stringResource(if (loading) R.string.webview_stop else R.string.webview_reload),

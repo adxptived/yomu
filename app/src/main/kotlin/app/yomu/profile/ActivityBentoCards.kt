@@ -963,7 +963,7 @@ private fun SparklineBars(
 }
 
 @Composable
-private fun DownloadsBentoCard(
+internal fun DownloadsBentoCard(
     summary: DownloadSummary,
     storageBytes: Long?,
     onOpen: () -> Unit,
@@ -989,17 +989,8 @@ private fun DownloadsBentoCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Dimens.s),
             ) {
-                ActivityGlassIcon(ActionIcons.Download, tint = iconTint)
-                Text(
-                    stringResource(R.string.profile_tab_downloads),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
                 if (summary.visible) {
-                    GlassIconButton(onClick = onTogglePause) {
+                    GlassIconButton(onClick = onTogglePause, modifier = Modifier.size(34.dp)) {
                         PlayPauseMorphIcon(
                             playing = summary.active,
                             contentDescription = stringResource(
@@ -1008,7 +999,15 @@ private fun DownloadsBentoCard(
                             modifier = Modifier.size(18.dp),
                         )
                     }
+                } else {
+                    ActivityGlassIcon(ActionIcons.Download, tint = iconTint)
                 }
+                Text(
+                    stringResource(R.string.profile_tab_downloads),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
             }
             Column(Modifier.padding(top = Dimens.m)) {
                 if (summary.visible) {

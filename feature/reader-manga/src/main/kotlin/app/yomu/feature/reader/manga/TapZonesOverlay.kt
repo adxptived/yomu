@@ -17,7 +17,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
@@ -28,10 +29,6 @@ import app.yomu.domain.reader.ReaderInput
 import app.yomu.domain.reader.ReaderPoint
 import app.yomu.domain.reader.ReaderTapAction
 import kotlin.math.roundToInt
-
-/** Colours of the zones; fixed (not theme) colours because they are drawn over pages. */
-internal val PrevZoneColor = Color(0xFFE5793F)
-internal val NextZoneColor = Color(0xFF5468E0)
 
 /** Samples [ReaderInput.action] on a grid, so the drawing always matches what a tap does. */
 private class ZoneGrid(
@@ -105,8 +102,11 @@ fun TapZonesOverlay(
 ) {
     val grid = remember(layout, invertX, invertY, rtl, sideFraction) { ZoneGrid(40, 60, layout, invertX, invertY, rtl, sideFraction) }
     val labels = remember(grid) { grid.labels() }
+    val colors = MaterialTheme.colorScheme
+    val previous = lerp(colors.surface, colors.primary, 0.28f)
     Box(modifier.fillMaxSize()) {
-        Canvas(Modifier.fillMaxSize()) {
+        // Composite once so overlapping grid edges never leave stripes on the page.
+        Canvas(Modifier.fillMaxSize().alpha(0.60f)) {
             val cw = size.width / grid.cols
             val ch = size.height / grid.rows
             for (r in 0 until grid.rows) {
@@ -116,9 +116,9 @@ fun TapZonesOverlay(
                     var end = c
                     while (end + 1 < grid.cols && grid[end + 1, r] == action) end++
                     val color = when (action) {
-                        ReaderTapAction.PREV -> PrevZoneColor.copy(alpha = 0.38f)
-                        ReaderTapAction.NEXT -> NextZoneColor.copy(alpha = 0.38f)
-                        ReaderTapAction.MENU -> Color.Black.copy(alpha = 0.12f)
+                        ReaderTapAction.PREV -> previous
+                        ReaderTapAction.NEXT -> colors.primary
+                        ReaderTapAction.MENU -> colors.surface
                     }
                     drawRect(color, Offset(c * cw, r * ch), Size((end - c + 1) * cw + 0.5f, ch + 0.5f))
                     c = end + 1
@@ -126,17 +126,20 @@ fun TapZonesOverlay(
             }
         }
         labels.forEach { (action, fx, fy) ->
-            val maxLabelWidth = if (action == ReaderTapAction.MENU) 180.dp else 96.dp
+            val maxLabelWidth = if (action == ReaderTapAction.MENU) 180.dp else 112.dp
             Text(
                 label(action),
-                color = Color.White,
-                style = MaterialTheme.typography.labelLarge,
+                color = if (action == ReaderTapAction.MENU) colors.onSurface else colors.onPrimaryContainer,
+                style = MaterialTheme.typography.labelMedium,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
-                modifier = Modifier.centerAt(fx, fy)
+                modifier = Modifier.padding(horizontal = 6.dp).centerAt(fx, fy)
                     .widthIn(max = maxLabelWidth)
-                    .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    .background(
+                        if (action == ReaderTapAction.MENU) colors.surfaceContainerHigh else colors.primaryContainer,
+                        RoundedCornerShape(16.dp),
+                    )
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
             )
         }
     }
@@ -147,13 +150,14 @@ fun TapZonesOverlay(
 fun TapZonesDiagram(layout: TapZoneLayout, invertX: Boolean, invertY: Boolean, rtl: Boolean, modifier: Modifier = Modifier, sideFraction: Float = 0.4f) {
     val grid = remember(layout, invertX, invertY, rtl, sideFraction) { ZoneGrid(12, 18, layout, invertX, invertY, rtl, sideFraction) }
     val frame = LocalContentColor.current
+    val accent = MaterialTheme.colorScheme.primary
     Canvas(modifier.size(width = 20.dp, height = 30.dp)) {
         val cw = size.width / grid.cols
         val ch = size.height / grid.rows
         for (r in 0 until grid.rows) for (c in 0 until grid.cols) {
             val color = when (grid[c, r]) {
-                ReaderTapAction.PREV -> PrevZoneColor
-                ReaderTapAction.NEXT -> NextZoneColor
+                ReaderTapAction.PREV -> lerp(frame, accent, 0.45f)
+                ReaderTapAction.NEXT -> accent
                 ReaderTapAction.MENU -> null
             } ?: continue
             drawRect(color, Offset(c * cw, r * ch), Size(cw + 0.5f, ch + 0.5f))

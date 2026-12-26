@@ -590,7 +590,7 @@ fun LibraryScreen(
         (!showBooks && !onlineLoaded) ||
         (bookCount == 0 && (total < 0 || !onlineLoaded))
     val emptyResults = bookCount == 0 && onlineLoaded && onlineTiles.isEmpty() && !shelf && !noBooksCard
-    val drawBehindTopBar = !selecting && (inOnline || (!loading && !fullEmpty && !emptyResults))
+    val drawBehindTopBar = inOnline || (!loading && !fullEmpty && !emptyResults)
     val toolbarBackdrop = rememberHazeState()
     val onlineGrid = rememberLazyGridState()
     val gridState = rememberLazyGridState()
@@ -612,7 +612,7 @@ fun LibraryScreen(
                     awaitPointerEventScope { while (true) awaitPointerEvent() }
                 }
             } else {
-                Modifier.background(MaterialTheme.colorScheme.background)
+                Modifier
             }
             Column(Modifier.fillMaxWidth().then(backdrop)) {
                 AnimatedContent(
@@ -955,7 +955,7 @@ fun LibraryScreen(
                 }
             }
         },
-        snackbarHost = { YomuSnackbarHost(snackbar, backdrop = toolbarBackdrop.takeIf { drawBehindTopBar || selecting }) },
+        snackbarHost = { YomuSnackbarHost(snackbar, backdrop = toolbarBackdrop.takeIf { drawBehindTopBar }) },
     ) { padding ->
         val topInset = if (drawBehindTopBar) padding.calculateTopPadding() else 0.dp
         TopLevelBody(padding, Modifier.fillMaxSize(), drawBehindTopBar = drawBehindTopBar) {
@@ -964,7 +964,7 @@ fun LibraryScreen(
                 onRefresh = { if (!selecting) viewModel.refresh() },
                 state = refreshState,
                 indicatorTopPadding = topInset,
-                modifier = Modifier.fillMaxSize().then(if (drawBehindTopBar || selecting) Modifier.hazeSource(toolbarBackdrop) else Modifier),
+                modifier = Modifier.fillMaxSize().then(if (drawBehindTopBar) Modifier.hazeSource(toolbarBackdrop) else Modifier),
             ) {
                 val emptyPane = Modifier.fillMaxSize().padding(bottom = navBarBottomPadding())
                 val shiftPx = with(LocalDensity.current) { 14.dp.roundToPx() }
@@ -1129,7 +1129,7 @@ fun LibraryScreen(
                 if (bookCount > 0 && !selecting && !inOnline) {
                     OneTimeHint(
                         "library_select", stringResource(R.string.hint_library_select),
-                        Modifier.align(Alignment.BottomCenter).padding(bottom = navBarBottomPadding(64.dp)).widthIn(max = 480.dp),
+                        Modifier.align(Alignment.BottomCenter).padding(bottom = navBarBottomPadding()).widthIn(max = 480.dp),
                     )
                 }
                 // The multi-select gesture is explained where it is first used, not in the general hint.

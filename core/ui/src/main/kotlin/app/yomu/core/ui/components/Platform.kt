@@ -3,11 +3,14 @@ package app.yomu.core.ui.components
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -22,7 +25,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
@@ -140,23 +144,24 @@ val LocalHintStore = staticCompositionLocalOf<HintStore?> { null }
 @Composable
 fun OneTimeHint(key: String, text: String, modifier: Modifier = Modifier, after: String? = null) {
     val store = LocalHintStore.current ?: return
-    var visible by remember { mutableStateOf(false) }
+    var visible by remember(store, key, after) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(key, after) { visible = !store.isShown(key) && (after == null || store.isShown(after)) }
+    LaunchedEffect(store, key, after) { visible = !store.isShown(key) && (after == null || store.isShown(after)) }
     if (!visible) return
-    val shape = MaterialTheme.shapes.large
-    Surface(
-        color = Color.Transparent,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        shadowElevation = 0.dp,
-        shape = shape,
-        modifier = modifier.padding(Dimens.l),
-    ) {
-        Column(Modifier.glassFinish(GlassFinishRole.Dock, shape, GlassBackdrop.AlreadyBlurred).padding(Dimens.l)) {
-            Text(text, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
-            YomuTextButton(onClick = { visible = false; scope.launch(ScreenErrors) { store.markShown(key) } }, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.got_it), color = MaterialTheme.colorScheme.primary)
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier.padding(horizontal = Dimens.l, vertical = Dimens.s)
+            .fillMaxWidth()
+            .glassFinish(GlassFinishRole.Dock, MaterialTheme.shapes.large, GlassBackdrop.Solid)
+            .clickable(role = Role.Button, onClickLabel = stringResource(R.string.got_it)) {
+                visible = false
+                scope.launch(ScreenErrors) { store.markShown(key) }
             }
-        }
+            .heightIn(min = 48.dp)
+            .padding(start = Dimens.l, end = Dimens.m, top = Dimens.m, bottom = Dimens.m),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, Modifier.weight(1f).padding(end = Dimens.m), color = colors.onSurface, style = MaterialTheme.typography.bodyMedium)
+        Icon(ActionIcons.Close, null, Modifier.size(20.dp), tint = colors.primary)
     }
 }

@@ -90,6 +90,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.pluralStringResource
@@ -1511,11 +1512,12 @@ private fun Modifier.sourceRowSize(): Modifier =
 
 @Composable
 private fun InstalledRow(ext: InstalledExtension, onClick: () -> Unit, hidden: Boolean = false, next: String? = null, trailing: @Composable () -> Unit) {
+    val stackActions = LocalDensity.current.fontScale >= 1.3f
     YomuListItem(
         modifier = Modifier.clickable(onClick = onClick).sourceRowSize().alpha(if (hidden) 0.6f else 1f),
         headlineContent = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                Text(ext.name, maxLines = if (LocalSourceView.current.expanded) 2 else 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text(ext.name, maxLines = if (stackActions || LocalSourceView.current.expanded) 2 else 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 WarningBadge(ext.contentWarning)
             }
         },
@@ -1535,13 +1537,14 @@ private fun InstalledRow(ext: InstalledExtension, onClick: () -> Unit, hidden: B
                 )
                 ExtensionStatus.LOADED -> Text(
                     listOfNotNull(installedSummary(ext, next), if (hidden) stringResource(R.string.ext_hidden) else null).joinToString(" · "),
-                    maxLines = 1,
+                    maxLines = if (stackActions) 2 else 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            if (stackActions) Row(Modifier.padding(top = Dimens.xs)) { trailing() }
         },
         leadingContent = if (LocalSourceView.current.logo) {{ ExtIcon(ext) }} else null,
-        trailingContent = { Row(verticalAlignment = Alignment.CenterVertically) { trailing() } },
+        trailingContent = if (stackActions) null else trailing,
     )
 }
 
