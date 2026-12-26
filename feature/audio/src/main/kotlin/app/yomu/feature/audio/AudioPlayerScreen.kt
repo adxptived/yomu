@@ -535,13 +535,15 @@ fun AudioPlayerScreen(
                             }
                         },
                 ) {
-                    Row(
+                    Box(
                         Modifier
                             .fillMaxWidth()
                             .topBarRow(),
-                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        GlassIconButton(onClick = { dismissMotion.play(); onBack() }) {
+                        GlassIconButton(
+                            onClick = { dismissMotion.play(); onBack() },
+                            modifier = Modifier.align(Alignment.CenterStart),
+                        ) {
                             Icon(
                                 Icons.Default.KeyboardArrowDown,
                                 stringResource(CoreR.string.back),
@@ -553,7 +555,9 @@ fun AudioPlayerScreen(
                             )
                         }
                         Column(
-                            Modifier.weight(1f).padding(horizontal = 8.dp),
+                            Modifier
+                                .align(Alignment.Center)
+                                .padding(horizontal = 100.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Box(
@@ -570,6 +574,7 @@ fun AudioPlayerScreen(
                                             book?.title.orEmpty(),
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.SemiBold,
+                                            textAlign = TextAlign.Center,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -581,6 +586,7 @@ fun AudioPlayerScreen(
                                                 compactSub,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                textAlign = TextAlign.Center,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
@@ -596,80 +602,86 @@ fun AudioPlayerScreen(
                                         headerCaption,
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                             }
                         }
-                        GlassIconButton(onClick = addBookmark, enabled = player != null) {
-                            val bookmarkTint by animateColorAsState(
-                                targetValue = if (hasNearbyBookmark) MaterialTheme.colorScheme.primary else LocalContentColor.current,
-                                animationSpec = motionSpec(tween(220, easing = GlassEase)),
-                                label = "audio-top-bookmark-tint",
-                            )
-                            BookmarkAnimatedIcon(
-                                bookmarked = hasNearbyBookmark,
-                                contentDescription = stringResource(R.string.audio_bookmark_add),
-                                tint = bookmarkTint,
-                            )
-                        }
-                        Box {
-                            GlassIconButton(onClick = { more = true }, enabled = player != null) {
-                                MoreActionIcon(expanded = more, contentDescription = stringResource(R.string.audio_more))
+                        Row(
+                            Modifier.align(Alignment.CenterEnd),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            GlassIconButton(onClick = addBookmark, enabled = player != null) {
+                                val bookmarkTint by animateColorAsState(
+                                    targetValue = if (hasNearbyBookmark) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                                    animationSpec = motionSpec(tween(220, easing = GlassEase)),
+                                    label = "audio-top-bookmark-tint",
+                                )
+                                BookmarkAnimatedIcon(
+                                    bookmarked = hasNearbyBookmark,
+                                    contentDescription = stringResource(R.string.audio_bookmark_add),
+                                    tint = bookmarkTint,
+                                )
                             }
-                            YomuDropdownMenu(expanded = more, onDismissRequest = { more = false }) {
-                                YomuMenuItem(
-                                    text = stringResource(R.string.audio_bookmark_add),
-                                    icon = Icons.Default.BookmarkAdd,
-                                    onClick = { more = false; addBookmark() },
-                                )
-                                YomuMenuItem(
-                                    text = stringResource(R.string.audio_history),
-                                    icon = Icons.Default.History,
-                                    onClick = { more = false; sheet = "history" },
-                                )
-                                if (hasChapterNavigation) {
-                                    YomuMenuItem(
-                                        text = stringResource(R.string.audio_chapters),
-                                        icon = Icons.AutoMirrored.Filled.FormatListBulleted,
-                                        onClick = { more = false; sheet = "chapters" },
-                                    )
+                            Box {
+                                GlassIconButton(onClick = { more = true }, enabled = player != null) {
+                                    MoreActionIcon(expanded = more, contentDescription = stringResource(R.string.audio_more))
                                 }
-                                YomuMenuItem(
-                                    text = stringResource(R.string.audio_skip_intervals),
-                                    icon = ActionIcons.Adjust,
-                                    onClick = { more = false; sheet = "skip" },
-                                )
-                                YomuMenuItem(
-                                    text = stringResource(if (isNonBookOrigin(origin)) R.string.audio_metadata_media else R.string.audio_metadata),
-                                    icon = ActionIcons.Edit,
-                                    onClick = { more = false; sheet = "metadata" },
-                                )
-                                linkedEdition?.let { id ->
+                                YomuDropdownMenu(expanded = more, onDismissRequest = { more = false }) {
                                     YomuMenuItem(
-                                        text = stringResource(R.string.audio_linked_open),
+                                        text = stringResource(R.string.audio_bookmark_add),
+                                        icon = Icons.Default.BookmarkAdd,
+                                        onClick = { more = false; addBookmark() },
+                                    )
+                                    YomuMenuItem(
+                                        text = stringResource(R.string.audio_history),
+                                        icon = Icons.Default.History,
+                                        onClick = { more = false; sheet = "history" },
+                                    )
+                                    if (hasChapterNavigation) {
+                                        YomuMenuItem(
+                                            text = stringResource(R.string.audio_chapters),
+                                            icon = Icons.AutoMirrored.Filled.FormatListBulleted,
+                                            onClick = { more = false; sheet = "chapters" },
+                                        )
+                                    }
+                                    YomuMenuItem(
+                                        text = stringResource(R.string.audio_skip_intervals),
+                                        icon = ActionIcons.Adjust,
+                                        onClick = { more = false; sheet = "skip" },
+                                    )
+                                    YomuMenuItem(
+                                        text = stringResource(if (isNonBookOrigin(origin)) R.string.audio_metadata_media else R.string.audio_metadata),
+                                        icon = ActionIcons.Edit,
+                                        onClick = { more = false; sheet = "metadata" },
+                                    )
+                                    linkedEdition?.let { id ->
+                                        YomuMenuItem(
+                                            text = stringResource(R.string.audio_linked_open),
+                                            icon = Icons.AutoMirrored.Filled.MenuBook,
+                                            onClick = { more = false; onOpenLinked(id) },
+                                        )
+                                    }
+                                    YomuMenuItem(
+                                        text = stringResource(if (linkedEdition != null) R.string.audio_linked_change else R.string.audio_linked_link),
                                         icon = Icons.AutoMirrored.Filled.MenuBook,
-                                        onClick = { more = false; onOpenLinked(id) },
+                                        onClick = { more = false; sheet = "link" },
                                     )
-                                }
-                                YomuMenuItem(
-                                    text = stringResource(if (linkedEdition != null) R.string.audio_linked_change else R.string.audio_linked_link),
-                                    icon = Icons.AutoMirrored.Filled.MenuBook,
-                                    onClick = { more = false; sheet = "link" },
-                                )
-                                YomuMenuItem(
-                                    text = stringResource(R.string.audio_skip_silence),
-                                    icon = Icons.Default.GraphicEq,
-                                    selected = player?.skipSilence == true,
-                                    onClick = { more = false; viewModel.toggleSkipSilence() },
-                                )
-                                if (offline != null) {
                                     YomuMenuItem(
-                                        text = stringResource(R.string.audio_offline),
-                                        icon = ActionIcons.Download,
-                                        onClick = { more = false; sheet = "offline" },
+                                        text = stringResource(R.string.audio_skip_silence),
+                                        icon = Icons.Default.GraphicEq,
+                                        selected = player?.skipSilence == true,
+                                        onClick = { more = false; viewModel.toggleSkipSilence() },
                                     )
+                                    if (offline != null) {
+                                        YomuMenuItem(
+                                            text = stringResource(R.string.audio_offline),
+                                            icon = ActionIcons.Download,
+                                            onClick = { more = false; sheet = "offline" },
+                                        )
+                                    }
                                 }
                             }
                         }
