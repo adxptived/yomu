@@ -2,6 +2,31 @@
 
 All notable changes to Yomu are documented in this file. Each version lists what was added, changed and fixed.
 
+## 3.0.6
+
+Personalized on-device recommendations in Catalog, Markdown reading and editing, new document and comic formats, Data Saver mode, a redesigned Audiobook player, and broad speed and reliability upgrades.
+
+### Added
+
+- **For you recommendations** — A new **For you** tab in Catalog suggests titles based on your Library and reading history, computed entirely on your device. Fine-tune what gets recommended in Settings and read the built-in guide anytime.
+- **Markdown reading & built-in editor** — Open `.md` files in the reader or edit them directly in Yomu with a formatting toolbar, Find & Replace, draft saving, live HTML preview with interactive checkboxes, and export to Markdown, EPUB, TXT, or PDF.
+- **More document & comic formats** — Import and read RTF (`.rtf`), OpenDocument Text (`.odt`), and TAR comic archives (`.cbt`) alongside your existing books and manga.
+- **Edit from the radial menu** — Long-press any editable book or comic in Library to jump straight into the editor.
+- **Data Saver mode** — Reduce mobile data usage by limiting background cover refreshes and heavy network activity when Data Saver is turned on.
+
+### Improved
+
+- **Redesigned Audiobook player** — Refreshed layout with a cleaner centered top bar, streamlined playback controls, and smoother audio output switching.
+- **Unified animations & cleaner top bars** — Smoother icon transitions, consistent header alignment, and tidier selection toolbars across Library, Catalog, Reader, and Settings.
+- **Clearer reader hints & tap zones** — Redesigned first-run tap-zone overlay and compact one-time hints that stay out of the way while reading.
+- **Faster scrolling & snappier startup** — Smoother Library and Catalog scrolling, faster batch edits, quicker EPUB highlight rendering, and faster app launch.
+- **Clearer error messages & update notes** — Helpful, plain-language diagnostics when a source or file fails to load, plus cleaner formatting in the in-app Update dialog.
+
+### Fixed
+
+- **More reliable downloads & offline audio** — Improved download queue retries, notification controls, and selective removal of downloaded audiobook tracks.
+- **Audiobookshelf, podcasts & sources** — More dependable Audiobookshelf session refresh, podcast feed updates, catalog browsing, and built-in browser layout.
+
 ## 3.0.5
 
 A major update bringing custom ratings and tier lists, Audiobookshelf sync, expanded catalog sources, and noticeably faster startup and navigation across the app.

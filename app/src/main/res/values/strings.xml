@@ -52,6 +52,13 @@
     <string name="whats_new_title">What\'s new in Yomu</string>
     <string name="whats_new_ok">Got it</string>
     <string name="whats_new_all">All changes</string>
+    <string-array name="whats_new_3_0_6">
+        <item>Discover personalized picks in the new For you tab in Catalog — calculated entirely on your device with customizable settings.</item>
+        <item>Read and edit Markdown files with a built-in editor and preview, plus new support for RTF, ODT, and CBT comic archives.</item>
+        <item>Save mobile data with the new Data Saver mode, and enjoy a redesigned Audiobook player with smoother controls.</item>
+        <item>Faster startup and scrolling across Library and Catalog, cleaner reader hints and tap zones, and more reliable downloads and sources.</item>
+    </string-array>
+
     <string-array name="whats_new_3_0_5">
         <item>Rate titles your way with flexible scales and custom tier lists, and keep favorites synced across Library and Catalog.</item>
         <item>Connect your Audiobookshelf server for two-way listening sync, import Catalog Packs, sign in to password-protected OPDS catalogs, and turn on podcast episode alerts.</item>
