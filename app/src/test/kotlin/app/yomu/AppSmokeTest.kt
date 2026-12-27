@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -253,7 +254,7 @@ class AppSmokeTest {
         compose.awaitNode(wordsTab)
         for ((tab, file, marker) in listOf(
             Triple("Catalog", "04_catalog", "Internet Archive"),
-            Triple("Words", "05_dictionary", "Look up a word"),
+            Triple("Words", "05_dictionary", "Look up or translate"),
             Triple("Settings", "06_settings", "Search settings"),
         )) {
             clickTab(tab)
@@ -519,7 +520,7 @@ class AppSmokeTest {
         moreButton.performTouchInput { click(center) }
         awaitText("Reading tools")
         awaitText("Pages")
-        compose.onNode(hasText("Pages", substring = false) and hasClickAction()).performClick()
+        compose.onNode(hasText("Pages", substring = false) and hasClickAction()).performScrollTo().performClick()
         awaitText("Select pages")
         compose.onNode(hasText("Select pages", substring = false)).performClick()
         compose.onNode(hasText("2", substring = false) and hasClickAction()).performClick()

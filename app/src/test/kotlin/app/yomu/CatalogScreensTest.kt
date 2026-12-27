@@ -712,6 +712,8 @@ class CatalogScreensTest {
 
     @Test
     fun globalSearchOffersAnExplicitLanguageScope() {
+        val sources = GlobalContext.get().get<SourceManager>()
+        runBlocking { sources.ready.first { it } }
         compose.setContent {
             YomuTheme {
                 GlobalSearchScreen(
