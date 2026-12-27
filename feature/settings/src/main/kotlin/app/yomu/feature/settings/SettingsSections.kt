@@ -147,6 +147,7 @@ import app.yomu.feature.reader.manga.MangaPageSettings
 import app.yomu.feature.reader.manga.MangaSettingsUpdate
 import java.text.DateFormat
 import java.util.Date
+import kotlinx.coroutines.launch
 import java.util.Locale
 import app.yomu.core.ui.R as CoreR
 
@@ -1137,6 +1138,14 @@ internal fun ColumnScope.TranslationSection(vm: SettingsViewModel, links: Settin
     val s = vm.settings
     val context = LocalContext.current
     val engine by s.onlineEngine.state()
+    val translationService = org.koin.compose.koinInject<app.yomu.data.translation.TranslationService>()
+    val cacheCount by translationService.observeCacheSize().collectAsStateWithLifecycle(0)
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var testStatus by remember(engine) { mutableStateOf<String?>(null) }
+    var testing by remember(engine) { mutableStateOf(false) }
+    var deeplUsage by remember(engine) { mutableStateOf<String?>(null) }
+    var llmModels by remember(engine) { mutableStateOf<List<String>?>(null) }
+
     SettingsCard {
         ChoicePref(vm, s.translationMode, R.string.set_translation_mode, listOf(
             TranslationMode.OFFLINE_FIRST to stringResource(R.string.set_mode_offline_first),
@@ -1151,24 +1160,141 @@ internal fun ColumnScope.TranslationSection(vm: SettingsViewModel, links: Settin
         ))
         ChoicePref(vm, s.targetLang, R.string.set_target_lang, languageOptions(context, LANGS, R.string.set_system_language))
         ChoicePref(vm, s.sourceLang, R.string.set_source_lang, languageOptions(context, LANGS, R.string.set_auto_detect))
+        ChoicePref(vm, s.ocrLanguage, R.string.set_ocr_language, listOf(
+            "ja" to "日本語", "zh" to "中文", "ko" to "한국어", "latin" to stringResource(R.string.set_ocr_latin),
+        ))
     }
     when (engine) {
-        "deepl" -> SecretPrefRow(vm, s.deeplKey, R.string.set_deepl_key)
-        "libre" -> {
+        "deepl" -> SettingsCard {
+            SecretPrefRow(vm, s.deeplKey, R.string.set_deepl_key)
+            PreferenceItem(
+                stringResource(R.string.set_deepl_usage),
+                deeplUsage,
+                onClick = {
+                    scope.launch {
+                        val u = translationService.fetchDeepLUsage()
+                        deeplUsage = if (u != null) context.getString(R.string.set_deepl_usage_value, u.characterCount, u.characterLimit)
+                        else context.getString(R.string.set_translation_test_fail, "API")
+                    }
+                },
+            )
+            PreferenceItem(
+                stringResource(R.string.set_translation_test),
+                testStatus,
+                enabled = !testing,
+                onClick = {
+                    testing = true
+                    scope.launch {
+                        testStatus = runCatching {
+                            val (ms, res) = translationService.testConnection("deepl")
+                            context.getString(R.string.set_translation_test_ok, ms, res)
+                        }.getOrElse { context.getString(R.string.set_translation_test_fail, it.message ?: it.javaClass.simpleName) }
+                        testing = false
+                    }
+                },
+            )
+        }
+        "libre" -> SettingsCard {
             TextPref(vm, s.libreUrl, R.string.set_libre_url)
             SecretPrefRow(vm, s.libreKey, R.string.set_libre_key)
+            PreferenceItem(
+                stringResource(R.string.set_translation_test),
+                testStatus,
+                enabled = !testing,
+                onClick = {
+                    testing = true
+                    scope.launch {
+                        testStatus = runCatching {
+                            val (ms, res) = translationService.testConnection("libre")
+                            context.getString(R.string.set_translation_test_ok, ms, res)
+                        }.getOrElse { context.getString(R.string.set_translation_test_fail, it.message ?: it.javaClass.simpleName) }
+                        testing = false
+                    }
+                },
+            )
         }
-        "llm" -> {
+        "llm" -> SettingsCard {
+            Column(Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+                Text(stringResource(R.string.set_llm_presets), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val presets = listOf(
+                    Triple("OpenAI", "https://api.openai.com/v1", "gpt-4o-mini"),
+                    Triple("OpenRouter", "https://openrouter.ai/api/v1", "google/gemini-2.5-flash"),
+                    Triple("DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat"),
+                    Triple("Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash"),
+                    Triple("Ollama", "http://127.0.0.1:11434/v1", "qwen2.5:7b"),
+                    Triple("LM Studio", "http://192.168.1.2:1234/v1", "local-model"),
+                )
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+                    verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+                ) {
+                    presets.forEach { (label, url, model) ->
+                        app.yomu.core.ui.components.YomuAssistChip(
+                            onClick = {
+                                vm.set(s.llmUrl, url)
+                                vm.set(s.llmModel, model)
+                            },
+                            label = { Text(label) },
+                        )
+                    }
+                }
+            }
             TextPref(vm, s.llmUrl, R.string.set_llm_url)
             SecretPrefRow(vm, s.llmKey, R.string.set_llm_key)
             TextPref(vm, s.llmModel, R.string.set_llm_model)
+            PreferenceItem(
+                stringResource(R.string.set_llm_load_models),
+                llmModels?.let { if (it.isEmpty()) stringResource(R.string.set_llm_models_empty) else "${it.size}" },
+                onClick = {
+                    scope.launch { llmModels = translationService.fetchLlmModels() }
+                },
+            )
+            llmModels?.takeIf { it.isNotEmpty() }?.let { list ->
+                androidx.compose.foundation.layout.FlowRow(
+                    Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+                    verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+                ) {
+                    list.take(12).forEach { m ->
+                        app.yomu.core.ui.components.YomuAssistChip(
+                            onClick = { vm.set(s.llmModel, m); llmModels = null },
+                            label = { Text(m, maxLines = 1) },
+                        )
+                    }
+                }
+            }
             TextPref(vm, s.llmPrompt, R.string.set_llm_prompt, multiline = true)
+            PreferenceItem(
+                stringResource(R.string.set_translation_test),
+                testStatus,
+                enabled = !testing,
+                onClick = {
+                    testing = true
+                    scope.launch {
+                        testStatus = runCatching {
+                            val (ms, res) = translationService.testConnection("llm")
+                            context.getString(R.string.set_translation_test_ok, ms, res)
+                        }.getOrElse { context.getString(R.string.set_translation_test_fail, it.message ?: it.javaClass.simpleName) }
+                        testing = false
+                    }
+                },
+            )
         }
     }
     Text(stringResource(R.string.set_online_privacy), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs))
     TranslationConsentSettings()
     SettingsCard {
         SwitchPref(vm, s.translationCache, R.string.set_translation_cache)
+        PreferenceItem(
+            stringResource(R.string.set_translation_cache_clear),
+            androidx.compose.ui.res.pluralStringResource(R.plurals.set_translation_cache_entries, cacheCount, cacheCount),
+            enabled = cacheCount > 0,
+            onClick = { scope.launch { translationService.clearCache() } },
+        )
+        PreferenceItem(
+            stringResource(R.string.set_ocr_cache_clear),
+            onClick = { scope.launch { translationService.clearOcrCache() } },
+        )
         SwitchPref(vm, s.modelsWifiOnly, R.string.set_models_wifi)
         PreferenceItem(stringResource(R.string.set_language_packs), stringResource(R.string.set_language_packs_sum), onClick = links.onOpenLanguagePacks, icon = settingIcon(R.string.set_language_packs))
     }
@@ -1219,7 +1345,10 @@ internal fun ColumnScope.TranslationSection(vm: SettingsViewModel, links: Settin
             "TRANSLATION_TO_WORD" to R.string.set_review_translation,
             "CLOZE" to R.string.set_review_cloze,
         ).forEachIndexed { index, (key, label) ->
-            if (index > 0) SettingsDivider()
+            if (index > 0) androidx.compose.material3.HorizontalDivider(
+                modifier = Modifier.padding(horizontal = Dimens.l),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+            )
             val checked = key in modes
             Row(
                 Modifier.fillMaxWidth()
@@ -1244,11 +1373,20 @@ private fun TranslationConsentSettings() {
     val providers = remember { mutableStateOf(consent.approvedProviders()) }
     if (providers.value.isNotEmpty()) {
         PreferenceHeader(stringResource(R.string.set_translation_privacy))
-        providers.value.sorted().forEach { provider ->
-            PreferenceItem(provider, stringResource(R.string.set_translation_revoke), onClick = {
-                consent.revoke(provider)
-                providers.value = consent.approvedProviders()
-            })
+        SettingsCard {
+            providers.value.sorted().forEach { provider ->
+                val displayName = when (provider) {
+                    "google" -> "Google Translate"
+                    "deepl" -> "DeepL"
+                    "libre" -> "LibreTranslate"
+                    "llm" -> stringResource(R.string.set_engine_llm)
+                    else -> provider.replaceFirstChar { it.uppercase() }
+                }
+                PreferenceItem(displayName, stringResource(R.string.set_translation_revoke), onClick = {
+                    consent.revoke(provider)
+                    providers.value = consent.approvedProviders()
+                })
+            }
         }
     }
 }

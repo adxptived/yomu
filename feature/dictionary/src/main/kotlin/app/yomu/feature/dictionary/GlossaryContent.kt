@@ -376,64 +376,97 @@ private fun IndexPanel(
     hits: List<app.yomu.domain.index.IndexedHit>,
     onOpenBook: (Long, Locator?, String) -> Unit,
 ) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
     YomuCard(Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s)) {
-        Column(Modifier.padding(Dimens.m), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(Dimens.xs)) {
-            Text(stringResource(R.string.gloss_index_title), style = MaterialTheme.typography.titleMedium)
-            Text(indexStateLabel(plan), style = MaterialTheme.typography.bodyMedium)
-            if (!enabled) {
-                Text(stringResource(R.string.gloss_index_disabled), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            ExpandVisibility(visible = plan.running && plan.fraction != null) {
-                YomuProgressBar(progress = plan.fraction ?: 0f, modifier = Modifier.fillMaxWidth())
-            }
-            if (estimateSections > 0) {
-                Text(stringResource(R.string.gloss_index_estimate, estimateBooks, estimateSections), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (enabled) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                    if (!plan.running) {
-                        YomuSecondaryButton(onClick = { viewModel.estimate() }) {
-                            Text(stringResource(R.string.gloss_index_estimate_btn))
-                        }
-                        GlassButton(onClick = { viewModel.rebuild() }, accent = true) {
-                            Text(stringResource(R.string.gloss_index_rebuild))
-                        }
-                    } else {
-                        YomuSecondaryButton(onClick = { viewModel.cancel() }) { Text(stringResource(R.string.gloss_index_cancel)) }
-                    }
+        Column(Modifier.padding(Dimens.m), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.gloss_index_title), style = MaterialTheme.typography.titleSmall)
+                    Text(indexStateLabel(plan), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-            } else if (plan.running) {
-                YomuSecondaryButton(onClick = { viewModel.cancel() }) { Text(stringResource(R.string.gloss_index_cancel)) }
+                Icon(
+                    if (expanded) Icons.Default.Remove else Icons.Default.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-            ExpandVisibility(visible = enabled) {
-                Column {
-                    SearchField(
-                        query = searchQuery,
-                        onQueryChange = { viewModel.searchQuery.value = it },
-                        placeholder = stringResource(R.string.gloss_index_search),
-                        onSearch = { viewModel.searchIndexed() },
-                        modifier = Modifier.fillMaxWidth().padding(top = Dimens.s),
-                    )
-                    // Never call a heading search "fulltext": say what is actually searchable.
-                    if (IndexPlans.searchKind(enabled, plan) == TextSearchKind.HEADING) {
-                        Text(stringResource(R.string.gloss_index_heading_only), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    } else if (hits.isNotEmpty()) {
-                        Text(stringResource(R.string.gloss_index_results), style = MaterialTheme.typography.titleSmall)
-                        hits.take(20).forEach { hit ->
-                            YomuListItem(
-                                headlineContent = { Text(hit.text, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                                supportingContent = {
-                                    Text(
-                                        if (hit.key.startsWith("O:") || hit.key.startsWith("T:")) {
-                                            stringResource(R.string.gloss_index_open_saved)
-                                        } else {
-                                            stringResource(R.string.gloss_index_source, hit.source)
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                    )
-                                },
-                                                                modifier = Modifier.clickable { onOpenBook(hit.bookId, null, "i:${hit.key}") },
+            ExpandVisibility(visible = expanded || plan.running) {
+                Column(verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+                    if (!enabled) {
+                        Text(stringResource(R.string.gloss_index_disabled), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    ExpandVisibility(visible = plan.running && plan.fraction != null) {
+                        YomuProgressBar(progress = plan.fraction ?: 0f, modifier = Modifier.fillMaxWidth())
+                    }
+                    if (estimateSections > 0) {
+                        val booksStr = androidx.compose.ui.res.pluralStringResource(R.plurals.gloss_index_books, estimateBooks, estimateBooks)
+                        val piecesStr = androidx.compose.ui.res.pluralStringResource(R.plurals.gloss_index_pieces, estimateSections, estimateSections)
+                        Text(
+                            stringResource(R.string.gloss_index_estimate, booksStr, piecesStr),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (enabled) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
+                            if (!plan.running) {
+                                app.yomu.core.ui.components.YomuAssistChip(
+                                    onClick = { viewModel.estimate() },
+                                    label = { Text(stringResource(R.string.gloss_index_estimate_btn)) },
+                                )
+                                app.yomu.core.ui.components.YomuAssistChip(
+                                    onClick = { viewModel.rebuild() },
+                                    label = { Text(stringResource(R.string.gloss_index_rebuild)) },
+                                )
+                            } else {
+                                app.yomu.core.ui.components.YomuAssistChip(
+                                    onClick = { viewModel.cancel() },
+                                    label = { Text(stringResource(R.string.gloss_index_cancel)) },
+                                )
+                            }
+                        }
+                    } else if (plan.running) {
+                        app.yomu.core.ui.components.YomuAssistChip(
+                            onClick = { viewModel.cancel() },
+                            label = { Text(stringResource(R.string.gloss_index_cancel)) },
+                        )
+                    }
+                    ExpandVisibility(visible = enabled) {
+                        Column {
+                            SearchField(
+                                query = searchQuery,
+                                onQueryChange = { viewModel.searchQuery.value = it },
+                                placeholder = stringResource(R.string.gloss_index_search),
+                                onSearch = { viewModel.searchIndexed() },
+                                modifier = Modifier.fillMaxWidth().padding(top = Dimens.s),
                             )
+                            // Never call a heading search "fulltext": say what is actually searchable.
+                            if (IndexPlans.searchKind(enabled, plan) == TextSearchKind.HEADING) {
+                                Text(stringResource(R.string.gloss_index_heading_only), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else if (hits.isNotEmpty()) {
+                                Text(stringResource(R.string.gloss_index_results), style = MaterialTheme.typography.titleSmall)
+                                hits.take(20).forEach { hit ->
+                                    YomuListItem(
+                                        headlineContent = { Text(hit.text, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                                        supportingContent = {
+                                            Text(
+                                                if (hit.key.startsWith("O:") || hit.key.startsWith("T:")) {
+                                                    stringResource(R.string.gloss_index_open_saved)
+                                                } else {
+                                                    stringResource(R.string.gloss_index_source, hit.source)
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                            )
+                                        },
+                                        modifier = Modifier.clickable { onOpenBook(hit.bookId, null, "i:${hit.key}") },
+                                    )
+                                }
+                            }
                         }
                     }
                 }

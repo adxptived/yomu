@@ -998,6 +998,7 @@ private fun issueText(i: Issue): String {
 @Composable
 private fun TranslateDialog(viewModel: EditorViewModel, s: EpubState, preselected: Set<String>?, onDismiss: () -> Unit) {
     var target by remember { mutableStateOf("") }
+    var langMenu by remember { mutableStateOf(false) }
     var bilingual by remember { mutableStateOf(true) }
     var inDraft by remember { mutableStateOf(preselected != null) }
     var chosen by remember { mutableStateOf(preselected.orEmpty().filterTo(LinkedHashSet()) { p -> s.chapters.any { it.path == p } }) }
@@ -1019,7 +1020,29 @@ private fun TranslateDialog(viewModel: EditorViewModel, s: EpubState, preselecte
         title = { Text(stringResource(R.string.editor_translate)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlassTextField(target, { target = it }, label = { Text(stringResource(R.string.editor_translate_target)) }, modifier = Modifier.fillMaxWidth())
+                Box {
+                    val display = java.util.Locale.forLanguageTag(target).getDisplayLanguage(java.util.Locale.getDefault())
+                        .replaceFirstChar { it.titlecase(java.util.Locale.getDefault()) }.ifBlank { target }
+                    app.yomu.core.ui.components.YomuAssistChip(
+                        onClick = { langMenu = true },
+                        label = { Text(stringResource(R.string.editor_translate_target) + ": " + display) },
+                    )
+                    app.yomu.core.ui.components.YomuDropdownMenu(
+                        expanded = langMenu,
+                        onDismissRequest = { langMenu = false },
+                        modifier = Modifier.heightIn(max = 320.dp),
+                    ) {
+                        app.yomu.domain.translation.CommonLanguages.forEach { code ->
+                            val label = java.util.Locale.forLanguageTag(code).getDisplayLanguage(java.util.Locale.getDefault())
+                                .replaceFirstChar { it.titlecase(java.util.Locale.getDefault()) }.ifBlank { code }
+                            app.yomu.core.ui.components.YomuMenuItem(
+                                text = label,
+                                selected = target == code,
+                                onClick = { target = code; langMenu = false },
+                            )
+                        }
+                    }
+                }
                 Row(Modifier.toggleable(value = bilingual, role = Role.Switch) { bilingual = it }, verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.editor_translate_bilingual), modifier = Modifier.weight(1f))
                     YomuSwitch(bilingual, null)

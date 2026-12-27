@@ -4,9 +4,15 @@ import app.yomu.domain.model.SrsState
 import kotlin.math.max
 import kotlin.math.roundToInt
 
+enum class ReviewGrade(val quality: Int) {
+    AGAIN(1),
+    HARD(3),
+    GOOD(4),
+    EASY(5),
+}
+
 /**
- * SuperMemo-2 scheduler. "Know" maps to quality 4, "don't know" to quality 1.
- * Intervals: 1 day, 6 days, then previous * ease.
+ * SuperMemo-2 scheduler. Supports both 2-button ("Know"/"Don't know") and 4-grade (Again/Hard/Good/Easy) reviews.
  */
 object Sm2 {
     const val DAY_MS = 86_400_000L
@@ -26,14 +32,23 @@ object Sm2 {
             )
         } else {
             val reps = state.repetitions + 1
-            val interval = when (reps) {
+            val baseInterval = when (reps) {
                 1 -> 1
                 2 -> 6
                 else -> (state.intervalDays * ease).roundToInt().coerceAtLeast(1)
             }
+            val interval = when (quality) {
+                3 -> max(1, (baseInterval * 0.8).roundToInt())
+                5 -> max(baseInterval + 1, (baseInterval * 1.3).roundToInt())
+                else -> baseInterval
+            }
             state.copy(repetitions = reps, intervalDays = interval, ease = ease, dueAt = now + interval * DAY_MS, lastReviewedAt = now)
         }
     }
+
+    fun review(state: SrsState, grade: ReviewGrade, now: Long): SrsState = review(state, grade.quality, now)
+
+    fun previewIntervalDays(state: SrsState, grade: ReviewGrade): Int = review(state, grade.quality, 0L).intervalDays
 
     fun qualityFor(knew: Boolean) = if (knew) 4 else 1
 

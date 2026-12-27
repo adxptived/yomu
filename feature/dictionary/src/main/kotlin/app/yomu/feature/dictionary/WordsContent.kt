@@ -13,18 +13,32 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import coil3.compose.AsyncImage
+import java.io.File
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -43,8 +57,13 @@ import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.SortByAlpha
 import androidx.compose.material.icons.outlined.Spellcheck
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.text.font.FontStyle
 import app.yomu.core.ui.components.MoreActionIcon
+import app.yomu.core.ui.components.YomuAssistChip
 import app.yomu.core.ui.components.YomuProgressBar
 import app.yomu.core.ui.components.YomuListItem
 import androidx.compose.material3.MaterialTheme
@@ -130,6 +149,7 @@ fun WordSort.label(): Int = when (this) {
 fun WordsContent(
     viewModel: WordsViewModel,
     onOpenBook: (Long, Locator?, String) -> Unit,
+    onStartReview: () -> Unit = {},
     topInset: Dp = 0.dp,
 ) {
     val items by viewModel.items.collectAsStateWithLifecycle()
@@ -140,6 +160,8 @@ fun WordsContent(
     val sort by viewModel.sort.collectAsStateWithLifecycle()
     val bookFilter by viewModel.bookFilter.collectAsStateWithLifecycle()
     val booksWithWords by viewModel.booksWithWords.collectAsStateWithLifecycle()
+    val dueCount by viewModel.dueCount.collectAsStateWithLifecycle()
+    val levelCounts by viewModel.levelCounts.collectAsStateWithLifecycle()
     val selection by viewModel.selection.collectAsStateWithLifecycle()
     val filtered = query.isNotBlank() || tag != null || level != LevelFilter.ALL || bookFilter != null
     val clearFilters = {
@@ -295,35 +317,43 @@ fun WordsContent(
                         GlassIconButton(onClick = { menu = true }) { MoreActionIcon(expanded = menu, contentDescription = stringResource(UiR.string.more)) }
                         YomuDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             if (!incognito) {
-                                listOf(
-                                    WordFormat.ANKI_APKG to R.string.words_export_apkg,
-                                    WordFormat.ANKI_TSV to R.string.words_export_anki,
-                                    WordFormat.CSV to R.string.words_export_csv,
-                                    WordFormat.QUIZLET to R.string.words_export_quizlet,
-                                    WordFormat.JSON to R.string.words_export_json,
-                                    WordFormat.MARKDOWN to R.string.words_export_md,
-                                ).forEach { (f, titleRes) ->
-                                    YomuMenuItem(
-                                        text = stringResource(titleRes),
-                                        icon = Icons.Default.FileDownload,
-                                        onClick = {
-                                            menu = false
-                                            val name = when (f) {
-                                                WordFormat.ANKI_TSV -> "yomu-words-anki"
-                                                WordFormat.QUIZLET -> "yomu-words-quizlet"
-                                                else -> "yomu-words"
-                                            }
-                                            exporters.getValue(f).launch("$name.${f.extension}")
-                                        },
-                                    )
-                                }
                                 YomuMenuItem(
                                     text = stringResource(R.string.words_send_ankidroid),
                                     icon = Icons.AutoMirrored.Filled.OpenInNew,
                                     onClick = { menu = false; viewModel.sendToAnkiDroid() },
                                 )
+                                YomuMenuItem(
+                                    text = stringResource(R.string.words_export_apkg),
+                                    icon = Icons.Default.FileDownload,
+                                    onClick = { menu = false; exporters.getValue(WordFormat.ANKI_APKG).launch("yomu-words.apkg") },
+                                )
+                                YomuMenuItem(
+                                    text = stringResource(R.string.words_export_anki),
+                                    icon = Icons.Default.FileDownload,
+                                    onClick = { menu = false; exporters.getValue(WordFormat.ANKI_TSV).launch("yomu-words-anki.tsv") },
+                                )
+                                HorizontalDivider(
+                                    Modifier.padding(vertical = Dimens.xs),
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                                )
                             }
-                            YomuMenuItem(text = stringResource(R.string.words_import_csv), icon = Icons.Default.FileUpload, onClick = { menu = false; importCsv.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "*/*")) })
+                            YomuMenuItem(
+                                text = stringResource(R.string.words_add),
+                                icon = ActionIcons.Add,
+                                onClick = { menu = false; editing = Word(term = "") },
+                            )
+                            if (!incognito) {
+                                YomuMenuItem(
+                                    text = stringResource(R.string.words_export),
+                                    icon = Icons.Default.FileDownload,
+                                    onClick = { menu = false; exportDialog = true },
+                                )
+                            }
+                            YomuMenuItem(
+                                text = stringResource(R.string.words_import_csv),
+                                icon = Icons.Default.FileUpload,
+                                onClick = { menu = false; importCsv.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "*/*")) },
+                            )
                         }
                     }
                 }
@@ -345,33 +375,127 @@ fun WordsContent(
                     title = stringResource(if (filtered) R.string.words_no_results else R.string.words_empty_title),
                     message = if (filtered) null else stringResource(R.string.words_empty_text),
                     icon = Icons.Outlined.Spellcheck,
-                    actionLabel = if (filtered) stringResource(UiR.string.clear) else null,
-                    onAction = if (filtered) clearFilters else null,
+                    actionLabel = stringResource(if (filtered) UiR.string.clear else R.string.words_add),
+                    onAction = if (filtered) clearFilters else ({ editing = Word(term = "") }),
                 )
                 is UiState.Error -> ErrorState(s.error, onRetry = viewModel::retry)
-                is UiState.Data -> LazyColumn(contentPadding = PaddingValues(top = if (headerVisible) 0.dp else topInset, bottom = navBarBottomPadding(88.dp))) {
+                is UiState.Data -> LazyColumn(
+                    contentPadding = PaddingValues(top = if (headerVisible) Dimens.xs else topInset, bottom = navBarBottomPadding(88.dp)),
+                    verticalArrangement = Arrangement.spacedBy(Dimens.s),
+                ) {
+                    if (selection.isEmpty() && !filtered) {
+                        item(key = "review-summary-card") {
+                            Surface(
+                                shape = MaterialTheme.shapes.large,
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
+                            ) {
+                                Column(
+                                    Modifier.padding(Dimens.l),
+                                    verticalArrangement = Arrangement.spacedBy(Dimens.s),
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.m)) {
+                                        Icon(Icons.Default.School, null, tint = MaterialTheme.colorScheme.primary)
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(
+                                                pluralStringResource(R.plurals.review_due, dueCount, dueCount),
+                                                style = MaterialTheme.typography.titleSmall,
+                                            )
+                                            Text(
+                                                stringResource(
+                                                    R.string.words_stats_summary,
+                                                    levelCounts.first,
+                                                    levelCounts.second,
+                                                    levelCounts.third,
+                                                ),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                                        verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+                                    ) {
+                                        YomuAssistChip(
+                                            onClick = onStartReview,
+                                            leadingIcon = { Icon(Icons.Default.School, null, Modifier.size(18.dp)) },
+                                            label = { Text(stringResource(R.string.review_title)) },
+                                        )
+                                        if (!incognito) {
+                                            YomuAssistChip(
+                                                onClick = viewModel::sendToAnkiDroid,
+                                                leadingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, null, Modifier.size(18.dp)) },
+                                                label = { Text(stringResource(R.string.words_anki_quick)) },
+                                            )
+                                        }
+                                        YomuAssistChip(
+                                            onClick = { editing = Word(term = "") },
+                                            leadingIcon = { Icon(ActionIcons.Add, null, Modifier.size(18.dp)) },
+                                            label = { Text(stringResource(R.string.words_add)) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                     items(s.value, key = { it.id }) { w ->
                         val selected = w.id in selection
                         SwipeActionsBox(
-                            modifier = motionItem(),
+                            modifier = motionItem().padding(horizontal = Dimens.l),
                             end = SwipeAction.destructive(stringResource(UiR.string.delete)) { viewModel.delete(setOf(w.id)) },
                             enabled = selection.isEmpty(),
                         ) {
-                            YomuListItem(
-                                containerColor = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
-                                headlineContent = { Text(w.term, maxLines = 1) },
-                                supportingContent = {
-                                    Column {
-                                        (w.translation ?: w.definition)?.let { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-                                        w.context?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                                    }
+                            Surface(
+                                shape = MaterialTheme.shapes.large,
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.065f)
                                 },
-                                trailingContent = { LevelIndicator(w.level) },
-                                modifier = Modifier.combinedClickable(
-                                    onClick = { if (selection.isNotEmpty()) viewModel.toggleSelect(w.id) else editing = w },
-                                    onLongClick = { viewModel.toggleSelect(w.id) },
-                                ),
-                            )
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                YomuListItem(
+                                    shape = androidx.compose.ui.graphics.RectangleShape,
+                                    containerColor = Color.Transparent,
+                                    leadingContent = w.imagePath?.let { path ->
+                                        {
+                                            AsyncImage(
+                                                model = File(path),
+                                                contentDescription = w.term,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .size(48.dp)
+                                                    .clip(RoundedCornerShape(10.dp)),
+                                            )
+                                        }
+                                    },
+                                    headlineContent = {
+                                        Text(w.term, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    },
+                                    supportingContent = {
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            (w.translation ?: w.definition)?.let {
+                                                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                            }
+                                            w.context?.let {
+                                                Text(
+                                                    it,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    style = MaterialTheme.typography.bodySmall.copy(fontStyle = FontStyle.Italic),
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                    },
+                                    trailingContent = { LevelIndicator(w.level) },
+                                    modifier = Modifier.combinedClickable(
+                                        onClick = { if (selection.isNotEmpty()) viewModel.toggleSelect(w.id) else editing = w },
+                                        onLongClick = { viewModel.toggleSelect(w.id) },
+                                    ),
+                                )
+                            }
                         }
                     }
                 }
@@ -382,6 +506,7 @@ fun WordsContent(
     editing?.let { w ->
         WordEditDialog(
             word = w,
+            onPickImage = viewModel::saveWordImage,
             onSave = { viewModel.update(it); editing = null },
             onReset = { viewModel.resetProgress(w); editing = null },
             onOpenBook = if (w.bookId != null) ({ editing = null; onOpenBook(w.bookId!!, w.locator, "w:${w.id}:${w.createdAt}") }) else null,
@@ -412,30 +537,78 @@ fun WordsContent(
     }
 }
 
-/** Five-step knowledge meter. The level is also written as text, colour is not the only signal. */
+/** Five-step knowledge meter with color-coded stage badge and matching-width progress bar. */
 @Composable
 fun LevelIndicator(level: Int) {
+    val colors = MaterialTheme.colorScheme
+    val (bg, fg) = when {
+        level >= 4 -> colors.secondaryContainer to colors.onSecondaryContainer
+        level >= 1 -> colors.tertiaryContainer to colors.onTertiaryContainer
+        else -> colors.primaryContainer.copy(alpha = 0.7f) to colors.onPrimaryContainer
+    }
     val label = stringResource(R.string.words_level_value, level)
-    Column(horizontalAlignment = Alignment.End) {
-        YomuProgressBar(progress = level / 5f, modifier = Modifier.size(width = 48.dp, height = 6.dp))
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Column(
+        modifier = Modifier.width(IntrinsicSize.Max),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Surface(shape = RoundedCornerShape(50), color = bg, modifier = Modifier.fillMaxWidth()) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelSmall,
+                color = fg,
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+            )
+        }
+        YomuProgressBar(progress = level / 5f, modifier = Modifier.fillMaxWidth().height(5.dp))
     }
 }
 
 @Composable
-private fun WordEditDialog(word: Word, onSave: (Word) -> Unit, onReset: () -> Unit, onOpenBook: (() -> Unit)?, onDelete: () -> Unit, onDismiss: () -> Unit) {
-    val context = LocalContext.current
+private fun WordEditDialog(
+    word: Word,
+    onPickImage: suspend (android.net.Uri) -> String?,
+    onSave: (Word) -> Unit,
+    onReset: () -> Unit,
+    onOpenBook: (() -> Unit)?,
+    onDelete: () -> Unit,
+    onDismiss: () -> Unit,
+) {
     val incognito = LocalIncognito.current
+    val scope = rememberCoroutineScope()
     var term by rememberSaveable { mutableStateOf(word.term) }
     var translation by rememberSaveable { mutableStateOf(word.translation.orEmpty()) }
     var definition by rememberSaveable { mutableStateOf(word.definition.orEmpty()) }
     var contextText by rememberSaveable { mutableStateOf(word.context.orEmpty()) }
     var tags by rememberSaveable { mutableStateOf(word.tags.joinToString(", ")) }
+    var imagePath by rememberSaveable { mutableStateOf(word.imagePath) }
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            scope.launch { onPickImage(uri)?.let { imagePath = it } }
+        }
+    }
+    val isNew = word.id == 0L
     YomuDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.words_edit)) },
+        title = { Text(stringResource(if (isNew) R.string.words_add else R.string.words_edit)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
+                imagePath?.let { path ->
+                    WordImagePreview(path = path, contentDescription = term, maxHeight = 200.dp)
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.s), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+                    YomuAssistChip(
+                        onClick = { imagePicker.launch("image/*") },
+                        leadingIcon = { Icon(Icons.Outlined.AddPhotoAlternate, null, Modifier.size(18.dp)) },
+                        label = { Text(stringResource(if (imagePath == null) R.string.words_add_image else R.string.words_change_image)) },
+                    )
+                    if (imagePath != null) {
+                        YomuTextButton(onClick = { imagePath = null }) {
+                            Text(stringResource(R.string.words_remove_image), color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
                 GlassTextField(term, { term = it }, label = { Text(stringResource(R.string.words_term)) }, modifier = Modifier.fillMaxWidth())
                 GlassTextField(translation, { translation = it }, singleLine = false, label = { Text(stringResource(R.string.words_translation)) }, modifier = Modifier.fillMaxWidth())
                 GlassTextField(definition, { definition = it }, singleLine = false, label = { Text(stringResource(R.string.words_definition)) }, modifier = Modifier.fillMaxWidth())
@@ -455,8 +628,10 @@ private fun WordEditDialog(word: Word, onSave: (Word) -> Unit, onReset: () -> Un
                         )
                     }
                     if (onOpenBook != null) YomuTextButton(onClick = onOpenBook) { Text(stringResource(R.string.words_open_book)) }
-                    YomuTextButton(onClick = onReset) { Text(stringResource(R.string.words_reset)) }
-                    YomuTextButton(onClick = onDelete) { Text(stringResource(UiR.string.delete), color = MaterialTheme.colorScheme.error) }
+                    if (!isNew) {
+                        YomuTextButton(onClick = onReset) { Text(stringResource(R.string.words_reset)) }
+                        YomuTextButton(onClick = onDelete) { Text(stringResource(UiR.string.delete), color = MaterialTheme.colorScheme.error) }
+                    }
                 }
             }
         },
@@ -469,12 +644,71 @@ private fun WordEditDialog(word: Word, onSave: (Word) -> Unit, onReset: () -> Un
                         definition = definition.trim().ifBlank { null },
                         context = contextText.trim().ifBlank { null },
                         tags = tags.split(',').map { it.trim() }.filter { it.isNotEmpty() },
+                        imagePath = imagePath,
                     ),
                 )
             }) { Text(stringResource(UiR.string.save)) }
         },
         dismissButton = { YomuSecondaryButton(onClick = onDismiss) { Text(stringResource(UiR.string.cancel)) } },
     )
+}
+
+/** Full-frame word image preview (no cropping) with tap-to-view fullscreen dialog. */
+@Composable
+internal fun WordImagePreview(
+    path: String,
+    contentDescription: String,
+    maxHeight: Dp = 220.dp,
+    modifier: Modifier = Modifier,
+) {
+    var fullscreen by remember(path) { mutableStateOf(false) }
+    val shape = RoundedCornerShape(16.dp)
+    Surface(
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f),
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(max = maxHeight)
+            .clip(shape)
+            .clickable { fullscreen = true },
+    ) {
+        AsyncImage(
+            model = File(path),
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = maxHeight),
+        )
+    }
+    if (fullscreen) {
+        Dialog(
+            onDismissRequest = { fullscreen = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.92f))
+                    .clickable { fullscreen = false }
+                    .padding(Dimens.l),
+                contentAlignment = Alignment.Center,
+            ) {
+                AsyncImage(
+                    model = File(path),
+                    contentDescription = contentDescription,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                GlassIconButton(
+                    onClick = { fullscreen = false },
+                    modifier = Modifier.align(Alignment.TopEnd).padding(top = Dimens.xl),
+                ) {
+                    Icon(ActionIcons.Close, stringResource(UiR.string.close))
+                }
+            }
+        }
+    }
 }
 
 /** Formats of the word export, the Anki deck first. */

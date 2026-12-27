@@ -26,7 +26,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         RecSignalSnapshotEntity::class, RecImpressionEntity::class, RecCandidatePoolEntity::class,
         RecSemanticVectorEntity::class,
     ],
-    version = 26,
+    version = 27,
     exportSchema = true,
 )
 abstract class YomuDatabase : RoomDatabase() {
@@ -564,6 +564,13 @@ abstract class YomuDatabase : RoomDatabase() {
             }
         }
 
+        /** 26 → 27: optional image attachment path on saved words (Anki-style cards). */
+        val MIGRATION_26_27 = object : Migration(26, 27) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `words` ADD COLUMN `imagePath` TEXT DEFAULT NULL")
+            }
+        }
+
         val MIGRATIONS: Array<Migration> =
             arrayOf(
                 MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
@@ -571,6 +578,7 @@ abstract class YomuDatabase : RoomDatabase() {
                 MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19,
                 MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25,
                 MIGRATION_25_26,
+                MIGRATION_26_27,
             )
     }
 }

@@ -24,10 +24,41 @@
     <string name="packs_delete_title">Delete %1$s?</string>
     <string name="packs_delete_text">The pack will be removed from the device. You can download it again later.</string>
     <string name="tr_consent_title">Allow cloud translation?</string>
-    <string name="tr_consent_details">%1$s → %2$s · %3$d segments · %4$d characters</string>
+    <string name="tr_consent_details">%1$s → %2$s · %3$s · %4$s</string>
+    <plurals name="tr_consent_segments">
+        <item quantity="one">%1$d segment</item>
+        <item quantity="other">%1$d segments</item>
+    </plurals>
+    <plurals name="tr_consent_chars">
+        <item quantity="one">%1$d character</item>
+        <item quantity="other">%1$d characters</item>
+    </plurals>
+    <string name="tr_consent_sample_label">Sample to be sent</string>
     <string name="tr_consent_sample">Sample to be sent: %1$s</string>
     <string name="tr_consent_links">Hide links and email addresses</string>
     <string name="tr_consent_numbers">Hide long numbers</string>
     <string name="tr_consent_approve">Allow and translate</string>
     <string name="tr_consent_decline">Do not send</string>
+    <string name="tr_consent_download_offline">Download offline pack instead</string>
+    <string name="tr_same_language">Source and target languages are the same. Pick another target language.</string>
+    <string name="tr_quota_exceeded">Translation quota exceeded. Check your plan or switch engine.</string>
+    <string name="tr_missing_models_named">Offline packs needed: %1$s</string>
+    <string name="tr_source_label">Original</string>
+    <string name="tr_edit_source">Edit original</string>
+    <string name="tr_input_hint">Enter text to translate…</string>
+    <string name="tr_translate_action">Translate</string>
+    <string name="tr_show_more">Show more</string>
+    <string name="tr_show_less">Show less</string>
+    <string name="tr_add_glossary">Add to glossary</string>
+    <string name="tr_offline_ready">Offline</string>
+    <string name="packs_search">Search languages</string>
+    <string name="packs_recommended">Recommended</string>
+    <string name="packs_downloaded_size">Downloaded (%1$d) · ≈ %2$d MB</string>
+    <string name="packs_downloaded_exact">Downloaded (%1$d) · %2$s</string>
+    <string name="packs_ready_size">Ready offline · %1$s</string>
+    <string name="packs_selected">%1$d selected</string>
+    <string name="packs_delete_multi_title">Delete %1$d language packs?</string>
+    <string name="packs_delete_multi_text">Selected packs (%1$s) will be removed from the device. You can download them again later.</string>
+    <string name="packs_download_selected">Download selected</string>
+    <string name="packs_delete_selected">Delete selected</string>
 </resources>

@@ -262,13 +262,13 @@ class BookDetailsViewModel(
     }
 
     /** [chapters] (indexes of the reading order) limits the translation to them; null translates the whole book. */
-    fun translateBook(target: String, bilingual: Boolean, chapters: Set<Int>? = null) {
+    fun translateBook(target: String, bilingual: Boolean, chapters: Set<Int>? = null, engineId: String? = null) {
         viewModelScope.launch(ScreenErrors) {
             try {
-                bookTranslator.preflightConsent(bookId, target, null, chapters)
-                BookTranslationWorker.start(context, bookId, target, bilingual, null, chapters)
+                bookTranslator.preflightConsent(bookId, target, engineId, chapters)
+                BookTranslationWorker.start(context, bookId, target, bilingual, engineId, chapters)
             } catch (required: CloudConsentRequired) {
-                retryAfterConsent = { translateBook(target, bilingual, chapters) }
+                retryAfterConsent = { translateBook(target, bilingual, chapters, engineId) }
                 _pendingConsent.value = required.request
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -280,6 +280,11 @@ class BookDetailsViewModel(
 
     /** The book's chapters for choosing what to translate (empty when the file cannot be read). */
     suspend fun translationChapters(): List<BookTranslator.Chapter> = runCatching { bookTranslator.chapters(bookId) }.getOrDefault(emptyList())
+
+    suspend fun translationEstimate(chapters: Set<Int>?): BookTranslator.Estimate =
+        runCatching { bookTranslator.estimate(bookId, chapters) }.getOrDefault(BookTranslator.Estimate(0, 0))
+
+    fun translationEngines(): List<Pair<String, String>> = translation.engines.map { it.id to it.displayName }
 
     /** Intent that shares the original file (app copy through the FileProvider, SAF links directly). */
     suspend fun shareIntent(): Intent? = withContext(Dispatchers.IO) {

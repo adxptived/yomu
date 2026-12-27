@@ -232,21 +232,31 @@ object WordExporter {
     )
 
     /** The deck written as .apkg (see `AnkiPackageWriter` in the data layer). */
-    fun ankiDeck(words: List<Word>, name: String = "Yomu"): AnkiDeck = AnkiDeck(
-        name, AnkiNoteType.WORD,
-        words.map { w ->
+    fun ankiDeck(words: List<Word>, name: String = "Yomu"): AnkiDeck {
+        val media = LinkedHashMap<String, String>()
+        val notes = words.mapIndexed { idx, w ->
+            val imgTag = w.imagePath?.takeIf { it.isNotBlank() }?.let { path ->
+                val ext = path.substringAfterLast('.', "jpg").lowercase().takeIf { it in setOf("jpg", "jpeg", "png", "webp") } ?: "jpg"
+                val fileName = "yomu_w_${if (w.id != 0L) w.id else idx}.$ext"
+                media[fileName] = path
+                "<div class=\"img\"><img src=\"$fileName\"></div>"
+            }.orEmpty()
+            val meaning = listOfNotNull(w.translation, w.definition)
+                .filter { it.isNotBlank() }
+                .joinToString("<br>") { AnkiText.esc(it) } + imgTag
             AnkiNote(
                 key = "w:${w.lang.orEmpty()}:${w.term.lowercase()}",
                 fields = listOf(
                     AnkiText.esc(w.term),
-                    listOfNotNull(w.translation, w.definition).filter { it.isNotBlank() }.joinToString("<br>") { AnkiText.esc(it) },
+                    meaning,
                     w.context?.let { AnkiText.withBold(it, w.term) }.orEmpty(),
                     w.bookTitle?.let(AnkiText::esc).orEmpty(),
                 ),
                 tags = AnkiText.tags(w.tags),
             )
-        },
-    )
+        }
+        return AnkiDeck(name, AnkiNoteType.WORD, notes, media)
+    }
 
     fun export(words: List<Word>, format: WordFormat): String = when (format) {
         WordFormat.ANKI_APKG -> throw IllegalArgumentException("An Anki package is binary: use ankiDeck() and the package writer")
@@ -282,9 +292,15 @@ object WordExporter {
             appendLine("#html:true")
             appendLine("#tags column:3")
             words.forEach { w ->
-                val back = listOfNotNull(w.translation, w.definition, w.context?.let { "<i>${it.replace(w.term, "<b>${w.term}</b>")}</i>" })
-                    .joinToString("<br>")
-                appendLine(listOf(w.term, back, (w.tags + "yomu").joinToString(" ")).joinToString("\t") { it.replace('\t', ' ').replace('\n', ' ') })
+                val back = listOfNotNull(
+                    w.translation?.takeIf { it.isNotBlank() }?.let(AnkiText::esc),
+                    w.definition?.takeIf { it.isNotBlank() }?.let(AnkiText::esc),
+                    w.context?.takeIf { it.isNotBlank() }?.let { "<i>${AnkiText.withBold(it, w.term)}</i>" },
+                ).joinToString("<br>")
+                appendLine(
+                    listOf(AnkiText.esc(w.term), back, AnkiText.tags(w.tags).joinToString(" "))
+                        .joinToString("\t") { it.replace('\t', ' ').replace('\n', ' ') },
+                )
             }
         }
     }

@@ -254,6 +254,10 @@
     <string name="details_translate_what">Что переводить</string>
     <string name="details_translate_some">Выбранные главы</string>
     <string name="details_translate_pick">Главы для перевода</string>
+    <string name="details_translate_target">Язык перевода</string>
+    <string name="details_translate_engine">Движок перевода</string>
+    <string name="details_translate_engine_auto">Автоматически</string>
+    <string name="details_translate_estimate">≈ %1$d симв.</string>
     <plurals name="details_tracks">
         <item quantity="one">%1$d дорожка</item>
         <item quantity="few">%1$d дорожки</item>

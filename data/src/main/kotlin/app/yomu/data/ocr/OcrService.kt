@@ -15,6 +15,9 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 
 /** A recognised text block in image pixel coordinates. */
 @Serializable
@@ -46,7 +49,7 @@ class OcrService(private val db: YomuDatabase) {
     }
 
     suspend fun recognize(bitmap: Bitmap, lang: String, cacheKey: String? = null, recycleAfter: Boolean = false): List<OcrBlock> {
-        val key = cacheKey?.let { "$it|$lang" }
+        val key = cacheKey?.let { "$it|$lang|v2" }
         key?.let { k ->
             val cached = db.ocrCache().get(k)
             if (cached != null) {
@@ -60,28 +63,54 @@ class OcrService(private val db: YomuDatabase) {
             }
         }
         inFlight.incrementAndGet()
-        val task = try {
-            recognizer(lang).process(InputImage.fromBitmap(bitmap, 0))
-        } catch (t: Throwable) {
+        val rawBlocks = try {
+            if (bitmap.height > bitmap.width * 2.4f && bitmap.height > TILE_HEIGHT) {
+                recognizeTiled(bitmap, lang)
+            } else {
+                recognizeSingle(bitmap, lang, yOffset = 0)
+            }
+        } finally {
             inFlight.decrementAndGet()
             if (recycleAfter && !bitmap.isRecycled) bitmap.recycle()
-            throw t
         }
-        task.addOnCompleteListener {
-            inFlight.decrementAndGet()
-            if (recycleAfter && !bitmap.isRecycled) bitmap.recycle()
-        }
-        val result = task.awaitTask()
-        val blocks = result.textBlocks.mapNotNull { b ->
-            val r: Rect = b.boundingBox ?: return@mapNotNull null
-            val text = if (lang == "ja" || lang == "zh") b.text.replace("\n", "") else b.text.replace('\n', ' ')
-            OcrBlock(text.trim(), r.left, r.top, r.right, r.bottom)
-        }.filter { it.text.isNotBlank() }
+        val blocks = clusterAndSort(rawBlocks, lang)
         key?.let {
             db.ocrCache().put(OcrCacheEntity(it, Json.encodeToString(serializer, blocks), System.currentTimeMillis()))
             trim()
         }
         return blocks
+    }
+
+    private suspend fun recognizeSingle(bitmap: Bitmap, lang: String, yOffset: Int): List<OcrBlock> {
+        val result = recognizer(lang).process(InputImage.fromBitmap(bitmap, 0)).awaitTask()
+        return result.textBlocks.mapNotNull { b ->
+            val r: Rect = b.boundingBox ?: return@mapNotNull null
+            val text = if (lang == "ja" || lang == "zh") b.text.replace("\n", "") else b.text.replace('\n', ' ')
+            OcrBlock(text.trim(), r.left, r.top + yOffset, r.right, r.bottom + yOffset)
+        }.filter { isUsefulBlock(it.text) }
+    }
+
+    /** Slices tall webtoon strips into overlapping horizontal tiles so small dialogue stays legible. */
+    private suspend fun recognizeTiled(bitmap: Bitmap, lang: String): List<OcrBlock> {
+        val all = mutableListOf<OcrBlock>()
+        var y = 0
+        while (y < bitmap.height) {
+            val h = min(TILE_HEIGHT, bitmap.height - y)
+            if (h < 32) break
+            val tile = Bitmap.createBitmap(bitmap, 0, y, bitmap.width, h)
+            val found = try {
+                recognizeSingle(tile, lang, yOffset = y)
+            } finally {
+                if (tile !== bitmap && !tile.isRecycled) tile.recycle()
+            }
+            for (cand in found) {
+                val duplicate = all.any { existing -> overlapRatio(existing, cand) > 0.45f }
+                if (!duplicate) all += cand
+            }
+            if (y + h >= bitmap.height) break
+            y += TILE_HEIGHT - TILE_OVERLAP
+        }
+        return all
     }
 
     /** Keeps the cache bounded by age and count instead of growing with every page ever viewed. */
@@ -100,9 +129,82 @@ class OcrService(private val db: YomuDatabase) {
         recognizers.clear()
     }
 
-    private companion object {
-        const val TRIM_EVERY = 50
-        const val MAX_AGE_MS = 90L * 24 * 60 * 60 * 1000
-        const val MAX_ENTRIES = 5_000
+    companion object {
+        private const val TRIM_EVERY = 50
+        private const val MAX_AGE_MS = 90L * 24 * 60 * 60 * 1000
+        private const val MAX_ENTRIES = 5_000
+        private const val TILE_HEIGHT = 2200
+        private const val TILE_OVERLAP = 180
+
+        private fun isUsefulBlock(text: String): Boolean {
+            if (text.isBlank()) return false
+            // Drop single-punctuation noise artifacts from manga screen tones.
+            if (text.length == 1 && !text[0].isLetterOrDigit()) return false
+            return true
+        }
+
+        private fun overlapRatio(a: OcrBlock, b: OcrBlock): Float {
+            val ix = max(0, min(a.right, b.right) - max(a.left, b.left))
+            val iy = max(0, min(a.bottom, b.bottom) - max(a.top, b.top))
+            val inter = ix.toFloat() * iy.toFloat()
+            if (inter <= 0f) return 0f
+            val minArea = min(
+                max(1, (a.right - a.left) * (a.bottom - a.top)),
+                max(1, (b.right - b.left) * (b.bottom - b.top)),
+            ).toFloat()
+            return inter / minArea
+        }
+
+        /** Groups closely adjacent text fragments belonging to the same speech bubble and sorts in reading order. */
+        internal fun clusterAndSort(blocks: List<OcrBlock>, lang: String): List<OcrBlock> {
+            if (blocks.size <= 1) return blocks
+            val verticalCjk = lang == "ja" || lang == "zh"
+            val clusters = mutableListOf<MutableList<OcrBlock>>()
+            for (b in blocks) {
+                val target = clusters.firstOrNull { cluster -> cluster.any { nearSameBubble(it, b, verticalCjk) } }
+                if (target != null) target += b else clusters += mutableListOf(b)
+            }
+            val merged = clusters.map { cluster ->
+                if (cluster.size == 1) {
+                    cluster.first()
+                } else {
+                    val ordered = if (verticalCjk) {
+                        // Japanese/Chinese vertical columns read right-to-left, top-to-bottom.
+                        cluster.sortedWith(compareByDescending<OcrBlock> { (it.left + it.right) / 2 }.thenBy { it.top })
+                    } else {
+                        cluster.sortedWith(compareBy<OcrBlock> { it.top }.thenBy { it.left })
+                    }
+                    val joiner = if (verticalCjk) "" else " "
+                    OcrBlock(
+                        text = ordered.joinToString(joiner) { it.text }.trim(),
+                        left = ordered.minOf { it.left },
+                        top = ordered.minOf { it.top },
+                        right = ordered.maxOf { it.right },
+                        bottom = ordered.maxOf { it.bottom },
+                    )
+                }
+            }
+            return if (verticalCjk) {
+                merged.sortedWith(compareBy<OcrBlock> { it.top / 220 }.thenByDescending { it.right })
+            } else {
+                merged.sortedWith(compareBy<OcrBlock> { it.top / 220 }.thenBy { it.left })
+            }
+        }
+
+        private fun nearSameBubble(a: OcrBlock, b: OcrBlock, verticalCjk: Boolean): Boolean {
+            val aw = max(1, a.right - a.left)
+            val ah = max(1, a.bottom - a.top)
+            val bw = max(1, b.right - b.left)
+            val bh = max(1, b.bottom - b.top)
+            val hGap = max(0, max(a.left, b.left) - min(a.right, b.right))
+            val vGap = max(0, max(a.top, b.top) - min(a.bottom, b.bottom))
+            return if (verticalCjk) {
+                val vOverlap = min(a.bottom, b.bottom) - max(a.top, b.top)
+                vOverlap > min(ah, bh) * 0.35f && hGap <= max(aw, bw) * 0.45f
+            } else {
+                val hOverlap = min(a.right, b.right) - max(a.left, b.left)
+                hOverlap > min(aw, bw) * 0.35f && vGap <= max(ah, bh) * 0.6f && abs((a.left + a.right) - (b.left + b.right)) < max(aw, bw)
+            }
+        }
     }
 }

@@ -14,9 +14,16 @@ import app.yomu.domain.translation.TranslationMode
 import app.yomu.domain.translation.TranslationResult
 import app.yomu.domain.translation.TextShield
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
+import java.util.concurrent.atomic.AtomicInteger
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import java.io.IOException
@@ -56,6 +63,8 @@ class TranslationService(
         }
     }
 
+    private val rawClient: () -> OkHttpClient = client
+
     val online: List<TranslationEngine> = listOf(
         GoogleFreeEngine(guarded("google", client), googleBaseUrl),
         DeepLEngine(guarded("deepl", client), settings, deeplFreeBaseUrl, deeplProBaseUrl),
@@ -63,6 +72,25 @@ class TranslationService(
         LlmEngine(guarded("llm", client), settings),
     )
     val engines: List<TranslationEngine> get() = listOf<TranslationEngine>(mlKit) + online
+
+    suspend fun fetchLlmModels(): List<String> =
+        (online.firstOrNull { it is LlmEngine } as? LlmEngine)?.fetchModels(rawClient()).orEmpty()
+
+    suspend fun fetchDeepLUsage(): DeepLUsage? =
+        (online.firstOrNull { it is DeepLEngine } as? DeepLEngine)?.fetchUsage(rawClient())
+
+    suspend fun translateImageWithLlm(base64Jpeg: String, to: String? = null, from: String? = null): String {
+        val llm = online.firstOrNull { it is LlmEngine } as? LlmEngine
+            ?: throw TranslationException("LLM engine unavailable", TranslationException.Kind.NOT_CONFIGURED)
+        if (!llm.isConfigured()) throw TranslationException("LLM endpoint is not configured", TranslationException.Kind.NOT_CONFIGURED)
+        val target = to ?: targetLanguage()
+        val endpoints = endpoints(llm.id)
+        if (consentStore.privacy(llm.id, endpoints) == null) {
+            throw buildConsentRequired(llm, endpoints, "[Manga image]", from, target, null)
+        }
+        if (!monitor.isOnline) throw TranslationException("No network", TranslationException.Kind.NO_NETWORK)
+        return llm.translateImageBase64(base64Jpeg, target, from)
+    }
 
     private val rateMutex = Mutex()
     private var lastOnlineCall = 0L
@@ -92,7 +120,16 @@ class TranslationService(
     private fun isAllowedEndpointUrl(url: okhttp3.HttpUrl): Boolean {
         if (url.isHttps) return true
         val host = url.host.lowercase(Locale.ROOT)
-        return host == "localhost" || host == "127.0.0.1" || host == "::1" || host.startsWith("127.") || host.endsWith(".local")
+        if (host == "localhost" || host == "127.0.0.1" || host == "::1" || host.startsWith("127.") || host.endsWith(".local") || host.endsWith(".lan")) {
+            return true
+        }
+        // Allow private RFC1918 LAN addresses for self-hosted Ollama / LM Studio / LibreTranslate on home Wi-Fi.
+        if (host.startsWith("192.168.") || host.startsWith("10.")) return true
+        if (host.startsWith("172.")) {
+            val second = host.removePrefix("172.").substringBefore('.').toIntOrNull()
+            if (second != null && second in 16..31) return true
+        }
+        return false
     }
 
     suspend fun approve(request: CloudConsentRequest, privacy: TranslationPrivacy) {
@@ -119,10 +156,14 @@ class TranslationService(
         val source = from ?: settings.sourceLang.get().ifBlank { null }
         val chain = resolveChain(engineId)
         for (engine in chain) {
-            if (engine.isOffline) return
-            val endpoints = endpoints(engine.id)
-            if (consentStore.privacy(engine.id, endpoints) != null) return
+            if (engine.isOffline) {
+                val missing = mlKit.missingModels(source, target, clean)
+                if (missing.isEmpty()) return
+                continue
+            }
             if (!engine.isConfigured()) continue
+            val endpoints = runCatching { endpoints(engine.id) }.getOrNull() ?: continue
+            if (consentStore.privacy(engine.id, endpoints) != null) return
             throw buildConsentRequired(engine, endpoints, clean, source, target, shield)
         }
     }
@@ -183,22 +224,33 @@ class TranslationService(
                     return TranslationResult(clean, it.result, source, target, engine.id, fromCache = true)
                 }
             }
-            val endpoints = if (engine.isOffline) emptyList() else endpoints(engine.id)
+            if (!engine.isOffline && !engine.isConfigured()) {
+                if (lastError == null) lastError = TranslationException("Translation engine is not configured", TranslationException.Kind.NOT_CONFIGURED)
+                continue
+            }
+            val endpoints = if (engine.isOffline) {
+                emptyList()
+            } else {
+                try {
+                    endpoints(engine.id)
+                } catch (e: TranslationException) {
+                    if (lastError == null) lastError = e
+                    continue
+                }
+            }
             val approved = if (engine.isOffline) null else consentStore.privacy(engine.id, endpoints)
-            val activeShield = if (engine.isOffline) shield else shieldFor(shield, approved ?: TranslationPrivacy())
+            val fullShield = if (engine.isOffline) shield else shieldFor(shield, approved ?: TranslationPrivacy())
+            val activeShield = if (engine.usesNativeGlossary) fullShield?.privacyOnly() else fullShield
+            val glossaryTerms = if (engine.usesNativeGlossary) fullShield?.glossaryPairs.orEmpty() else emptyList()
             val shielded = activeShield?.protect(clean)
             val input = shielded?.maskedText ?: clean
-            val fingerprint = activeShield?.fingerprint()?.let { it + endpoints.joinToString("|") }
+            val fingerprint = fullShield?.fingerprint()?.let { it + endpoints.joinToString("|") }
             val key = cacheKey(engine.id, source, target, input, fingerprint)
             if (useCache) db.translationCache().get(key)?.let {
                 val restored = if (activeShield != null && shielded != null) activeShield.restore(it.result, shielded) else it.result
                 return TranslationResult(clean, restored, source, target, engine.id, fromCache = true)
             }
             if (!engine.isOffline && approved == null) {
-                if (!engine.isConfigured()) {
-                    if (lastError == null) lastError = TranslationException("Translation engine is not configured", TranslationException.Kind.NOT_CONFIGURED)
-                    continue
-                }
                 throw buildConsentRequired(engine, endpoints, clean, source, target, shield)
             }
             if (!engine.isOffline && !monitor.isOnline) {
@@ -206,9 +258,21 @@ class TranslationService(
                 continue
             }
             try {
-                val translated = translateChunked(engine, input, source, target)
+                val translated = translateChunked(engine, input, source, target, glossaryTerms)
+                val restored = if (activeShield != null && shielded != null) {
+                    if (!engine.usesNativeGlossary && !activeShield.markersIntact(translated, shielded) && activeShield.glossaryPairs.isNotEmpty()) {
+                        // Engine corrupted glossary tokens: retry with privacy-only shielding so no QZ0ZQ leaks.
+                        val fallbackShield = activeShield.privacyOnly()
+                        val fallbackShielded = fallbackShield.protect(clean)
+                        val fallbackRaw = translateChunked(engine, fallbackShielded.maskedText, source, target, emptyList())
+                        fallbackShield.restore(fallbackRaw, fallbackShielded)
+                    } else {
+                        activeShield.restore(translated, shielded)
+                    }
+                } else {
+                    translated
+                }
                 if (useCache) db.translationCache().put(TranslationCacheEntity(key, engine.id, input.take(2000), translated, System.currentTimeMillis()))
-                val restored = if (activeShield != null && shielded != null) activeShield.restore(translated, shielded) else translated
                 return TranslationResult(clean, restored, source, target, engine.id)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -222,8 +286,9 @@ class TranslationService(
     }
 
     /**
-     * Translates a list of paragraphs in batches so multi-text APIs (such as DeepL) send 1 request per batch
-     * instead of 1 request per paragraph. Cached items are resolved locally first without hitting the network.
+     * Translates a list of paragraphs in batches across online engines (DeepL, Google, LibreTranslate, LLM)
+     * so chapters, bilingual pages and manga bubbles minimize requests and keep context.
+     * Cached items are resolved locally first without hitting the network.
      */
     suspend fun translateBatch(
         texts: List<String>,
@@ -231,32 +296,53 @@ class TranslationService(
         to: String? = null,
         engineId: String? = null,
         shield: TextShield? = null,
+        context: List<String> = emptyList(),
+        onProgress: (suspend (Int, Int) -> Unit)? = null,
     ): List<TranslationResult> {
         if (texts.isEmpty()) return emptyList()
-        if (texts.size == 1) return listOf(translate(texts[0], from, to, engineId, shield))
+        if (texts.size == 1) {
+            val single = translate(texts[0], from, to, engineId, shield)
+            onProgress?.invoke(1, 1)
+            return listOf(single)
+        }
         val target = to ?: targetLanguage()
         val source = from ?: settings.sourceLang.get().ifBlank { null }
         val chain = resolveChain(engineId)
         val useCache = settings.translationCache.get()
-        // For engines that don't support native batching (or mixed multi-engine fallback), use batch only on DeepL.
-        val primary = chain.firstOrNull()
-        if (primary !is DeepLEngine) {
+        val first = chain.firstOrNull()
+        val primary = when {
+            first == null -> null
+            !first.isOffline -> first
+            first is MlKitEngine && chain.size > 1 &&
+                mlKit.missingModels(source, target, texts.firstOrNull { it.isNotBlank() }.orEmpty()).isNotEmpty() ->
+                chain.firstOrNull { !it.isOffline }
+            else -> null
+        }
+        if (primary == null) {
+            if (first is MlKitEngine) {
+                return translateBatchOffline(texts, source, target, shield, useCache, onProgress)
+            }
+            return texts.mapIndexed { idx, t ->
+                translate(t, source, target, engineId, shield).also { onProgress?.invoke(idx + 1, texts.size) }
+            }
+        }
+        if (!primary.isConfigured()) {
             return texts.map { translate(it, source, target, engineId, shield) }
         }
-        val endpoints = endpoints(primary.id)
+        val endpoints = runCatching { endpoints(primary.id) }.getOrNull()
+            ?: return texts.map { translate(it, source, target, engineId, shield) }
         val approved = consentStore.privacy(primary.id, endpoints)
         if (approved == null) {
-            if (!primary.isConfigured()) {
-                return texts.map { translate(it, source, target, engineId, shield) }
-            }
             val firstNonBlank = texts.firstOrNull { it.isNotBlank() }?.trim() ?: ""
             throw buildConsentRequired(primary, endpoints, firstNonBlank, source, target, shield)
         }
         if (!monitor.isOnline) {
             return texts.map { translate(it, source, target, engineId, shield) }
         }
-        val activeShield = shieldFor(shield, approved)
-        val fingerprint = activeShield.fingerprint() + endpoints.joinToString("|")
+        val fullShield = shieldFor(shield, approved)
+        val activeShield = if (primary.usesNativeGlossary) fullShield.privacyOnly() else fullShield
+        val glossaryTerms = if (primary.usesNativeGlossary) fullShield.glossaryPairs else emptyList()
+        val fingerprint = fullShield.fingerprint() + endpoints.joinToString("|")
         val results = arrayOfNulls<TranslationResult>(texts.size)
         data class Pending(val index: Int, val clean: String, val input: String, val key: String, val shielded: app.yomu.domain.translation.ShieldedText)
         val misses = mutableListOf<Pending>()
@@ -278,41 +364,152 @@ class TranslationService(
                 misses += Pending(i, clean, input, key, shielded)
             }
         }
+        val maxItems = when (primary) {
+            is DeepLEngine -> MAX_BATCH_ITEMS
+            is LlmEngine -> 12
+            else -> 15
+        }
+        val maxChars = when (primary) {
+            is LlmEngine -> 2800
+            else -> CHUNK
+        }
+        // Deduplicate identical inputs within the chapter so repeated headers/lines are translated once.
+        val groupedMisses = LinkedHashMap<String, MutableList<Pending>>()
+        for (m in misses) {
+            groupedMisses.getOrPut(m.input) { mutableListOf() }.add(m)
+        }
+        val uniqueMisses = groupedMisses.values.map { it.first() }
+        var completed = texts.size - misses.size
+        onProgress?.invoke(completed, texts.size)
         var offset = 0
-        while (offset < misses.size) {
+        val rollingContext = context.toMutableList()
+        while (offset < uniqueMisses.size) {
             val batch = mutableListOf<Pending>()
             var chars = 0
-            while (offset < misses.size && batch.size < MAX_BATCH_ITEMS) {
-                val item = misses[offset]
-                if (batch.isNotEmpty() && chars + item.input.length > CHUNK) break
+            while (offset < uniqueMisses.size && batch.size < maxItems) {
+                val item = uniqueMisses[offset]
+                if (batch.isNotEmpty() && chars + item.input.length > maxChars) break
                 batch += item
                 chars += item.input.length
                 offset++
             }
-            val translated = withRetry(primary) { primary.translateBatch(batch.map { it.input }, source, target) }
+            val translated = withRetry(primary) {
+                primary.translateBatchWithContext(batch.map { it.input }, source, target, rollingContext.takeLast(3), glossaryTerms)
+            }
             val now = System.currentTimeMillis()
-            batch.forEachIndexed { j, pending ->
+            batch.forEachIndexed { j, rep ->
                 val raw = translated[j]
                 if (useCache) {
-                    db.translationCache().put(TranslationCacheEntity(pending.key, primary.id, pending.input.take(2000), raw, now))
+                    db.translationCache().put(TranslationCacheEntity(rep.key, primary.id, rep.input.take(2000), raw, now))
                 }
-                results[pending.index] = TranslationResult(
-                    pending.clean,
-                    activeShield.restore(raw, pending.shielded),
-                    source,
-                    target,
-                    primary.id,
-                )
+                val duplicates = groupedMisses[rep.input].orEmpty()
+                for (pending in duplicates) {
+                    val restored = activeShield.restore(raw, pending.shielded)
+                    results[pending.index] = TranslationResult(
+                        pending.clean,
+                        restored,
+                        source,
+                        target,
+                        primary.id,
+                    )
+                }
+                completed += duplicates.size
+                rollingContext += rep.clean
             }
+            onProgress?.invoke(completed, texts.size)
         }
         return results.mapIndexed { i, r -> r ?: TranslationResult(texts[i], texts[i], source, target, primary.id) }
     }
 
-    private suspend fun translateChunked(engine: TranslationEngine, text: String, from: String?, to: String): String {
+    /**
+     * Bounded-parallel offline ML Kit batching: resolves settings & language once, deduplicates identical
+     * paragraphs, and translates cache misses across up to 4 concurrent native ML Kit workers.
+     */
+    private suspend fun translateBatchOffline(
+        texts: List<String>,
+        source: String?,
+        target: String,
+        shield: TextShield?,
+        useCache: Boolean,
+        onProgress: (suspend (Int, Int) -> Unit)?,
+    ): List<TranslationResult> {
+        val sample = texts.firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+        val effectiveSource = source ?: runCatching { mlKit.detectLanguage(sample) }.getOrNull()
+        val fingerprint = shield?.fingerprint()
+        val results = arrayOfNulls<TranslationResult>(texts.size)
+        data class OfflinePending(val index: Int, val clean: String, val input: String, val key: String, val shielded: app.yomu.domain.translation.ShieldedText?)
+        val grouped = LinkedHashMap<String, MutableList<OfflinePending>>()
+        var cachedCount = 0
+        for (i in texts.indices) {
+            val clean = texts[i].trim()
+            if (clean.isEmpty()) {
+                results[i] = TranslationResult(texts[i], texts[i], effectiveSource, target, "none")
+                cachedCount++
+                continue
+            }
+            val shielded = shield?.protect(clean)
+            val input = shielded?.maskedText ?: clean
+            val key = cacheKey(mlKit.id, effectiveSource, target, input, fingerprint)
+            val hit = if (useCache) db.translationCache().get(key) else null
+            if (hit != null) {
+                val restored = if (shield != null && shielded != null) shield.restore(hit.result, shielded) else hit.result
+                results[i] = TranslationResult(clean, restored, effectiveSource, target, mlKit.id, fromCache = true)
+                cachedCount++
+            } else {
+                grouped.getOrPut(input) { mutableListOf() }.add(OfflinePending(i, clean, input, key, shielded))
+            }
+        }
+        val completed = AtomicInteger(cachedCount)
+        onProgress?.invoke(cachedCount, texts.size)
+        if (grouped.isNotEmpty()) {
+            val semaphore = Semaphore(4)
+            val progressMutex = Mutex()
+            coroutineScope {
+                grouped.values.map { group ->
+                    async(Dispatchers.Default) {
+                        semaphore.withPermit {
+                            val rep = group.first()
+                            val raw = translateChunked(mlKit, rep.input, effectiveSource, target)
+                            if (useCache) {
+                                db.translationCache().put(
+                                    TranslationCacheEntity(rep.key, mlKit.id, rep.input.take(2000), raw, System.currentTimeMillis()),
+                                )
+                            }
+                            for (p in group) {
+                                val restored = if (shield != null && p.shielded != null) shield.restore(raw, p.shielded) else raw
+                                results[p.index] = TranslationResult(p.clean, restored, effectiveSource, target, mlKit.id)
+                            }
+                            val doneNow = completed.addAndGet(group.size)
+                            if (onProgress != null) {
+                                progressMutex.withLock { onProgress(doneNow, texts.size) }
+                            }
+                        }
+                    }
+                }.awaitAll()
+            }
+        }
+        return results.mapIndexed { i, r -> r ?: TranslationResult(texts[i], texts[i], effectiveSource, target, mlKit.id) }
+    }
+
+    private suspend fun translateChunked(
+        engine: TranslationEngine,
+        text: String,
+        from: String?,
+        to: String,
+        glossaryTerms: List<Pair<String, String>> = emptyList(),
+    ): String {
         val chunks = if (text.length <= CHUNK) listOf(text) else chunk(text)
         val parts = ArrayList<String>(chunks.size)
-        for (part in chunks) parts += withRetry(engine) { engine.translate(part, from, to) }
-        return parts.joinToString(" ")
+        for (part in chunks) {
+            parts += withRetry(engine) {
+                if (engine.usesNativeGlossary && glossaryTerms.isNotEmpty()) {
+                    engine.translateBatchWithContext(listOf(part), from, to, emptyList(), glossaryTerms).first()
+                } else {
+                    engine.translate(part, from, to)
+                }
+            }
+        }
+        return parts.joinToString("\n\n")
     }
 
     private suspend fun <T> withRetry(engine: TranslationEngine, block: suspend () -> T): T {
@@ -330,28 +527,55 @@ class TranslationService(
             } catch (e: TranslationException) {
                 val retryable = e.kind == TranslationException.Kind.RATE_LIMITED || e.kind == TranslationException.Kind.SERVER
                 if (!retryable || attempt >= 2) throw e
-                delay(800L shl attempt)
+                val backoffMs = e.retryAfterSeconds?.coerceIn(1L, 15L)?.times(1000L) ?: (800L shl attempt)
+                delay(backoffMs)
                 attempt++
             }
         }
     }
 
     private fun chunk(text: String): List<String> {
+        val paragraphs = text.split(Regex("\\n{2,}")).map { it.trim() }.filter { it.isNotEmpty() }
+        if (paragraphs.isEmpty()) return listOf(text)
         val out = mutableListOf<String>()
         val sb = StringBuilder()
-        TextTools.sentences(text).forEach { s ->
-            if (sb.length + s.length > CHUNK && sb.isNotEmpty()) {
+        fun flush() {
+            if (sb.isNotEmpty()) {
                 out += sb.toString()
                 sb.clear()
             }
-            if (sb.isNotEmpty()) sb.append(' ')
-            sb.append(s)
         }
-        if (sb.isNotEmpty()) out += sb.toString()
+        for (para in paragraphs) {
+            if (para.length > CHUNK) {
+                flush()
+                TextTools.sentences(para).forEach { s ->
+                    if (sb.length + s.length + 1 > CHUNK && sb.isNotEmpty()) flush()
+                    if (sb.isNotEmpty()) sb.append(' ')
+                    sb.append(s)
+                }
+                flush()
+            } else {
+                if (sb.length + para.length + 2 > CHUNK && sb.isNotEmpty()) flush()
+                if (sb.isNotEmpty()) sb.append("\n\n")
+                sb.append(para)
+            }
+        }
+        flush()
         return out
     }
 
+    /** Quick connectivity check for Settings: translates a short greeting and returns (latencyMs, translatedText). */
+    suspend fun testConnection(engineId: String): Pair<Long, String> {
+        val eng = engine(engineId)
+        val start = System.currentTimeMillis()
+        val sample = "Hello, world!"
+        val target = targetLanguage().takeUnless { it.equals("en", ignoreCase = true) } ?: "ru"
+        val res = translate(sample, from = "en", to = target, engineId = eng.id)
+        return (System.currentTimeMillis() - start) to res.translated
+    }
+
     suspend fun clearCache() = db.translationCache().clear()
+    suspend fun clearOcrCache() = db.ocrCache().clear()
     fun observeCacheSize() = db.translationCache().observeCount()
 
     companion object {

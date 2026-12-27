@@ -5,7 +5,9 @@
     <string name="dict_tab_lookup">Поиск</string>
     <string name="dict_tab_words">Мои слова</string>
     <string name="dict_search_for">Найти «%s»</string>
-    <string name="dict_search_hint">Найти слово</string>
+    <string name="dict_translate_for">Перевести «%s»</string>
+    <string name="dict_quick_translate">Перевести текст</string>
+    <string name="dict_search_hint">Найти слово или перевести</string>
     <string name="dict_history">Недавние запросы</string>
     <string name="dict_speak">Произнести</string>
     <string name="dict_save">Сохранить слово</string>
@@ -84,6 +86,9 @@
     <string name="words_imported">Импортировано слов: %1$d</string>
     <string name="words_exported">Слова экспортированы</string>
     <string name="words_edit">Редактировать слово</string>
+    <string name="words_add">Добавить слово</string>
+    <string name="words_anki_quick">Anki</string>
+    <string name="words_stats_summary">Новых: %1$d · Изучаю: %2$d · Знаю: %3$d</string>
     <string name="words_term">Слово</string>
     <string name="words_translation">Перевод</string>
     <string name="words_definition">Определение</string>
@@ -92,6 +97,9 @@
     <string name="words_from_book">Из книги: %1$s</string>
     <string name="words_open_book">Открыть книгу</string>
     <string name="words_reset">Сбросить прогресс</string>
+    <string name="words_add_image">Добавить картинку</string>
+    <string name="words_change_image">Сменить картинку</string>
+    <string name="words_remove_image">Убрать картинку</string>
 
     <!-- N04: глоссарий / заметки и индекс текста -->
     <string name="dict_tab_glossary">Глоссарий</string>
@@ -102,7 +110,7 @@
     <string name="gloss_add">Добавить запись</string>
     <string name="gloss_edit">Изменить запись</string>
     <string name="gloss_empty_title">Записей пока нет</string>
-    <string name="gloss_empty_text">Добавьте персонажа, термин или место, которое хотите запомнить.</string>
+    <string name="gloss_empty_text">Добавьте персонажей, термины или места — Yomu будет сохранять их точный перевод в книгах и манге.</string>
     <string name="gloss_term">Название</string>
     <string name="gloss_aliases">Другие названия (через запятую)</string>
     <string name="gloss_kind">Тип</string>
@@ -125,7 +133,19 @@
     <string name="gloss_index_state_cancelled">Отменено — частичный индекс сохранён</string>
     <string name="gloss_index_state_done">Готово: %1$d фрагментов текста</string>
     <string name="gloss_index_state_failed">Ошибка: %1$s</string>
-    <string name="gloss_index_estimate">Примерно %1$d книг, %2$d фрагментов текста</string>
+    <string name="gloss_index_estimate">Примерно %1$s, %2$s</string>
+    <plurals name="gloss_index_books">
+        <item quantity="one">%1$d книга</item>
+        <item quantity="few">%1$d книги</item>
+        <item quantity="many">%1$d книг</item>
+        <item quantity="other">%1$d книги</item>
+    </plurals>
+    <plurals name="gloss_index_pieces">
+        <item quantity="one">%1$d фрагмент текста</item>
+        <item quantity="few">%1$d фрагмента текста</item>
+        <item quantity="many">%1$d фрагментов текста</item>
+        <item quantity="other">%1$d фрагмента текста</item>
+    </plurals>
     <string name="gloss_index_estimate_btn">Оценить</string>
     <string name="gloss_index_rebuild">Построить индекс</string>
     <string name="gloss_index_cancel">Отмена</string>
@@ -145,6 +165,20 @@
     <string name="review_done_text">Знаю: %1$d · Нужно повторить: %2$d</string>
     <string name="review_know">Знаю</string>
     <string name="review_dont_know">Не знаю</string>
+    <string name="review_grade_again">Снова</string>
+    <string name="review_grade_hard">Трудно</string>
+    <string name="review_grade_good">Хорошо</string>
+    <string name="review_grade_easy">Легко</string>
+    <string name="review_interval_soon">10 м</string>
+    <string name="review_interval_days">%1$d д</string>
+    <string name="review_undo">Отменить последний ответ</string>
+    <string name="review_show_answer">Показать ответ</string>
+    <string name="review_stat_known">Знаю</string>
+    <string name="review_stat_practice">Повторить</string>
+    <string name="review_stat_accuracy">Точность</string>
+    <string name="review_caught_up_title">На сегодня всё!</string>
+    <string name="review_done_subtitle">Отличная работа — расписание повторений обновлено.</string>
+    <string name="review_practice_more">Ещё потренироваться</string>
     <string name="review_hint_flip">Нажмите на карточку, чтобы увидеть ответ. Свайп вправо — знаю, влево — не знаю.</string>
     <string name="review_hint_answer">Свайп вправо — знаю, влево — не знаю</string>
     <string name="review_answer">Ответ</string>

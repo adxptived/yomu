@@ -196,6 +196,7 @@ data class WordEntity(
     val dueAt: Long,
     val lapses: Int,
     val lastReviewedAt: Long?,
+    val imagePath: String? = null,
 )
 
 @Entity(tableName = "dictionaries")

@@ -1077,9 +1077,16 @@ private fun TranslateBookDialog(viewModel: BookDetailsViewModel, onDismiss: () -
     /** null = the whole book. */
     var chosen by remember { mutableStateOf<Set<Int>?>(null) }
     var picking by remember { mutableStateOf(false) }
+    var engineId by remember { mutableStateOf<String?>(null) }
+    var langMenu by remember { mutableStateOf(false) }
+    var estimateChars by remember { mutableStateOf<Long?>(null) }
+    val engines = remember { viewModel.translationEngines() }
     LaunchedEffect(Unit) {
         target = viewModel.defaultTarget()
         chapters = viewModel.translationChapters()
+    }
+    LaunchedEffect(chosen) {
+        estimateChars = viewModel.translationEstimate(chosen).characters.takeIf { it > 0 }
     }
     if (picking) {
         ChapterPickerDialog(
@@ -1097,9 +1104,41 @@ private fun TranslateBookDialog(viewModel: BookDetailsViewModel, onDismiss: () -
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
                 Text(stringResource(R.string.details_translate_hint), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.details_translate_target), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Box {
+                    app.yomu.core.ui.components.YomuAssistChip(
+                        onClick = { langMenu = true },
+                        label = {
+                            val display = Locale.forLanguageTag(target).getDisplayLanguage(Locale.getDefault())
+                                .replaceFirstChar { it.titlecase(Locale.getDefault()) }.ifBlank { target }
+                            Text(display)
+                        },
+                    )
+                    app.yomu.core.ui.components.YomuDropdownMenu(
+                        expanded = langMenu,
+                        onDismissRequest = { langMenu = false },
+                        modifier = Modifier.heightIn(max = 320.dp),
+                    ) {
+                        CommonLanguages.forEach { l ->
+                            val display = Locale.forLanguageTag(l).getDisplayLanguage(Locale.getDefault())
+                                .replaceFirstChar { it.titlecase(Locale.getDefault()) }.ifBlank { l }
+                            app.yomu.core.ui.components.YomuMenuItem(
+                                text = display,
+                                selected = target == l,
+                                onClick = { target = l; langMenu = false },
+                            )
+                        }
+                    }
+                }
+                Text(stringResource(R.string.details_translate_engine), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.xs)) {
-                    CommonLanguages.forEach { l ->
-                        YomuFilterChip(selected = target == l, onClick = { target = l }, label = { Text(Locale.forLanguageTag(l).getDisplayLanguage().ifBlank { l }) })
+                    YomuFilterChip(
+                        selected = engineId == null,
+                        onClick = { engineId = null },
+                        label = { Text(stringResource(R.string.details_translate_engine_auto)) },
+                    )
+                    engines.forEach { (id, name) ->
+                        YomuFilterChip(selected = engineId == id, onClick = { engineId = id }, label = { Text(name) })
                     }
                 }
                 val retainHonorifics by viewModel.retainHonorifics.collectAsStateWithLifecycle()
@@ -1146,13 +1185,20 @@ private fun TranslateBookDialog(viewModel: BookDetailsViewModel, onDismiss: () -
                         }
                     }
                 }
+                estimateChars?.let { chars ->
+                    Text(
+                        stringResource(R.string.details_translate_estimate, chars),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         },
         confirmButton = {
             GlassButton(
                 accent = true,
                 enabled = target.isNotBlank() && chosen?.isEmpty() != true,
-                onClick = { viewModel.translateBook(target, bilingual, chosen); onDismiss() },
+                onClick = { viewModel.translateBook(target, bilingual, chosen, engineId); onDismiss() },
             ) {
                 Text(stringResource(R.string.details_start))
             }

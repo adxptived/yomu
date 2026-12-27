@@ -79,6 +79,12 @@
     <string name="reader_open_browser">Open in browser</string>
     <string name="reader_browser_unavailable">This chapter has no browser address</string>
     <string name="reader_bilingual">Bilingual mode</string>
+    <string name="reader_bilingual_on">Bilingual mode · On</string>
+    <string name="reader_manga_auto_translate">Auto-translate manga pages</string>
+    <string name="reader_manga_auto_translate_on">Auto-translate manga · On</string>
+    <string name="reader_manga_ocr_lang">OCR language: %1$s</string>
+    <string name="reader_manga_toggle_overlay">Show / hide translation overlay</string>
+    <string name="reader_manga_vision_translate">Translate page with Vision LLM</string>
     <string name="reader_autoscroll">Auto-scroll</string>
     <string name="reader_autoscroll_stop">Stop auto-scroll</string>
     <string name="reader_autoscroll_speed">Speed %1$d</string>

@@ -826,25 +826,37 @@ private fun PageImage(
                     if (bounds.width > 0f) {
                         Box(Modifier.fillMaxSize()) {
                             blocks.forEach { b ->
-                                val x = bounds.left + b.left * bounds.width
+                                val rawW = (b.right - b.left) * bounds.width
+                                val rawH = (b.bottom - b.top) * bounds.height
+                                // Softly widen narrow vertical Japanese bubbles so horizontal translations remain legible.
+                                val expandX = if (rawH > rawW * 1.4f) (rawW * 0.28f).coerceAtMost(bounds.width * 0.08f) else 0f
+                                val x = (bounds.left + b.left * bounds.width - expandX / 2f).coerceIn(bounds.left, (bounds.right - rawW).coerceAtLeast(bounds.left))
                                 val y = bounds.top + b.top * bounds.height
-                                val w = (b.right - b.left) * bounds.width
-                                val h = (b.bottom - b.top) * bounds.height
+                                val w = (rawW + expandX).coerceAtMost(bounds.right - x)
+                                val h = rawH
+                                val label = b.translated ?: b.original
+                                val fontSp = fitFont(label, w, h, density.density)
+                                val bg = if (b.darkBackground) Color(0xF017171B) else Color(0xF5FFFFFF)
+                                val fg = if (b.darkBackground) Color(0xFFF4F4F6) else Color(0xFF141418)
                                 with(density) {
                                     Surface(
-                                        color = Color.White.copy(alpha = 0.93f),
-                                        shape = RoundedCornerShape(4.dp),
-                                        modifier = Modifier.offset(x.toDp(), y.toDp()).size(w.toDp().coerceAtLeast(24.dp), h.toDp().coerceAtLeast(16.dp))
+                                        color = bg,
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier
+                                            .offset(x.toDp(), y.toDp())
+                                            .size(w.toDp().coerceAtLeast(28.dp), h.toDp().coerceAtLeast(18.dp))
                                             .clickable { listener.onBlockTap(index, b) },
                                     ) {
-                                        Text(
-                                            b.translated ?: b.original,
-                                            color = Color.Black,
-                                            fontSize = fitFont(b.translated ?: b.original, w, h, density.density).sp,
-                                            lineHeight = (fitFont(b.translated ?: b.original, w, h, density.density) * 1.1f).sp,
-                                            textAlign = TextAlign.Center,
-                                            modifier = Modifier.padding(2.dp),
-                                        )
+                                        Box(Modifier.fillMaxSize().padding(horizontal = 3.dp, vertical = 2.dp), contentAlignment = Alignment.Center) {
+                                            Text(
+                                                label,
+                                                color = fg,
+                                                fontSize = fontSp.sp,
+                                                lineHeight = (fontSp * 1.12f).sp,
+                                                textAlign = TextAlign.Center,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -857,12 +869,15 @@ private fun PageImage(
     }
 }
 
-/** Rough font size that fits [text] into a box of [w]x[h] px. */
+/** Estimates a legible font size in sp that fits [text] into a box of [w]x[h] px, accounting for aspect ratio. */
 private fun fitFont(text: String, w: Float, h: Float, density: Float): Float {
-    val area = (w * h) / (density * density)
+    val wDp = (w / density).coerceAtLeast(24f)
+    val hDp = (h / density).coerceAtLeast(16f)
     val chars = text.length.coerceAtLeast(1)
-    val size = kotlin.math.sqrt(area / chars / 0.6f)
-    return size.coerceIn(7f, 18f)
+    val longestWord = text.split(' ', '\n').maxOfOrNull { it.length }?.coerceAtLeast(1) ?: 1
+    val areaBased = kotlin.math.sqrt((wDp * hDp) / (chars * 0.72f))
+    val wordWidthCap = (wDp / (longestWord * 0.62f)).coerceAtLeast(7.5f)
+    return minOf(areaBased, wordWidthCap).coerceIn(7.5f, 17f)
 }
 
 /** Real pixel size of a page, read from its header without decoding the bitmap (accounting for EXIF rotation). */

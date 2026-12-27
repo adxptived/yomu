@@ -121,30 +121,34 @@ class WordLookupViewModel(
         job?.cancel()
         _state.value = WordLookupUi(request = request)
         job = viewModelScope.launch(ScreenErrors) {
-            // Incognito: no online call for every tapped word, and no dictionary history.
+            // Incognito: no online calls or dictionary history, but on-device ML Kit stays available offline.
             val online = !settings.incognito.get()
-            val tr = if (online) {
-                async {
-                    try {
-                        val shield = shieldFor(request.bookId)
-                        translation.translate(request.word, request.lang, null, shield = shield).translated
-                    } catch (required: CloudConsentRequired) {
-                        _state.update { it.copy(pendingConsent = required.request) }
-                        null
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        null
-                    }
+            val tr = async {
+                try {
+                    val shield = shieldFor(request.bookId)
+                    translation.translate(
+                        request.word,
+                        request.lang,
+                        null,
+                        engineId = if (online) null else "mlkit",
+                        shield = shield,
+                    ).translated
+                } catch (required: CloudConsentRequired) {
+                    if (online) _state.update { it.copy(pendingConsent = required.request) }
+                    null
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
                 }
-            } else null
+            }
             val saved = words.find(request.word, request.lang)
             _state.update { it.copy(savedId = saved?.id) }
             val r = runCatchingApp { dict.lookup(request.word, request.lang, allowOnline = online, record = online) }
             _state.update { s ->
                 s.copy(result = r.fold({ if (it.entries.isEmpty()) UiState.Empty else UiState.Data(it) }, { UiState.Error(AppError.from(it)) }))
             }
-            val t = tr?.await()
+            val t = tr.await()
             _state.update { it.copy(translation = t?.takeIf { x -> !x.equals(request.word, ignoreCase = true) }) }
         }
     }
@@ -236,8 +240,9 @@ fun WordPopup(
     GlassPopupWindow(popupPositionProvider = provider, onDismissRequest = onDismiss, properties = PopupProperties(focusable = true)) {
         Surface(
             shape = MaterialTheme.shapes.large,
-            tonalElevation = 6.dp,
-            shadowElevation = 10.dp,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp,
             modifier = Modifier.widthIn(min = 260.dp, max = 380.dp).heightIn(max = 340.dp),
         ) {
             Column(Modifier.padding(start = Dimens.l, end = Dimens.xs, top = Dimens.xs, bottom = Dimens.s)) {

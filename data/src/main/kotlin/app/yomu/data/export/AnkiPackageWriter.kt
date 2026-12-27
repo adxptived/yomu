@@ -30,15 +30,27 @@ object AnkiPackageWriter {
         try {
             file.delete()
             buildCollection(deck, file)
-            ZipOutputStream(out).apply {
-                putNextEntry(ZipEntry("collection.anki2"))
-                file.inputStream().use { it.copyTo(this) }
-                closeEntry()
-                putNextEntry(ZipEntry("media"))
-                write("{}".toByteArray())
-                closeEntry()
-                finish()
+            val zip = ZipOutputStream(out)
+            zip.putNextEntry(ZipEntry("collection.anki2"))
+            file.inputStream().use { it.copyTo(zip) }
+            zip.closeEntry()
+            val mediaMap = buildJsonObject {
+                var idx = 0
+                for ((fileName, localPath) in deck.media) {
+                    val src = File(localPath)
+                    if (!src.isFile) continue
+                    val entryKey = idx.toString()
+                    put(entryKey, fileName)
+                    zip.putNextEntry(ZipEntry(entryKey))
+                    src.inputStream().use { it.copyTo(zip) }
+                    zip.closeEntry()
+                    idx++
+                }
             }
+            zip.putNextEntry(ZipEntry("media"))
+            zip.write(mediaMap.toString().toByteArray())
+            zip.closeEntry()
+            zip.finish()
             out.flush()
         } finally {
             file.delete()

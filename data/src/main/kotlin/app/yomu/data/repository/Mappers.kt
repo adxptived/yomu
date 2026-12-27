@@ -121,6 +121,7 @@ fun WordEntity.toDomain() = Word(
     createdAt = createdAt,
     level = level,
     srs = SrsState(ease, intervalDays, repetitions, dueAt, lapses, lastReviewedAt),
+    imagePath = imagePath,
 )
 
 fun Word.toEntity(normalized: String) = WordEntity(
@@ -143,6 +144,7 @@ fun Word.toEntity(normalized: String) = WordEntity(
     dueAt = srs.dueAt,
     lapses = srs.lapses,
     lastReviewedAt = srs.lastReviewedAt,
+    imagePath = imagePath,
 )
 
 fun CatalogItemEntity.toDomain(unread: Int = 0, downloaded: Int = 0, lastReadAt: Long = 0, chapterCount: Int = 0) = CatalogEntry(

@@ -73,10 +73,12 @@ internal suspend fun OkHttpClient.call(request: Request): String {
     }
     response.use {
         val body = it.body.string()
+        val retryAfter = it.header("Retry-After")?.trim()?.toLongOrNull()
         when {
-            it.code == 429 -> throw TranslationException("Too many requests", TranslationException.Kind.RATE_LIMITED)
+            it.code == 429 -> throw TranslationException("Too many requests", TranslationException.Kind.RATE_LIMITED, retryAfterSeconds = retryAfter)
+            it.code == 456 || it.code == 402 -> throw TranslationException("Translation quota exceeded (${it.code})", TranslationException.Kind.QUOTA_EXCEEDED)
             it.code == 401 || it.code == 403 -> throw TranslationException("Access denied (${it.code}). Check the API key.", TranslationException.Kind.NOT_CONFIGURED)
-            !it.isSuccessful -> throw TranslationException("Server error ${it.code}: ${body.take(200)}", TranslationException.Kind.SERVER)
+            !it.isSuccessful -> throw TranslationException("Server error ${it.code}: ${body.take(200)}", TranslationException.Kind.SERVER, retryAfterSeconds = retryAfter)
         }
         return body
     }
@@ -91,10 +93,21 @@ class MlKitEngine(private val context: Context) : TranslationEngine {
     private val modelManager by lazy { RemoteModelManager.getInstance() }
     @Volatile
     private var cachedModels: Pair<Long, Set<String>>? = null
-    private val translatorCache = object : LinkedHashMap<Pair<String, String>, com.google.mlkit.nl.translate.Translator>(4, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<String, String>, com.google.mlkit.nl.translate.Translator>?): Boolean {
+
+    private class CachedTranslator(
+        val client: com.google.mlkit.nl.translate.Translator,
+        var inFlight: Int = 0,
+        var evicted: Boolean = false,
+    )
+
+    private val translatorCache = object : LinkedHashMap<Pair<String, String>, CachedTranslator>(4, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<String, String>, CachedTranslator>?): Boolean {
             if (size > 2) {
-                runCatching { eldest?.value?.close() }
+                val entry = eldest?.value
+                if (entry != null) {
+                    entry.evicted = true
+                    if (entry.inFlight <= 0) runCatching { entry.client.close() }
+                }
                 return true
             }
             return false
@@ -104,6 +117,15 @@ class MlKitEngine(private val context: Context) : TranslationEngine {
     private fun code(lang: String): String = TranslateLanguage.fromLanguageTag(lang)
         ?: throw TranslationException("Language $lang is not supported offline", TranslationException.Kind.UNSUPPORTED_LANGUAGE)
 
+    /** Returns language codes that must be downloaded before translating from [from] (or detected [sampleText]) to [to]. */
+    suspend fun missingModels(from: String?, to: String, sampleText: String = ""): List<String> {
+        val target = runCatching { code(to) }.getOrNull() ?: return emptyList()
+        val sourceTag = from ?: sampleText.takeIf { it.isNotBlank() }?.let { detectLanguage(it) }
+        val source = sourceTag?.let { runCatching { code(it) }.getOrNull() }
+        val downloaded = runCatching { downloadedModels() }.getOrNull() ?: return emptyList()
+        return listOfNotNull(source, target).distinct().filter { it != TranslateLanguage.ENGLISH && it !in downloaded }
+    }
+
     override suspend fun translate(text: String, from: String?, to: String): String {
         val source =
             code(from ?: detectLanguage(text) ?: throw TranslationException("Cannot detect language", TranslationException.Kind.UNSUPPORTED_LANGUAGE))
@@ -112,14 +134,28 @@ class MlKitEngine(private val context: Context) : TranslationEngine {
         val downloaded = downloadedModels()
         val missing = listOf(source, target).filter { it != TranslateLanguage.ENGLISH && it !in downloaded }
         if (missing.isNotEmpty()) throw TranslationException("Offline model missing: ${missing.joinToString()}", TranslationException.Kind.MODEL_MISSING)
-        val translator = synchronized(translatorCache) {
+        val entry = synchronized(translatorCache) {
             translatorCache.getOrPut(source to target) {
-                Translation.getClient(
-                    TranslatorOptions.Builder().setSourceLanguage(source).setTargetLanguage(target).build(),
+                CachedTranslator(
+                    Translation.getClient(
+                        TranslatorOptions.Builder().setSourceLanguage(source).setTargetLanguage(target).build(),
+                    ),
                 )
-            }
+            }.also { it.inFlight++ }
         }
-        return translator.translate(text).awaitTask()
+        return try {
+            val task = entry.client.translate(text)
+            task.addOnCompleteListener({ it.run() }) {
+                synchronized(translatorCache) {
+                    entry.inFlight--
+                    if (entry.evicted && entry.inFlight <= 0) runCatching { entry.client.close() }
+                }
+            }
+            task.awaitTask()
+        } catch (t: Throwable) {
+            if (t !is CancellationException) throw t
+            throw t
+        }
     }
 
     override suspend fun detectLanguage(text: String): String? = try {
@@ -175,9 +211,28 @@ class MlKitEngine(private val context: Context) : TranslationEngine {
         modelManager.deleteDownloadedModel(TranslateRemoteModel.Builder(code(lang)).build()).awaitTask()
         cachedModels = null
         synchronized(translatorCache) {
-            translatorCache.values.forEach { runCatching { it.close() } }
+            translatorCache.values.forEach { entry ->
+                entry.evicted = true
+                if (entry.inFlight <= 0) runCatching { entry.client.close() }
+            }
             translatorCache.clear()
         }
+    }
+
+    /** Exact on-disk size in bytes of an installed ML Kit language pack, or null if not found. */
+    fun modelSizeBytes(lang: String): Long? {
+        val code = runCatching { code(lang) }.getOrNull() ?: return null
+        if (code == TranslateLanguage.ENGLISH) return 0L
+        val root = java.io.File(context.noBackupFilesDir, "com.google.mlkit.translate.models")
+        if (!root.isDirectory) return null
+        val candidates = listOf(
+            java.io.File(root, if (code < "en") "${code}_en" else "en_$code"),
+            java.io.File(root, "${code}_en"),
+            java.io.File(root, "en_$code"),
+        ).distinctBy { it.name }
+        val dir = candidates.firstOrNull { it.isDirectory } ?: return null
+        val total = dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        return total.takeIf { it > 0L }
     }
 
     companion object {
@@ -211,6 +266,14 @@ class GoogleFreeEngine(private val client: () -> OkHttpClient, private val baseU
 
     override suspend fun translate(text: String, from: String?, to: String): String = request(text, from, to).first
 
+    override suspend fun translateBatch(texts: List<String>, from: String?, to: String): List<String> {
+        if (texts.size <= 1) return texts.map { translate(it, from, to) }
+        val joined = texts.joinToString("\n$BATCH_SEP\n")
+        val translated = request(joined, from, to).first
+        val parts = translated.split(BATCH_SPLIT_REGEX).map { it.trim() }
+        return if (parts.size == texts.size) parts else texts.map { translate(it, from, to) }
+    }
+
     private suspend fun request(text: String, from: String?, to: String): Pair<String, String?> {
         val body = FormBody.Builder().add("q", text).build()
         val url = "${baseUrl.trimEnd('/')}/translate_a/single?client=gtx&sl=${from ?: "auto"}&tl=$to&dt=t&ie=UTF-8&oe=UTF-8"
@@ -225,8 +288,12 @@ class GoogleFreeEngine(private val client: () -> OkHttpClient, private val baseU
 
     companion object {
         const val DEFAULT_URL = "https://translate.googleapis.com"
+        private const val BATCH_SEP = "␞␞␞"
+        private val BATCH_SPLIT_REGEX = Regex("\\s*␞\\s*␞\\s*␞\\s*")
     }
 }
+
+data class DeepLUsage(val characterCount: Long, val characterLimit: Long)
 
 class DeepLEngine(
     private val client: () -> OkHttpClient,
@@ -250,7 +317,16 @@ class DeepLEngine(
     override suspend fun translate(text: String, from: String?, to: String): String =
         translateBatch(listOf(text), from, to).first()
 
-    override suspend fun translateBatch(texts: List<String>, from: String?, to: String): List<String> {
+    override suspend fun translateBatch(texts: List<String>, from: String?, to: String): List<String> =
+        translateBatchWithContext(texts, from, to)
+
+    override suspend fun translateBatchWithContext(
+        texts: List<String>,
+        from: String?,
+        to: String,
+        context: List<String>,
+        glossaryTerms: List<Pair<String, String>>,
+    ): List<String> {
         if (texts.isEmpty()) return emptyList()
         val key = settings.deeplKey.get().trim()
         if (key.isEmpty()) throw TranslationException("DeepL API key is not set", TranslationException.Kind.NOT_CONFIGURED)
@@ -259,6 +335,8 @@ class DeepLEngine(
             texts.forEach { add("text", it) }
             add("target_lang", target(to))
             from?.let { add("source_lang", it.uppercase()) }
+            val ctx = context.filter { it.isNotBlank() }.takeLast(3).joinToString("\n").take(1000)
+            if (ctx.isNotEmpty()) add("context", ctx)
         }.build()
         val req = Request.Builder().url("$host/v2/translate").header("Authorization", "DeepL-Auth-Key $key").post(form).build()
         val json = Parser.parseToJsonElement(client().call(req)).jsonObject
@@ -272,6 +350,16 @@ class DeepLEngine(
                 ?: throw TranslationException("Unexpected DeepL response: missing translation text", TranslationException.Kind.SERVER)
         }
     }
+
+    suspend fun fetchUsage(rawClient: OkHttpClient): DeepLUsage? = runCatchingApp {
+        val key = settings.deeplKey.get().trim().ifEmpty { return@runCatchingApp null }
+        val host = (if (key.endsWith(":fx")) freeBaseUrl else proBaseUrl).trimEnd('/')
+        val req = Request.Builder().url("$host/v2/usage").header("Authorization", "DeepL-Auth-Key $key").build()
+        val json = Parser.parseToJsonElement(rawClient.call(req)).jsonObject
+        val used = json["character_count"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: return@runCatchingApp null
+        val limit = json["character_limit"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: return@runCatchingApp null
+        DeepLUsage(used, limit)
+    }.getOrNull()
 
     override suspend fun detectLanguage(text: String): String? = null
     override suspend fun supportedLanguages(): List<String> = CommonLanguages
@@ -306,6 +394,23 @@ class LibreEngine(private val client: () -> OkHttpClient, private val settings: 
             ?: throw TranslationException("Unexpected LibreTranslate response: missing translatedText", TranslationException.Kind.SERVER)
     }
 
+    override suspend fun translateBatch(texts: List<String>, from: String?, to: String): List<String> {
+        if (texts.size <= 1) return texts.map { translate(it, from, to) }
+        val body = buildJsonObject {
+            put("q", buildJsonArray { texts.forEach { add(JsonPrimitive(it)) } })
+            put("source", from ?: "auto")
+            put("target", to)
+            put("format", "text")
+            settings.libreKey.get().takeIf { it.isNotBlank() }?.let { put("api_key", it) }
+        }
+        val req = Request.Builder().url("${base()}/translate").post(body.toString().toRequestBody(JsonType)).build()
+        val parsed = runCatching {
+            val arr = (Parser.parseToJsonElement(client().call(req)) as? JsonObject)?.get("translatedText") as? JsonArray
+            arr?.mapNotNull { it.jsonPrimitive.contentOrNull }?.takeIf { it.size == texts.size }
+        }.getOrNull()
+        return parsed ?: texts.map { translate(it, from, to) }
+    }
+
     override suspend fun detectLanguage(text: String): String? = runCatchingApp {
         val body = buildJsonObject { put("q", text.take(300)) }
         val req = Request.Builder().url("${base()}/detect").post(body.toString().toRequestBody(JsonType)).build()
@@ -323,33 +428,163 @@ class LlmEngine(private val client: () -> OkHttpClient, private val settings: Ap
     override val id = "llm"
     override val displayName = "LLM (OpenAI compatible)"
     override val isOffline = false
+    override val usesNativeGlossary = true
 
     override suspend fun isConfigured(): Boolean = settings.llmUrl.get().isNotBlank() && settings.llmModel.get().isNotBlank()
 
-    override suspend fun translate(text: String, from: String?, to: String): String {
+    private fun llmClient(): OkHttpClient = client().newBuilder()
+        .readTimeout(90, java.util.concurrent.TimeUnit.SECONDS)
+        .writeTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+        .build()
+
+    override suspend fun translate(text: String, from: String?, to: String): String =
+        translateBatchWithContext(listOf(text), from, to).first()
+
+    override suspend fun translateBatch(texts: List<String>, from: String?, to: String): List<String> =
+        translateBatchWithContext(texts, from, to)
+
+    override suspend fun translateBatchWithContext(
+        texts: List<String>,
+        from: String?,
+        to: String,
+        context: List<String>,
+        glossaryTerms: List<Pair<String, String>>,
+    ): List<String> {
+        if (texts.isEmpty()) return emptyList()
         val base = settings.llmUrl.get().trim().trimEnd('/')
         if (base.isEmpty()) throw TranslationException("LLM endpoint is not set", TranslationException.Kind.NOT_CONFIGURED)
-        val prompt = settings.llmPrompt.get().ifBlank { AppSettings.DEFAULT_LLM_PROMPT }
-            .replace("{from}", from ?: "the detected language").replace("{to}", to).let { if ("{text}" in it) it.replace("{text}", text) else "$it\n\n$text" }
+        val model = settings.llmModel.get().trim()
+        if (model.isEmpty()) throw TranslationException("LLM model is not set", TranslationException.Kind.NOT_CONFIGURED)
+
+        val basePrompt = settings.llmPrompt.get().ifBlank { AppSettings.DEFAULT_LLM_PROMPT }
+            .replace("{from}", from ?: "the detected language")
+            .replace("{to}", to)
+
+        val glossaryNote = glossaryTerms.take(60).takeIf { it.isNotEmpty() }?.let { pairs ->
+            "\n\nGlossary (use these translations naturally, adapting grammar/inflection to the target language):\n" +
+                pairs.joinToString("\n") { (s, t) -> "- $s -> $t" }
+        }.orEmpty()
+
+        val contextNote = context.filter { it.isNotBlank() }.takeLast(3).takeIf { it.isNotEmpty() }?.let { ctx ->
+            "\n\nPreceding context (do NOT translate this, use only for consistency of names, gender and tone):\n" +
+                ctx.joinToString("\n")
+        }.orEmpty()
+
+        if (texts.size == 1) {
+            val single = texts.first()
+            val (sys, usr) = if ("{text}" in basePrompt) {
+                val systemPart = "You are a precise literary translator. Reply with the translation only, with no commentary or reasoning.$glossaryNote$contextNote"
+                systemPart to basePrompt.replace("{text}", single)
+            } else {
+                "$basePrompt$glossaryNote$contextNote" to single
+            }
+            return listOf(cleanLlmOutput(chat(base, model, sys, usr)))
+        }
+
+        val numbered = texts.mapIndexed { idx, s -> "[[${idx + 1}]]\n$s" }.joinToString("\n\n")
+        val sys = buildString {
+            append(basePrompt.replace("{text}", "").trim())
+            append("\n\nYou will receive ${texts.size} numbered blocks marked as [[1]], [[2]], ... ")
+            append("Return ONLY the translated blocks using the EXACT same [[1]], [[2]], ... markers in the same order. Do not add explanations.")
+            append(glossaryNote)
+            append(contextNote)
+        }
+        val raw = cleanLlmOutput(chat(base, model, sys, numbered))
+        val parsed = parseNumberedBlocks(raw, texts.size)
+        return parsed ?: texts.map { translate(it, from, to) }
+    }
+
+    private suspend fun chat(base: String, model: String, systemPrompt: String, userContent: String): String {
         val body = buildJsonObject {
-            put("model", settings.llmModel.get())
+            put("model", model)
             put("temperature", 0.2)
-            put("messages", buildJsonArray { add(buildJsonObject { put("role", "user"); put("content", prompt) }) })
+            put("messages", buildJsonArray {
+                add(buildJsonObject { put("role", "system"); put("content", systemPrompt) })
+                add(buildJsonObject { put("role", "user"); put("content", userContent) })
+            })
         }
         val req = Request.Builder().url("$base/chat/completions").post(body.toString().toRequestBody(JsonType)).apply {
             settings.llmKey.get().takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") }
         }.build()
-        val json = Parser.parseToJsonElement(client().call(req)).jsonObject
+        val json = Parser.parseToJsonElement(llmClient().call(req)).jsonObject
         val choice = (json["choices"] as? JsonArray)?.firstOrNull()?.jsonObject
         return (choice?.get("message") as? JsonObject)?.get("content")?.jsonPrimitive?.content?.trim()
             ?: throw TranslationException("Unexpected LLM response", TranslationException.Kind.SERVER)
     }
 
+    /** Optional Vision-LLM OCR + translation of a manga page or cropped region (base64 JPEG). */
+    suspend fun translateImageBase64(base64Jpeg: String, to: String, from: String? = null): String {
+        val base = settings.llmUrl.get().trim().trimEnd('/')
+        if (base.isEmpty()) throw TranslationException("LLM endpoint is not set", TranslationException.Kind.NOT_CONFIGURED)
+        val model = settings.llmModel.get().trim()
+        if (model.isEmpty()) throw TranslationException("LLM model is not set", TranslationException.Kind.NOT_CONFIGURED)
+        val instruction = "Read all speech bubbles and text in this comic/manga image (language: ${from ?: "auto"}) " +
+            "and translate them naturally into $to. Reply with the translated lines only, separated by blank lines."
+        val body = buildJsonObject {
+            put("model", model)
+            put("temperature", 0.2)
+            put("messages", buildJsonArray {
+                add(buildJsonObject {
+                    put("role", "user")
+                    put("content", buildJsonArray {
+                        add(buildJsonObject { put("type", "text"); put("text", instruction) })
+                        add(buildJsonObject {
+                            put("type", "image_url")
+                            put("image_url", buildJsonObject { put("url", "data:image/jpeg;base64,$base64Jpeg") })
+                        })
+                    })
+                })
+            })
+        }
+        val req = Request.Builder().url("$base/chat/completions").post(body.toString().toRequestBody(JsonType)).apply {
+            settings.llmKey.get().takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") }
+        }.build()
+        val json = Parser.parseToJsonElement(llmClient().call(req)).jsonObject
+        val choice = (json["choices"] as? JsonArray)?.firstOrNull()?.jsonObject
+        val raw = (choice?.get("message") as? JsonObject)?.get("content")?.jsonPrimitive?.content?.trim()
+            ?: throw TranslationException("Unexpected LLM response", TranslationException.Kind.SERVER)
+        return cleanLlmOutput(raw)
+    }
+
+    /** Fetches available model IDs from `$base/models` (OpenAI, OpenRouter, Ollama, LM Studio). */
+    suspend fun fetchModels(rawClient: OkHttpClient): List<String> = runCatchingApp {
+        val base = settings.llmUrl.get().trim().trimEnd('/').ifEmpty { return@runCatchingApp emptyList() }
+        val req = Request.Builder().url("$base/models").apply {
+            settings.llmKey.get().takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") }
+        }.build()
+        val json = Parser.parseToJsonElement(rawClient.call(req)).jsonObject
+        (json["data"] as? JsonArray).orEmpty()
+            .mapNotNull { (it as? JsonObject)?.get("id")?.jsonPrimitive?.contentOrNull }
+            .distinct()
+            .sorted()
+    }.getOrDefault(emptyList())
+
     override suspend fun detectLanguage(text: String): String? = null
     override suspend fun supportedLanguages(): List<String> = CommonLanguages
 
     companion object {
-        const val FREE_URL = "https://api-free.deepl.com"
-        const val PRO_URL = "https://api.deepl.com"
+        private val THINK_TAG = Regex("<think>[\\s\\S]*?</think>\\s*", RegexOption.IGNORE_CASE)
+        private val CODE_FENCE = Regex("^```[a-zA-Z0-9_-]*\\s*\\n([\\s\\S]*?)\\n```$")
+        private val BLOCK_HEADER = Regex("\\[\\[(\\d+)]]\\s*")
+
+        internal fun cleanLlmOutput(raw: String): String {
+            var s = THINK_TAG.replace(raw, "").trim()
+            CODE_FENCE.matchEntire(s)?.let { s = it.groupValues[1].trim() }
+            return s
+        }
+
+        internal fun parseNumberedBlocks(raw: String, expected: Int): List<String>? {
+            val matches = BLOCK_HEADER.findAll(raw).toList()
+            if (matches.size != expected) return null
+            val out = ArrayList<String>(expected)
+            for (i in matches.indices) {
+                val num = matches[i].groupValues[1].toIntOrNull() ?: return null
+                if (num != i + 1) return null
+                val start = matches[i].range.last + 1
+                val end = if (i + 1 < matches.size) matches[i + 1].range.first else raw.length
+                out += raw.substring(start, end).trim()
+            }
+            return out
+        }
     }
 }

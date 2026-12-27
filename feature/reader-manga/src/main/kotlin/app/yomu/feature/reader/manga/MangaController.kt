@@ -27,7 +27,15 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import java.io.File
 
 /** A text block recognised on a page, with coordinates as fractions of the image. */
-data class OverlayBlock(val left: Float, val top: Float, val right: Float, val bottom: Float, val original: String, val translated: String?)
+data class OverlayBlock(
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+    val original: String,
+    val translated: String?,
+    val darkBackground: Boolean = false,
+)
 
 internal data class MangaViewport(
     val offset: Int = 0,
