@@ -356,7 +356,7 @@ fun TranslationSheet(
                     }
                 }
                 if (canSaveAsWord) {
-                    val saveWord = onSaveWord!!
+                    val saveWord = onSaveWord
                     var wordSaved by remember(translated?.source, translated?.translated) { mutableStateOf(false) }
                     GlassIconButton(
                         enabled = translated != null,
