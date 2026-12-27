@@ -81,7 +81,7 @@ class NavigationScreensTest {
         awaitText("Your library is empty")
         val online = compose.onNode(hasText("Find books online") and hasClickAction())
         online.performScrollTo().assertIsDisplayed().performClick()
-        val sources = hasContentDescription("Sources") and hasClickAction()
+        val sources = hasContentDescription("Sources", substring = true) and hasClickAction()
         compose.awaitNode(sources)
         compose.onNode(sources).assertIsDisplayed().performClick()
         awaitText("Source link")
@@ -144,7 +144,8 @@ class NavigationScreensTest {
         compose.onNode(settingsTab).assertDoesNotExist()
         compose.onNode(hasContentDescription("Back") and hasClickAction()).performClick()
         compose.awaitNode(details, timeoutMillis = 20_000)
-        assertTrue(runBlocking { settings.metadataLinks.get()[entryId]?.id == 8L })
+        val metadata = koin.get<app.yomu.data.catalog.MetadataRepository>()
+        assertTrue(runBlocking { metadata.getLink(entryId)?.id == 8L })
         compose.onAllNodes(details)[0].performClick()
         awaitText("External details")
         compose.onNode(hasContentDescription("Use source details") and hasClickAction()).performClick()
@@ -152,7 +153,7 @@ class NavigationScreensTest {
         compose.onNode(hasText("Use original data") and hasClickAction()).performClick()
         compose.awaitNode(details, timeoutMillis = 20_000)
         assertTrue(runBlocking {
-            settings.metadataLinks.get()[entryId] == null && entryId.toString() in settings.metadataAutoMatchDismissed.get()
+            metadata.getLink(entryId) == null && entryId.toString() in settings.metadataAutoMatchDismissed.get()
         })
     }
 
@@ -188,7 +189,11 @@ class NavigationScreensTest {
     private fun importShelf() {
         importBook("The Tide Archive", "nav-tide.epub")
         for (index in 1..6) importBook("Field Notes $index", "nav-field-notes-$index.epub")
-        compose.onAllNodes(hasText("Got it")).let { tips ->
+        val gotIt = hasText("Got it") or SemanticsMatcher("got it action") {
+            androidx.compose.ui.semantics.SemanticsActions.OnClick in it.config &&
+                it.config[androidx.compose.ui.semantics.SemanticsActions.OnClick].label == "Got it"
+        }
+        compose.onAllNodes(gotIt).let { tips ->
             if (tips.fetchSemanticsNodes().isNotEmpty()) tips[0].performClick()
         }
     }
@@ -376,7 +381,11 @@ class NavigationScreensTest {
     @Config(qualifiers = "w1280dp-h800dp-xhdpi")
     fun detailsPaneHighlightsTheOpenBook() {
         importBook("The Tide Archive", "pane-tide.epub")
-        compose.onAllNodes(hasText("Got it")).let { tips ->
+        val gotIt = hasText("Got it") or SemanticsMatcher("got it action") {
+            androidx.compose.ui.semantics.SemanticsActions.OnClick in it.config &&
+                it.config[androidx.compose.ui.semantics.SemanticsActions.OnClick].label == "Got it"
+        }
+        compose.onAllNodes(gotIt).let { tips ->
             if (tips.fetchSemanticsNodes().isNotEmpty()) tips[0].performClick()
         }
         // The title of the tile opens the details; on a wide window it becomes a pane beside the list.

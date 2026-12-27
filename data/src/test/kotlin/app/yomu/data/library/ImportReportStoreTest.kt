@@ -91,6 +91,9 @@ class ImportReportStoreTest {
         val store = ImportReportStore(tracked)
         assertEquals(0, reads)
         store.latest.first()
+        kotlinx.coroutines.withTimeout(5_000) {
+            while (reads == 0) kotlinx.coroutines.delay(10)
+        }
         assertTrue(reads > 0)
     }
 
@@ -99,7 +102,7 @@ class ImportReportStoreTest {
         val store = ImportReportStore(context)
         store.save(report())
         val again = ImportReportStore(context)
-        val loaded = again.latest.first()
+        val loaded = kotlinx.coroutines.withTimeout(5_000) { again.latest.first { it != null } }
         assertEquals("one", loaded?.id)
         assertEquals(1, loaded?.added)
         assertEquals(1, loaded?.duplicates)

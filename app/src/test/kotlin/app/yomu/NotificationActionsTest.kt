@@ -68,6 +68,8 @@ class NotificationActionsTest {
         val failed = db.downloads().insert(task(3, DownloadStatus.FAILED))
 
         val previous = DownloadActionReceiver.canControlDownloads
+        val previousAwaitReady = DownloadActionReceiver.awaitReady
+        DownloadActionReceiver.awaitReady = null
         try {
             val checked = kotlinx.coroutines.CompletableDeferred<Unit>()
             DownloadActionReceiver.canControlDownloads = { checked.complete(Unit); false }
@@ -93,6 +95,7 @@ class NotificationActionsTest {
             db.awaitStatus(waiting + failed, DownloadStatus.QUEUED)
         } finally {
             DownloadActionReceiver.canControlDownloads = previous
+            DownloadActionReceiver.awaitReady = previousAwaitReady
         }
     }
 

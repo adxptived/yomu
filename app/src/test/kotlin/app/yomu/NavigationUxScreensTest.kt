@@ -97,7 +97,7 @@ class NavigationUxScreensTest {
     fun sourceAddressCanBeCorrectedAfterValidationFails() {
         skipOnboarding()
         compose.onAllNodes(tab("Catalog"))[0].performClick()
-        val sources = hasContentDescription("Sources") and hasClickAction()
+        val sources = hasContentDescription("Sources", substring = true) and hasClickAction()
         compose.awaitNode(sources)
         compose.onNode(sources).performClick()
         awaitText("Source link")
@@ -144,7 +144,7 @@ class NavigationUxScreensTest {
 
         compose.onAllNodes(tab("Catalog"))[0].performClick()
         awaitText("Internet Archive")
-        val sources = hasContentDescription("Sources") and hasClickAction()
+        val sources = hasContentDescription("Sources", substring = true) and hasClickAction()
         compose.awaitNode(sources)
         compose.onNode(sources).assertIsDisplayed().performClick()
         awaitText("Source link")
@@ -312,7 +312,7 @@ class NavigationUxScreensTest {
                 invoke(bridge, """{"pages":1,"starts":[0]}""")
             }
         }
-        awaitText("Next page")
+        awaitText("Next")
         shot("324_reader_tap_zones")
         compose.onAllNodesWithText("Got it")[0].performClick()
         awaitText("Long-press a word")

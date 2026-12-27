@@ -2509,6 +2509,9 @@ internal fun isRussianLocale(): Boolean {
 @Composable
 internal fun CatalogTabs(activeTab: CatalogTab, updates: Int, onSelectTab: (CatalogTab) -> Unit) {
     val scrollState = rememberScrollState()
+    val tabsScrollable by remember(scrollState) {
+        androidx.compose.runtime.derivedStateOf { scrollState.maxValue in 1 until Int.MAX_VALUE }
+    }
     LaunchedEffect(activeTab) {
         val target = when (activeTab) {
             CatalogTab.DISCOVER -> 0
@@ -2521,7 +2524,7 @@ internal fun CatalogTabs(activeTab: CatalogTab, updates: Int, onSelectTab: (Cata
         Modifier
             .fillMaxWidth()
             .selectableGroup()
-            .horizontalScroll(scrollState)
+            .horizontalScroll(scrollState, enabled = tabsScrollable)
             .padding(start = Dimens.m, end = Dimens.xs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Dimens.s),

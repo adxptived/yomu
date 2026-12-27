@@ -628,7 +628,7 @@ class AppSmokeTest {
         compose.mainClock.advanceTimeBy(1_000)
         shot("20_catalog_sources")
 
-        compose.onNode(hasContentDescription("Sources") and hasClickAction()).performClick()
+        compose.onNode(hasContentDescription("Sources", substring = true) and hasClickAction()).performClick()
         awaitText("Source link")
         shot("25_add_source")
 
@@ -676,8 +676,8 @@ class AppSmokeTest {
         compose.mainClock.advanceTimeBy(1_000)
 
         back()
-        compose.awaitNode(hasContentDescription("Sources") and hasClickAction())
-        compose.onNode(hasContentDescription("Sources") and hasClickAction()).performClick()
+        compose.awaitNode(hasContentDescription("Sources", substring = true) and hasClickAction())
+        compose.onNode(hasContentDescription("Sources", substring = true) and hasClickAction()).performClick()
         val moreBtn = hasTestTag("sources-more-button") and hasClickAction()
         compose.awaitNode(moreBtn)
         compose.onNode(moreBtn).performClick()

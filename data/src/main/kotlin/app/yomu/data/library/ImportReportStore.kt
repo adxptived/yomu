@@ -28,16 +28,20 @@ class ImportReportStore(private val context: Context) {
     private val file: File get() = File(dir, "latest.json")
 
     private val _latest = MutableStateFlow<ImportReport?>(null)
-    val latest: StateFlow<ImportReport?> = _latest.asStateFlow()
-
-    init {
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO).launch {
-            val loaded = load()
-            if (loaded != null && _latest.value == null) _latest.value = loaded
+    private val loadStarted = java.util.concurrent.atomic.AtomicBoolean(false)
+    val latest: StateFlow<ImportReport?>
+        get() {
+            if (loadStarted.compareAndSet(false, true)) {
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO).launch {
+                    val loaded = load()
+                    if (loaded != null && _latest.value == null) _latest.value = loaded
+                }
+            }
+            return _latest.asStateFlow()
         }
-    }
 
     fun save(report: ImportReport) {
+        loadStarted.set(true)
         _latest.value = report
         runCatching {
             dir.mkdirs()
@@ -48,6 +52,7 @@ class ImportReportStore(private val context: Context) {
     }
 
     fun dismiss() {
+        loadStarted.set(true)
         _latest.value = null
         file.delete()
     }

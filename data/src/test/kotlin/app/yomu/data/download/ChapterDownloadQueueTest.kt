@@ -268,7 +268,8 @@ class ChapterDownloadQueueTest {
         val ready = chapter(entry, "/c1")
         val delayed = downloads.enqueueBook("Delayed", server.url("/later.txt").toString(), "text/plain", sourceId = 999L)
         val now = System.currentTimeMillis()
-        db.downloads().requeueAt(delayed, 1, "429", now, now + 600_000)
+        // Stay under LONG_RETRY_THRESHOLD_MS so the worker waits in-process and can wake on new work or pause.
+        db.downloads().requeueAt(delayed, 1, "429", now, now + 60_000)
         val worker = async(Dispatchers.IO) { downloads.runQueue {} }
         delay(1000)
         downloads.enqueueChapters(entry, listOf(ready.id))

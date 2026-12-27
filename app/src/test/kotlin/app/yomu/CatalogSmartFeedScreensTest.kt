@@ -438,7 +438,7 @@ class CatalogSmartFeedScreensTest {
         }
         awaitText("Sources")
         compose.mainClock.advanceTimeBy(500)
-        compose.onNodeWithContentDescription("Sources").performClick()
+        compose.onNodeWithContentDescription("Sources", substring = true).performClick()
         awaitText("2 languages")
         compose.mainClock.advanceTimeBy(500)
         compose.onNodeWithText("Updates").performClick()
@@ -471,7 +471,7 @@ class CatalogSmartFeedScreensTest {
         awaitText("Sources")
         compose.mainClock.advanceTimeBy(500)
         compose.waitForIdle()
-        compose.onNodeWithContentDescription("Sources").performClick()
+        compose.onNodeWithContentDescription("Sources", substring = true).performClick()
         awaitText("2 languages")
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/catalog_sources_tab.png")
         compose.onNodeWithText("Hide 18+ in Pinned Rail & Discover").assertDoesNotExist()
@@ -489,7 +489,7 @@ class CatalogSmartFeedScreensTest {
         }
         compose.awaitNode(hasText("Repository"), timeoutMillis = 8_000)
         compose.mainClock.advanceTimeBy(500)
-        compose.onNodeWithContentDescription("Discover").performTouchInput {
+        compose.onNodeWithContentDescription("Discover", substring = true).performTouchInput {
             swipe(center, center + Offset(140.dp.toPx(), 0f))
         }
         compose.mainClock.advanceTimeBy(500)
@@ -855,7 +855,7 @@ class CatalogSmartFeedScreensTest {
         // The full-page Sources tab keeps the radial shortcuts available.
         compose.mainClock.advanceTimeBy(500)
         compose.waitForIdle()
-        compose.onNodeWithContentDescription("Sources").performClick()
+        compose.onNodeWithContentDescription("Sources", substring = true).performClick()
         awaitText("Repository")
         awaitText("2 languages")
         compose.onNodeWithText("Fixture Books").performTouchInput {
@@ -888,7 +888,7 @@ class CatalogSmartFeedScreensTest {
         awaitText("Sources")
         compose.mainClock.advanceTimeBy(500)
         compose.waitForIdle()
-        compose.onNodeWithContentDescription("Sources").performClick()
+        compose.onNodeWithContentDescription("Sources", substring = true).performClick()
         awaitText("2 languages")
         fun selectLayout(label: String, layout: SourcesListLayout, viaMenu: Boolean = false) {
             if (viaMenu) {
@@ -949,7 +949,7 @@ class CatalogSmartFeedScreensTest {
             }
         }
         compose.awaitText("Источники", timeoutMillis = 10_000)
-        compose.onNodeWithContentDescription("Источники").performClick()
+        compose.onNodeWithContentDescription("Источники", substring = true).performClick()
         compose.mainClock.advanceTimeBy(700)
         compose.onNodeWithContentDescription("Фильтры").performClick()
         compose.awaitText("Готово", timeoutMillis = 10_000)
@@ -1053,7 +1053,7 @@ class CatalogSmartFeedScreensTest {
                 )
             }
         }
-        val sourcesTab = androidx.compose.ui.test.hasContentDescription("Sources") and hasClickAction()
+        val sourcesTab = androidx.compose.ui.test.hasContentDescription("Sources", substring = true) and hasClickAction()
         compose.awaitNode(sourcesTab)
         compose.onNode(sourcesTab).performClick()
         awaitText("Recently used")

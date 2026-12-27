@@ -43,6 +43,7 @@ class AudiobookDownloaderTest {
         val second = File(dir, "0002.mp3").apply { writeText("b") }
         val original = manifest("file://${first.path}", "file://${second.path}", null)
         val store = mockk<AudiobookStore>()
+        every { store.manifestLock(book.id) } returns kotlinx.coroutines.sync.Mutex()
         every { store.downloadDir(book) } returns dir
         every { store.manifest(book) } returns original
         val written = slot<AudiobookManifest>()
@@ -65,6 +66,7 @@ class AudiobookDownloaderTest {
         val dir = tmp.resolve("book.files").toFile().apply { mkdirs() }
         val file = File(dir, "0001.mp3").apply { writeText("a") }
         val store = mockk<AudiobookStore>()
+        every { store.manifestLock(book.id) } returns kotlinx.coroutines.sync.Mutex()
         every { store.downloadDir(book) } returns dir
         every { store.manifest(book) } returns manifest("file://${file.path}")
         every { store.writeManifest(book, any()) } just runs
@@ -81,6 +83,7 @@ class AudiobookDownloaderTest {
         val dir = tmp.resolve("book.files").toFile().apply { mkdirs() }
         val first = File(dir, "0001.mp3").apply { writeText("abc") }
         val store = mockk<AudiobookStore>()
+        every { store.manifestLock(book.id) } returns kotlinx.coroutines.sync.Mutex()
         every { store.downloadDir(book) } returns dir
         every { store.manifest(book) } returns AudiobookManifest(
             title = "Book",

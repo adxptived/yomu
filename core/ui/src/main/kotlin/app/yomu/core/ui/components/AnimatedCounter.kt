@@ -16,6 +16,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 
 /**
@@ -33,7 +36,8 @@ fun AnimatedCounter(
 ) {
     val reduce = LocalReduceMotion.current
     val tabularStyle = style.copy(fontFeatureSettings = "tnum")
-    Row(modifier = modifier) {
+    val fullText = "$prefix$count$suffix"
+    Row(modifier = modifier.clearAndSetSemantics { text = AnnotatedString(fullText) }) {
         if (prefix.isNotEmpty()) Text(prefix, style = tabularStyle, color = color, maxLines = 1)
         val text = count.toString()
         AnimatedContent(

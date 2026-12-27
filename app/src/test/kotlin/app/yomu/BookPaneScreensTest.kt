@@ -166,7 +166,11 @@ class BookPaneScreensTest {
         val title = "The Tide Archive"
         importBook(title, "library-tide.epub")
         for (index in 1..6) importBook("Field Notes $index", "field-notes-$index.epub")
-        compose.onAllNodesWithText("Got it").let { tips ->
+        val gotIt = hasText("Got it") or SemanticsMatcher("got it action") {
+            androidx.compose.ui.semantics.SemanticsActions.OnClick in it.config &&
+                it.config[androidx.compose.ui.semantics.SemanticsActions.OnClick].label == "Got it"
+        }
+        compose.onAllNodes(gotIt).let { tips ->
             if (tips.fetchSemanticsNodes().isNotEmpty()) tips[0].performClick()
         }
         val header = compose.onNode(hasText("Library") and !hasClickAction())
