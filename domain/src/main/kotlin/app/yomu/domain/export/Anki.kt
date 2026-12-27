@@ -15,15 +15,27 @@ enum class AnkiNoteType(val id: Long, val title: String, val fields: List<String
     ;
 
     companion object {
-        const val CSS = ".card{font-family:sans-serif;font-size:22px;text-align:center;color:black;background-color:white}" +
-            ".word{font-size:32px}.context{font-style:italic;margin-top:12px}.source{font-size:14px;color:#888;margin-top:12px}"
+        const val CSS = ".card{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:20px;line-height:1.45;text-align:center;color:#1c1b1f;background-color:#fdfbff;padding:16px}" +
+            ".nightMode,.night_mode,.nightMode .card,.night_mode .card{color:#e6e1e5;background-color:#141218}" +
+            ".word{font-size:30px;font-weight:600;margin-bottom:8px}" +
+            ".context{font-style:italic;font-size:17px;opacity:.88;margin-top:14px}" +
+            ".context b{font-style:normal;color:#6750a4}" +
+            ".nightMode .context b,.night_mode .context b{color:#d0bcff}" +
+            ".source{font-size:13px;opacity:.6;margin-top:14px}" +
+            ".img img{max-width:100%;max-height:260px;border-radius:10px;margin-top:12px}"
     }
 }
 
 /** One note: [fields] follow its note type; [key] identifies it across exports (Anki updates instead of duplicating). */
 data class AnkiNote(val key: String, val fields: List<String>, val tags: List<String>)
 
-data class AnkiDeck(val name: String, val type: AnkiNoteType, val notes: List<AnkiNote>)
+data class AnkiDeck(
+    val name: String,
+    val type: AnkiNoteType,
+    val notes: List<AnkiNote>,
+    /** Media filename inside the .apkg -> absolute local file path. */
+    val media: Map<String, String> = emptyMap(),
+)
 
 internal object AnkiText {
     fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br>")

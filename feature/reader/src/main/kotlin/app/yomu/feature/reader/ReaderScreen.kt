@@ -322,6 +322,15 @@ fun ReaderScreen(
     val autoScroll by viewModel.autoScroll.collectAsStateWithLifecycle()
     val bilingual by viewModel.bilingualProgress.collectAsStateWithLifecycle()
     val ocrRunning by viewModel.ocrRunning.collectAsStateWithLifecycle()
+    val mangaAutoTranslate by viewModel.mangaAutoTranslate.collectAsStateWithLifecycle()
+    val ocrLanguage by viewModel.ocrLanguage.collectAsStateWithLifecycle()
+    LaunchedEffect(mangaAutoTranslate, position.chapter, position.bookPage) {
+        val manga = (content as? UiState.Data)?.value as? ReaderContent.Manga
+        if (mangaAutoTranslate && manga != null) {
+            val ctrl = manga.controller
+            viewModel.translateMangaPage(ctrl.localPage, ctrl.chapter?.id ?: 0L, toggleIfCached = false)
+        }
+    }
     val webSearch by viewModel.settings.webSearch.flow.collectAsStateWithLifecycle(WebSearchEngine.GOOGLE)
     val customSearchUrl by viewModel.settings.customSearchUrl.flow.collectAsStateWithLifecycle("")
     val cpm by produceState(1000f) { value = viewModel.readingSpeed() }
@@ -422,6 +431,36 @@ fun ReaderScreen(
             MoreAction(Icons.Default.Translate, stringResource(R.string.reader_translate_page)) {
                 dismiss(); viewModel.translatePage()
             }
+            if (data is ReaderContent.Manga) {
+                MoreAction(
+                    Icons.Default.Translate,
+                    stringResource(if (mangaAutoTranslate) R.string.reader_manga_auto_translate_on else R.string.reader_manga_auto_translate),
+                ) { dismiss(); viewModel.toggleMangaAutoTranslate() }
+                MoreAction(
+                    Icons.Outlined.ViewAgenda,
+                    stringResource(R.string.reader_manga_toggle_overlay),
+                ) { dismiss(); viewModel.toggleMangaOverlays() }
+                val ocrLangLabel = when (ocrLanguage) {
+                    "ja" -> "日本語"
+                    "zh" -> "中文"
+                    "ko" -> "한국어"
+                    else -> "Latin"
+                }
+                MoreAction(
+                    Icons.Outlined.Language,
+                    stringResource(R.string.reader_manga_ocr_lang, ocrLangLabel),
+                ) { viewModel.cycleOcrLanguage() }
+                MoreAction(
+                    Icons.Default.Translate,
+                    stringResource(R.string.reader_manga_vision_translate),
+                ) { dismiss(); viewModel.translateMangaPageWithVision() }
+            }
+            if (data is ReaderContent.Text) {
+                MoreAction(
+                    Icons.Outlined.ViewAgenda,
+                    stringResource(if (textSettings.bilingual) R.string.reader_bilingual_on else R.string.reader_bilingual),
+                ) { dismiss(); viewModel.toggleBilingual() }
+            }
             MoreAction(Icons.AutoMirrored.Outlined.MenuBook, stringResource(R.string.reader_dictionary)) {
                 dismiss(); onOpenDictionary("")
             }
@@ -444,17 +483,14 @@ fun ReaderScreen(
             }
         }
         // Page
-        MoreGroup(stringResource(R.string.rmore_page)) {
-            if (data is ReaderContent.Pdf || data is ReaderContent.Manga) {
+        if (data is ReaderContent.Pdf || data is ReaderContent.Manga) {
+            MoreGroup(stringResource(R.string.rmore_page)) {
                 MoreAction(Icons.Outlined.TouchApp, stringResource(R.string.reader_page_actions)) {
                     dismiss(); viewModel.showCurrentPageActions()
                 }
                 MoreAction(Icons.Default.GridView, stringResource(R.string.reader_pages)) {
                     dismiss(); sheet = ReaderSheet.PAGES
                 }
-            }
-            if (data is ReaderContent.Text) {
-                MoreAction(Icons.Outlined.ViewAgenda, stringResource(R.string.reader_bilingual)) { dismiss(); viewModel.toggleBilingual() }
             }
         }
         // Everything else

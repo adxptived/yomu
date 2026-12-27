@@ -816,7 +816,7 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
             )
         }
         screen<DictionariesRoute>(reduceState) { DictionariesScreen(koinViewModel(), back) }
-        screen<ReviewRoute>(reduceState) { ReviewScreen(koinViewModel(), back) }
+        screen<ReviewRoute>(reduceState, ScreenTransitionStyle.IMMERSIVE) { ReviewScreen(koinViewModel(), back) }
         screen<LanguagePacksRoute>(reduceState) { LanguagePacksScreen(koinViewModel(), back) }
 
         // ---------------------------------------------------------------- catalog
@@ -1103,7 +1103,7 @@ private val LocalTabBarInset = compositionLocalOf { 0.dp }
 private fun windowWidthDp(): Dp = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
 
 private fun NavDestination.isImmersiveRoute(): Boolean =
-    hasRoute(ReaderRoute::class) || hasRoute(EditorRoute::class) || hasRoute(DocxLayoutRoute::class) || hasRoute(WebViewRoute::class)
+    hasRoute(ReaderRoute::class) || hasRoute(EditorRoute::class) || hasRoute(DocxLayoutRoute::class) || hasRoute(WebViewRoute::class) || hasRoute(ReviewRoute::class)
 
 private fun NavDestination.isModalRoute(): Boolean =
     hasRoute(MetadataMatchRoute::class) || hasRoute(SourceConnectionRoute::class) || hasRoute(WebViewRoute::class)

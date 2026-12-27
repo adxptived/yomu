@@ -24,6 +24,7 @@ data class Word(
     /** 0 = new … 5 = mastered. */
     val level: Int = 0,
     val srs: SrsState = SrsState(),
+    val imagePath: String? = null,
 )
 
 enum class ReviewMode { WORD_TO_TRANSLATION, TRANSLATION_TO_WORD, CLOZE }

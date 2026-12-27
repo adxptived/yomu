@@ -232,6 +232,22 @@
     <string name="set_llm_prompt">Prompt</string>
     <string name="set_online_privacy">Online engines receive the text you translate. Offline translation (ML Kit) works on the device.</string>
     <string name="set_translation_cache">Cache translations</string>
+    <string name="set_translation_cache_clear">Clear translation cache</string>
+    <string name="set_translation_cache_cleared">Translation cache cleared</string>
+    <string name="set_ocr_cache_clear">Clear OCR cache</string>
+    <string name="set_ocr_cache_cleared">OCR cache cleared</string>
+    <plurals name="set_translation_cache_entries">
+        <item quantity="one">%1$d cached translation</item>
+        <item quantity="other">%1$d cached translations</item>
+    </plurals>
+    <string name="set_translation_test">Test connection</string>
+    <string name="set_translation_test_ok">Connected (%1$d ms): %2$s</string>
+    <string name="set_translation_test_fail">Connection failed: %1$s</string>
+    <string name="set_llm_presets">Provider presets</string>
+    <string name="set_llm_load_models">Load models</string>
+    <string name="set_llm_models_empty">No models returned by endpoint</string>
+    <string name="set_deepl_usage">Check DeepL quota</string>
+    <string name="set_deepl_usage_value">%1$d / %2$d characters used</string>
     <string name="set_models_wifi">Download language packs only over Wi‑Fi</string>
     <string name="set_language_packs">Offline language packs</string>
     <string name="set_language_packs_sum">Download or remove translation models</string>
@@ -240,7 +256,7 @@
     <string name="set_online_dictionary_sum">Use Wiktionary when local dictionaries have no entry</string>
     <string name="set_dictionary_lang">Dictionary language</string>
     <string name="set_dictionaries">Dictionaries</string>
-    <string name="set_dictionaries_sum">Import StarDict, DSL, Yomitan, CSV</string>
+    <string name="set_dictionaries_sum">Import StarDict, DSL, Wiktionary JSON, JMdict</string>
     <string name="set_text_search">Text search</string>
     <string name="set_fulltext_index">Build a text index</string>
     <string name="set_fulltext_index_sum">Allow an on-device index of saved highlights, notes and word contexts. Build it from the Glossary tab; without it search only looks at titles.</string>

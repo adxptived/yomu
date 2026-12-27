@@ -30,16 +30,21 @@ class TextShield(
             }
         } else emptyList()
         (ordinary + combined + if (retainHonorifics) usable.filter { it.kind == GlossaryKind.HONORIFIC } else emptyList())
-            .distinctBy { it.source }
+            .distinctBy { it.source.lowercase() }
             .sortedWith(compareByDescending<ShieldTerm> { it.source.length }.thenBy { it.source })
             .map { term ->
                 val escaped = Regex.escape(term.source)
-                val pattern = if (cjk.containsMatchIn(term.source)) escaped else "$WORD_START$escaped$WORD_END"
+                val pattern = if (cjk.containsMatchIn(term.source)) escaped else "(?i)$WORD_START$escaped$WORD_END"
                 Rule(term.source, term.target, pattern)
             }
     }
 
     private val ruleTargets: Map<String, String> = rules.associate { it.source to it.target }
+    private val ruleTargetsLower: Map<String, String> = rules.associate { it.source.lowercase() to it.target }
+
+    /** Active glossary pairs (source -> target) for engines that accept glossary natively in prompts. */
+    val glossaryPairs: List<Pair<String, String>> = rules.map { it.source to it.target }
+
     // Single combined alternation matcher (sorted longest-first) turns O(rules * text) scans into a single O(text) pass.
     private val combinedRulesRegex: Regex? = if (rules.isEmpty()) {
         null
@@ -49,6 +54,9 @@ class TextShield(
 
     fun withPrivacy(next: TranslationPrivacy): TextShield =
         if (next == privacy) this else TextShield(terms, retainHonorifics, next)
+
+    /** Returns a shield that only redacts links/numbers without masking glossary terms. */
+    fun privacyOnly(): TextShield = TextShield(emptyList(), retainHonorifics = false, privacy = privacy)
 
     fun protect(text: String): ShieldedText {
         val matches = TreeMap<Int, Match>()
@@ -69,7 +77,7 @@ class TextShield(
         if (privacy.redactNumbers) reserve(numbers)
         reserve(marker) // Input may already contain text that looks like a marker.
         combinedRulesRegex?.findAll(text)?.forEach { match ->
-            val replacement = ruleTargets[match.value] ?: return@forEach
+            val replacement = ruleTargets[match.value] ?: ruleTargetsLower[match.value.lowercase()] ?: return@forEach
             reserveMatch(match.range.first, match.range.last + 1, replacement)
         }
 
@@ -87,6 +95,13 @@ class TextShield(
 
     fun restore(translated: String, shielded: ShieldedText): String = marker.replace(translated) { match ->
         match.groupValues[1].toIntOrNull()?.let(shielded.replacements::getOrNull) ?: match.value
+    }
+
+    /** True when every placeholder inserted by [protect] survived translation and can be restored. */
+    fun markersIntact(translated: String, shielded: ShieldedText): Boolean {
+        if (shielded.replacements.isEmpty()) return true
+        val found = marker.findAll(translated).mapNotNull { it.groupValues[1].toIntOrNull() }.toSet()
+        return shielded.replacements.indices.all { it in found }
     }
 
     fun fingerprint(): String {

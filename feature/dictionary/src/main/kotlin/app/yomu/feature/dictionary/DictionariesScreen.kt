@@ -24,6 +24,7 @@ import app.yomu.core.ui.components.YomuListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -125,22 +126,28 @@ fun DictionariesScreen(viewModel: DictionariesViewModel, onBack: () -> Unit) {
                             YomuProgressBar(Modifier.fillMaxWidth().padding(top = Dimens.xs))
                         }
                     }
-                    PreferenceSwitch(
-                        stringResource(R.string.dicts_online),
-                        online,
-                        viewModel::setOnline,
-                        summary = stringResource(R.string.dicts_online_summary),
-                    )
-                    if (l == null) {
-                        SkeletonList()
-                    } else {
-                        EmptyState(
-                            stringResource(R.string.dicts_empty_title),
-                            message = stringResource(R.string.dicts_formats),
-                            icon = Icons.AutoMirrored.Outlined.MenuBook,
-                            actionLabel = stringResource(R.string.dicts_import),
-                            onAction = { if (!importing) picker.launch(arrayOf("*/*")) },
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.065f),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s),
+                    ) {
+                        PreferenceSwitch(
+                            stringResource(R.string.dicts_online),
+                            online,
+                            viewModel::setOnline,
+                            summary = stringResource(R.string.dicts_online_summary),
                         )
+                    }
+                    if (l != null) {
+                        Box(Modifier.weight(1f).fillMaxWidth()) {
+                            EmptyState(
+                                stringResource(R.string.dicts_empty_title),
+                                message = stringResource(R.string.dicts_formats),
+                                icon = Icons.AutoMirrored.Outlined.MenuBook,
+                                actionLabel = stringResource(R.string.dicts_import),
+                                onAction = { if (!importing) picker.launch(arrayOf("*/*")) },
+                            )
+                        }
                     }
                 }
             } else {

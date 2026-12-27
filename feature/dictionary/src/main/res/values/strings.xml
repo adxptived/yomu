@@ -5,7 +5,9 @@
     <string name="dict_tab_lookup">Lookup</string>
     <string name="dict_tab_words">My words</string>
     <string name="dict_search_for">Look up “%s”</string>
-    <string name="dict_search_hint">Look up a word</string>
+    <string name="dict_translate_for">Translate “%s”</string>
+    <string name="dict_quick_translate">Translate text</string>
+    <string name="dict_search_hint">Look up or translate</string>
     <string name="dict_history">Recent lookups</string>
     <string name="dict_speak">Pronounce</string>
     <string name="dict_save">Save word</string>
@@ -82,6 +84,9 @@
     <string name="words_imported">Imported words: %1$d</string>
     <string name="words_exported">Words exported</string>
     <string name="words_edit">Edit word</string>
+    <string name="words_add">Add word</string>
+    <string name="words_anki_quick">Anki</string>
+    <string name="words_stats_summary">%1$d new · %2$d learning · %3$d known</string>
     <string name="words_term">Word</string>
     <string name="words_translation">Translation</string>
     <string name="words_definition">Definition</string>
@@ -90,6 +95,9 @@
     <string name="words_from_book">From: %1$s</string>
     <string name="words_open_book">Open book</string>
     <string name="words_reset">Reset progress</string>
+    <string name="words_add_image">Add image</string>
+    <string name="words_change_image">Change image</string>
+    <string name="words_remove_image">Remove image</string>
 
     <!-- N04: glossary / character notes and the opt-in text index -->
     <string name="dict_tab_glossary">Glossary</string>
@@ -100,7 +108,7 @@
     <string name="gloss_add">Add entry</string>
     <string name="gloss_edit">Edit entry</string>
     <string name="gloss_empty_title">No glossary entries yet</string>
-    <string name="gloss_empty_text">Add a character, term or place you want to remember.</string>
+    <string name="gloss_empty_text">Add characters, terms or places — Yomu keeps their translations consistent across books and manga.</string>
     <string name="gloss_term">Name</string>
     <string name="gloss_aliases">Aliases (comma separated)</string>
     <string name="gloss_kind">Kind</string>
@@ -123,7 +131,15 @@
     <string name="gloss_index_state_cancelled">Cancelled — the partial index was kept</string>
     <string name="gloss_index_state_done">Ready: %1$d pieces of text</string>
     <string name="gloss_index_state_failed">Failed: %1$s</string>
-    <string name="gloss_index_estimate">About %1$d books, %2$d pieces of text</string>
+    <string name="gloss_index_estimate">About %1$s, %2$s</string>
+    <plurals name="gloss_index_books">
+        <item quantity="one">%1$d book</item>
+        <item quantity="other">%1$d books</item>
+    </plurals>
+    <plurals name="gloss_index_pieces">
+        <item quantity="one">%1$d piece of text</item>
+        <item quantity="other">%1$d pieces of text</item>
+    </plurals>
     <string name="gloss_index_estimate_btn">Estimate</string>
     <string name="gloss_index_rebuild">Build index</string>
     <string name="gloss_index_cancel">Cancel</string>
@@ -143,6 +159,20 @@
     <string name="review_done_text">Knew: %1$d · Need practice: %2$d</string>
     <string name="review_know">Know</string>
     <string name="review_dont_know">Don\'t know</string>
+    <string name="review_grade_again">Again</string>
+    <string name="review_grade_hard">Hard</string>
+    <string name="review_grade_good">Good</string>
+    <string name="review_grade_easy">Easy</string>
+    <string name="review_interval_soon">10m</string>
+    <string name="review_interval_days">%1$dd</string>
+    <string name="review_undo">Undo last answer</string>
+    <string name="review_show_answer">Show answer</string>
+    <string name="review_stat_known">Knew</string>
+    <string name="review_stat_practice">Repeat</string>
+    <string name="review_stat_accuracy">Accuracy</string>
+    <string name="review_caught_up_title">All caught up!</string>
+    <string name="review_done_subtitle">Great work — your schedule is updated.</string>
+    <string name="review_practice_more">Practise more</string>
     <string name="review_hint_flip">Tap the card to see the answer. Swipe right if you know it, left if not.</string>
     <string name="review_hint_answer">Swipe right — know, left — don\'t know</string>
     <string name="review_answer">Answer</string>

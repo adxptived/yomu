@@ -52,6 +52,29 @@ class BookTranslator(
     /** A document of the book's reading order, for choosing what to translate. */
     data class Chapter(val index: Int, val title: String)
 
+    /** Quick estimate of the chapters and characters to be translated. */
+    data class Estimate(val chapters: Int, val characters: Long)
+
+    suspend fun estimate(bookId: Long, only: Set<Int>? = null): Estimate = withContext(Dispatchers.IO) {
+        val book = books.getBook(bookId) ?: return@withContext Estimate(0, 0)
+        Containers.open(context, BookFiles.readingUri(context, book), BookFiles.readingFormat(book)).use { container ->
+            val pkg = EpubParser.parse(container)
+            val documents = pkg.spine.filterIndexed { i, _ -> only == null || i in only }.map { it.path }.toSet()
+            var chars = 0L
+            for (entry in container.entries) {
+                if (entry !in documents) continue
+                val doc = EpubParser.parseXml(container.read(entry) ?: continue)
+                doc.getAllElements().forEach { block ->
+                    if (block.isTranslatableBlock()) {
+                        val t = block.text().trim()
+                        if (t.length >= 2 && t.any(Char::isLetter)) chars += t.length
+                    }
+                }
+            }
+            Estimate(documents.size, chars)
+        }
+    }
+
     /** The book's documents in reading order, titled from its table of contents (file name otherwise). */
     suspend fun chapters(bookId: Long): List<Chapter> = withContext(Dispatchers.IO) {
         val book = books.getBook(bookId) ?: return@withContext emptyList()
@@ -128,15 +151,28 @@ class BookTranslator(
                 val documents = pkg.spine.filterIndexed { i, _ -> only == null || i in only }.map { it.path }.toSet()
                 val total = documents.size.coerceAtLeast(1)
                 var done = 0
+                var lastReported = -1f
                 ZipOutputStream(out.outputStream().buffered()).use { zip ->
                     EpubBuilder.writeMimetype(zip)
                     for (entry in container.entries) {
                         val bytes = entry.takeUnless { it == "mimetype" }?.let(container::read) ?: continue
                         val data = if (entry in documents) {
                             val doc = EpubParser.parseXml(bytes)
-                            translateDocument(doc, target, bilingual, engineId, shield, from = book.language)
+                            val chapterBase = done.toFloat() / total
+                            val chapterSpan = 1f / total
+                            translateDocument(doc, target, bilingual, engineId, shield, from = book.language) { p ->
+                                val overall = (chapterBase + p * chapterSpan).coerceIn(0f, 1f)
+                                if (overall - lastReported >= 0.02f || overall >= 1f) {
+                                    lastReported = overall
+                                    progress(overall)
+                                }
+                            }
                             done++
-                            progress(done.toFloat() / total)
+                            val endProgress = done.toFloat() / total
+                            if (endProgress > lastReported) {
+                                lastReported = endProgress
+                                progress(endProgress)
+                            }
                             doc.outerHtml().toByteArray()
                         } else if (entry == pkg.opfPath) {
                             retitle(bytes, target)
@@ -174,6 +210,7 @@ class BookTranslator(
         engineId: String?,
         shield: TextShield? = null,
         from: String? = null,
+        onProgress: (suspend (Float) -> Unit)? = null,
     ) {
         val candidates = doc.getAllElements().mapNotNull { block ->
             if (!block.isTranslatableBlock()) return@mapNotNull null
@@ -184,7 +221,16 @@ class BookTranslator(
         if (candidates.isEmpty()) return
         currentCoroutineContext().ensureActive()
         val batchTranslated: List<String>? = try {
-            translator.translateBatch(candidates.map { it.second }, from, target, engineId, shield).map { it.translated }
+            translator.translateBatch(
+                candidates.map { it.second },
+                from,
+                target,
+                engineId,
+                shield,
+                onProgress = onProgress?.let { cb ->
+                    { completed, total -> cb(if (total > 0) completed.toFloat() / total else 1f) }
+                },
+            ).map { it.translated }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: TranslationException) {
@@ -223,10 +269,16 @@ class BookTranslator(
                 }
             }
             if (bilingual) {
-                val tag = if (block.tagName().substringAfterLast(':').lowercase() in setOf("li", "td")) "div" else "p"
-                block.after(Element(tag).addClass("yomu-tr").text(translated))
+                val tagName = block.tagName().substringAfterLast(':').lowercase()
+                val isContainerCell = tagName == "li" || tagName == "td"
+                val tag = if (isContainerCell) "div" else "p"
+                val translatedEl = Element(tag).addClass("yomu-tr").text(translated)
+                if (isContainerCell) block.appendChild(translatedEl) else block.after(translatedEl)
             } else {
+                // Preserve embedded images and footnote anchors when replacing paragraph text.
+                val preserved = block.select("img, a[epub|type=noteref], a[role=doc-noteref]").map { it.clone() }
                 block.text(translated)
+                preserved.forEach { block.appendChild(it) }
             }
         }
         if (bilingual && doc.getElementsByTag("style").none { it.data().contains(".yomu-tr") }) {

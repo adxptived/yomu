@@ -11,6 +11,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -28,7 +30,10 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import app.yomu.core.ui.components.YomuAssistChip
 import app.yomu.core.ui.components.YomuListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -93,11 +98,10 @@ fun DictionaryScreen(
     initialQuery: String? = null,
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    val wordCount by viewModel.wordCount.collectAsStateWithLifecycle()
+    var quickTranslate by rememberSaveable { mutableStateOf<String?>(null) }
     val glossaryViewModel: GlossaryViewModel = koinViewModel()
     androidx.compose.runtime.LaunchedEffect(initialQuery) { if (!initialQuery.isNullOrBlank()) { tab = 0; viewModel.search(initialQuery) } }
     val topBarBackdrop = rememberHazeState()
-    val reduce = LocalReduceMotion.current
     Scaffold(
         contentWindowInsets = topLevelContentInsets(),
         topBar = {
@@ -106,20 +110,8 @@ fun DictionaryScreen(
                     colors = glassTopBarColors(),
                     title = { TopBarTitle(stringResource(R.string.dict_title)) },
                     actions = {
-                        AnimatedVisibility(
-                            visible = tab == 1 && wordCount > 0,
-                            enter = if (reduce) {
-                                EnterTransition.None
-                            } else {
-                                fadeIn(tween(200, easing = GlassEase)) + scaleIn(tween(220, easing = GlassEase), initialScale = 0.85f)
-                            },
-                            exit = if (reduce) {
-                                ExitTransition.None
-                            } else {
-                                fadeOut(tween(150, easing = GlassEase)) + scaleOut(tween(180, easing = GlassEase), targetScale = 0.85f)
-                            },
-                        ) {
-                            GlassIconButton(onClick = onStartReview) { Icon(Icons.Default.School, stringResource(R.string.review_title)) }
+                        GlassIconButton(onClick = { quickTranslate = viewModel.query.value.trim() }) {
+                            Icon(Icons.Default.Translate, stringResource(R.string.dict_quick_translate))
                         }
                         GlassIconButton(onClick = onOpenDictionaries) { Icon(Icons.AutoMirrored.Filled.LibraryBooks, stringResource(R.string.dicts_title)) }
                     },
@@ -142,11 +134,20 @@ fun DictionaryScreen(
             app.yomu.core.ui.components.TabCrossfade(tab) { pane ->
                 when (pane) {
                     0 -> LookupTab(viewModel, onStartReview, onOpenDictionaries, topInset = topInset)
-                    1 -> WordsContent(wordsViewModel, onOpenBook, topInset = topInset)
+                    1 -> WordsContent(wordsViewModel, onOpenBook, onStartReview = onStartReview, topInset = topInset)
                     else -> GlossaryContent(glossaryViewModel, onOpenBook, topInset = topInset)
                 }
             }
         }
+    }
+    quickTranslate?.let { initial ->
+        val trVm: TranslationViewModel = koinViewModel()
+        TranslationSheet(
+            viewModel = trVm,
+            text = initial,
+            onDismiss = { quickTranslate = null },
+            onSaveWord = { term, tr, lang -> viewModel.saveTranslatedWord(term, tr, lang) },
+        )
     }
 }
 
@@ -187,64 +188,138 @@ private fun LookupTab(
         when {
             r == null && query.isNotBlank() -> LazyColumn(contentPadding = PaddingValues(bottom = navBarBottomPadding())) {
                 val term = query.trim()
-                item(key = "lookup") {
-                    YomuListItem(
-                        headlineContent = { Text(stringResource(R.string.dict_search_for, term)) },
-                        leadingContent = { Icon(ActionIcons.Search, null) },
-                                                modifier = Modifier.clickable { submit(term) },
-                    )
-                }
-                items(suggestions.filterNot { it.equals(term, ignoreCase = true) }) { suggestion ->
-                    YomuListItem(
-                        headlineContent = { Text(suggestion) },
-                        leadingContent = { Icon(Icons.AutoMirrored.Outlined.MenuBook, null) },
-                                                modifier = Modifier.clickable { submit(suggestion) },
-                    )
-                }
-            }
-            r == null -> LazyColumn(contentPadding = PaddingValues(bottom = navBarBottomPadding(Dimens.xl))) {
-                if (wordCount > 0) {
-                    item {
-                        YomuCard(
-                            Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s),
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                        ) {
+                item(key = "actions-card") {
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.065f),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
+                    ) {
+                        Column {
                             YomuListItem(
-                                headlineContent = { Text(stringResource(R.string.review_title)) },
-                                supportingContent = { Text(pluralStringResource(R.plurals.review_due, due, due)) },
-                                leadingContent = { Icon(Icons.Default.School, null) },
-                                trailingContent = { YomuSecondaryButton(onClick = onStartReview) { Text(stringResource(R.string.review_start)) } },
-                                                            )
+                                shape = androidx.compose.ui.graphics.RectangleShape,
+                                headlineContent = { Text(stringResource(R.string.dict_search_for, term)) },
+                                leadingContent = { Icon(ActionIcons.Search, null) },
+                                onClick = { submit(term) },
+                            )
+                            HorizontalDivider(
+                                Modifier.padding(start = 56.dp, end = Dimens.l),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                            )
+                            YomuListItem(
+                                shape = androidx.compose.ui.graphics.RectangleShape,
+                                headlineContent = { Text(stringResource(R.string.dict_translate_for, term)) },
+                                leadingContent = { Icon(Icons.Default.Translate, null, tint = MaterialTheme.colorScheme.primary) },
+                                onClick = { keyboard?.hide(); translate = term },
+                            )
                         }
                     }
                 }
-                if (dicts?.isEmpty() == true) {
-                    item {
-                        YomuCard(Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s)) {
-                            Column(Modifier.padding(Dimens.l)) {
-                                Text(stringResource(R.string.dict_no_dicts_title), style = MaterialTheme.typography.titleSmall)
-                                Text(stringResource(R.string.dict_no_dicts_text), style = MaterialTheme.typography.bodyMedium)
-                                YomuTextButton(
-                                    onClick = onOpenDictionaries,
-                                    contentPadding = PaddingValues(horizontal = 0.dp),
-                                ) { Text(stringResource(R.string.dicts_import)) }
+                val filteredSuggestions = suggestions.filterNot { it.equals(term, ignoreCase = true) }
+                if (filteredSuggestions.isNotEmpty()) {
+                    item(key = "suggestions-card") {
+                        Surface(
+                            shape = MaterialTheme.shapes.large,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.065f),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
+                        ) {
+                            Column {
+                                filteredSuggestions.forEachIndexed { idx, suggestion ->
+                                    if (idx > 0) {
+                                        HorizontalDivider(
+                                            Modifier.padding(start = 56.dp, end = Dimens.l),
+                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                                        )
+                                    }
+                                    YomuListItem(
+                                        shape = androidx.compose.ui.graphics.RectangleShape,
+                                        headlineContent = { Text(suggestion) },
+                                        leadingContent = { Icon(Icons.AutoMirrored.Outlined.MenuBook, null) },
+                                        onClick = { submit(suggestion) },
+                                    )
+                                }
                             }
                         }
                     }
                 }
+            }
+            r == null -> LazyColumn(contentPadding = PaddingValues(bottom = navBarBottomPadding(Dimens.xl))) {
+                item(key = "quick-actions") {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                        verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+                    ) {
+                        YomuAssistChip(
+                            onClick = { translate = "" },
+                            leadingIcon = { Icon(Icons.Default.Translate, null, Modifier.size(18.dp)) },
+                            label = { Text(stringResource(R.string.dict_quick_translate)) },
+                        )
+                        YomuAssistChip(
+                            onClick = onOpenDictionaries,
+                            leadingIcon = { Icon(Icons.AutoMirrored.Filled.LibraryBooks, null, Modifier.size(18.dp)) },
+                            label = {
+                                val count = dicts?.size ?: 0
+                                Text(
+                                    if (count > 0) "${stringResource(R.string.dicts_title)} ($count)"
+                                    else stringResource(R.string.dicts_import),
+                                )
+                            },
+                        )
+                    }
+                }
+                if (wordCount > 0) {
+                    item(key = "review-card") {
+                        Surface(
+                            shape = MaterialTheme.shapes.large,
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s),
+                        ) {
+                            YomuListItem(
+                                shape = androidx.compose.ui.graphics.RectangleShape,
+                                headlineContent = { Text(stringResource(R.string.review_title), style = MaterialTheme.typography.titleSmall) },
+                                supportingContent = { Text(pluralStringResource(R.plurals.review_due, due, due)) },
+                                leadingContent = { Icon(Icons.Default.School, null, tint = MaterialTheme.colorScheme.primary) },
+                                trailingContent = {
+                                    YomuAssistChip(
+                                        onClick = onStartReview,
+                                        label = { Text(stringResource(R.string.review_start)) },
+                                    )
+                                },
+                                onClick = onStartReview,
+                            )
+                        }
+                    }
+                }
                 if (history.isNotEmpty()) {
-                    item {
-                        Row(Modifier.padding(start = Dimens.l, top = Dimens.m), verticalAlignment = Alignment.CenterVertically) {
-                            Text(stringResource(R.string.dict_history), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    item(key = "history-header") {
+                        Row(Modifier.padding(start = Dimens.l, end = Dimens.s, top = Dimens.m), verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(R.string.dict_history), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
                             YomuTextButton(onClick = viewModel::clearHistory) { Text(stringResource(app.yomu.core.ui.R.string.clear)) }
                         }
                     }
-                    items(history.take(50)) { h ->
-                        YomuListItem(
-                            headlineContent = { Text(h) },
-                            leadingContent = { Icon(Icons.Default.History, null) },
-                                                        modifier = Modifier.clickable { submit(h) },
-                        )
+                    item(key = "history-card") {
+                        Surface(
+                            shape = MaterialTheme.shapes.large,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.065f),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
+                        ) {
+                            Column {
+                                history.take(50).forEachIndexed { idx, h ->
+                                    if (idx > 0) {
+                                        HorizontalDivider(
+                                            Modifier.padding(start = 56.dp, end = Dimens.l),
+                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                                        )
+                                    }
+                                    YomuListItem(
+                                        shape = androidx.compose.ui.graphics.RectangleShape,
+                                        headlineContent = { Text(h) },
+                                        leadingContent = { Icon(Icons.Default.History, null) },
+                                        onClick = { submit(h) },
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -307,6 +382,11 @@ private fun LookupTab(
     }
     translate?.let { t ->
         val trVm: TranslationViewModel = koinViewModel()
-        TranslationSheet(trVm, t, onDismiss = { translate = null })
+        TranslationSheet(
+            viewModel = trVm,
+            text = t,
+            onDismiss = { translate = null },
+            onSaveWord = { term, tr, lang -> viewModel.saveTranslatedWord(term, tr, lang) },
+        )
     }
 }

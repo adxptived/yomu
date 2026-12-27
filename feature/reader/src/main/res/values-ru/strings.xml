@@ -78,6 +78,12 @@
     <string name="reader_open_browser">Открыть в браузере</string>
     <string name="reader_browser_unavailable">У этой главы нет адреса браузера</string>
     <string name="reader_bilingual">Двуязычный режим</string>
+    <string name="reader_bilingual_on">Двуязычный режим · Вкл</string>
+    <string name="reader_manga_auto_translate">Автоперевод страниц манги</string>
+    <string name="reader_manga_auto_translate_on">Автоперевод манги · Вкл</string>
+    <string name="reader_manga_ocr_lang">Язык OCR: %1$s</string>
+    <string name="reader_manga_toggle_overlay">Показать / скрыть перевод поверх</string>
+    <string name="reader_manga_vision_translate">Перевести страницу через Vision LLM</string>
     <string name="reader_autoscroll">Автопрокрутка</string>
     <string name="reader_autoscroll_stop">Остановить автопрокрутку</string>
     <string name="reader_autoscroll_speed">Скорость %1$d</string>

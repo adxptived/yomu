@@ -1577,7 +1577,21 @@
     commitTranslations: function () { var keep = firstVisibleOffset(); invalidate(); if (anchorOffset != null) keep = anchorOffset; setTimeout(function () { goToGlobal(keep, false); drawAll(); if (isSectioned()) B.onLayout(json(layoutInfo())); }, 60); },
     removeTranslations: function () { var keep = firstVisibleOffset(); removeTranslations(); invalidate(); setTimeout(function () { goToGlobal(keep, false); if (isSectioned()) B.onLayout(json(layoutInfo())); }, 60); },
     sentences: function (from) { return json(sentences(from)); },
-    visibleText: function () { var a = firstVisibleOffset(), b = lastVisibleOffset(); return textBetween(a, Math.max(a, b)); },
+    visibleText: function () {
+      var a = firstVisibleOffset(), b = Math.max(a, lastVisibleOffset());
+      var list = leafBlocks(), parts = [];
+      for (var i = 0; i < list.length; i++) {
+        var el = list[i];
+        var r = document.createRange();
+        r.selectNodeContents(el);
+        var gs = posToOffset(r.startContainer, r.startOffset);
+        var ge = posToOffset(r.endContainer, r.endOffset);
+        if (ge <= a || gs >= b) continue;
+        var chunk = textBetween(Math.max(a, gs), Math.min(b, ge)).trim();
+        if (chunk) parts.push(chunk);
+      }
+      return parts.length ? parts.join('\n\n') : textBetween(a, b);
+    },
     text: function (s, e) {
       var sec = currentSection();
       var base = isSectioned() && sec ? sec.start : 0;

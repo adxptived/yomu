@@ -234,6 +234,24 @@
     <string name="set_llm_prompt">Промпт</string>
     <string name="set_online_privacy">Онлайн-движки получают переводимый текст. Офлайн-перевод (ML Kit) работает на устройстве.</string>
     <string name="set_translation_cache">Кэшировать переводы</string>
+    <string name="set_translation_cache_clear">Очистить кэш переводов</string>
+    <string name="set_translation_cache_cleared">Кэш переводов очищен</string>
+    <string name="set_ocr_cache_clear">Очистить кэш OCR</string>
+    <string name="set_ocr_cache_cleared">Кэш OCR очищен</string>
+    <plurals name="set_translation_cache_entries">
+        <item quantity="one">%1$d сохранённый перевод</item>
+        <item quantity="few">%1$d сохранённых перевода</item>
+        <item quantity="many">%1$d сохранённых переводов</item>
+        <item quantity="other">%1$d сохранённого перевода</item>
+    </plurals>
+    <string name="set_translation_test">Проверить подключение</string>
+    <string name="set_translation_test_ok">Подключено (%1$d мс): %2$s</string>
+    <string name="set_translation_test_fail">Ошибка подключения: %1$s</string>
+    <string name="set_llm_presets">Пресеты провайдеров</string>
+    <string name="set_llm_load_models">Загрузить модели</string>
+    <string name="set_llm_models_empty">Сервер не вернул список моделей</string>
+    <string name="set_deepl_usage">Проверить квоту DeepL</string>
+    <string name="set_deepl_usage_value">Использовано %1$d из %2$d симв.</string>
     <string name="set_models_wifi">Скачивать языковые пакеты только по Wi‑Fi</string>
     <string name="set_language_packs">Офлайн-пакеты языков</string>
     <string name="set_language_packs_sum">Скачать или удалить модели перевода</string>
@@ -242,7 +260,7 @@
     <string name="set_online_dictionary_sum">Wiktionary, если в локальных словарях нет статьи</string>
     <string name="set_dictionary_lang">Язык словаря</string>
     <string name="set_dictionaries">Словари</string>
-    <string name="set_dictionaries_sum">Импорт StarDict, DSL, Yomitan, CSV</string>
+    <string name="set_dictionaries_sum">Импорт StarDict, DSL, Wiktionary JSON, JMdict</string>
     <string name="set_text_search">Поиск по тексту</string>
     <string name="set_fulltext_index">Индекс текста</string>
     <string name="set_fulltext_index_sum">Разрешить локальный индекс сохранённых выделений, заметок и контекстов слов. Построить его можно во вкладке «Глоссарий»; без него поиск ищет только названия.</string>

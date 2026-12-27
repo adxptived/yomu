@@ -393,7 +393,7 @@ internal fun Modifier.glassSheetFinish(shape: Shape, blurredWindow: Boolean): Mo
         else -> 0.98f
     }
     val fill = if (blurredWindow) base.copy(alpha = alpha) else base.copy(alpha = alpha).compositeOver(page)
-    return clip(shape).background(fill).glassReflection(role, shape, dark, compactEdges = true)
+    return clip(shape).background(fill).glassReflection(role, shape, dark, compactEdges = true, openBottom = true)
 }
 
 /** Crisp 1px specular rim for frosted tonal cards nested inside a Liquid Glass sheet (no thick glow halo). */
@@ -419,25 +419,28 @@ internal fun Modifier.glassReflection(
     dark: Boolean,
     rimTint: Color = Color.Transparent,
     compactEdges: Boolean = false,
+    openBottom: Boolean = false,
 ): Modifier = drawWithCache {
     val outline = shape.createOutline(size, layoutDirection, this)
     val strength = rimTint.alpha.coerceIn(0f, 1f)
     val neutralScale = 1f - 0.35f * strength
     val edge = if (compactEdges) (40.dp.toPx() / size.height.coerceAtLeast(1f)).coerceAtMost(1f) else 1f
+    val lowerAlpha = if (openBottom) 0f else role.lowerRim
+    val lowerLift = if (openBottom) 0f else role.lift
     val rim = Brush.verticalGradient(
         0f to Color.White.copy(alpha = role.upperRim * if (dark) 1f else 1.6f),
         0.23f * edge to Color.White.copy(alpha = role.upperRim * 0.22f),
         0.46f * edge to Color.Transparent,
         (1f - 0.36f * edge) to Color.Transparent,
-        (1f - 0.16f * edge) to Color.White.copy(alpha = role.lowerRim * 0.32f),
-        1f to (if (dark) Color.White else Color.Black).copy(alpha = role.lowerRim * if (dark) 1f else 0.55f),
+        (1f - 0.16f * edge) to Color.White.copy(alpha = lowerAlpha * 0.32f),
+        1f to (if (dark) Color.White else Color.Black).copy(alpha = lowerAlpha * if (dark) 1f else 0.55f),
     )
     val reflection = Brush.verticalGradient(
         0f to Color.White.copy(alpha = role.lift * if (dark) 1f else 1.5f),
         0.27f * edge to Color.Transparent,
         0.64f to Color.Black.copy(alpha = if (dark) 0.035f else 0.02f),
         (1f - 0.18f * edge) to Color.Transparent,
-        1f to Color.White.copy(alpha = role.lift * if (dark) 1.25f else 1f),
+        1f to Color.White.copy(alpha = lowerLift * if (dark) 1.25f else 1f),
     )
     val glow = Stroke(width = 5.dp.toPx())
     val bevel = Stroke(width = 2.dp.toPx())

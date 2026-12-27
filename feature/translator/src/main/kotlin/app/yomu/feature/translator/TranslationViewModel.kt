@@ -33,7 +33,11 @@ data class TranslationUi(
     val bookId: Long? = null,
     val retainHonorifics: Boolean = false,
     val engines: List<EngineOption> = emptyList(),
+    val downloadedModels: Set<String> = emptySet(),
+    val missingModels: List<String> = emptyList(),
+    val sameLanguage: Boolean = false,
     val result: UiState<TranslationResult> = UiState.Empty,
+    val refreshing: Boolean = false,
     val translationError: TranslationException.Kind? = null,
     val consent: CloudConsentRequest? = null,
     val downloading: Boolean = false,
@@ -54,12 +58,18 @@ class TranslationViewModel(
     init {
         viewModelScope.launch(ScreenErrors) {
             val engines = service.engines.map { EngineOption(it.id, it.displayName, it.isOffline, it.isConfigured()) }
-            _state.update { it.copy(engines = engines, to = it.to.ifBlank { service.targetLanguage() }) }
+            val downloaded = runCatching { service.mlKit.downloadedModels() + "en" }.getOrDefault(setOf("en"))
+            _state.update { it.copy(engines = engines, downloadedModels = downloaded, to = it.to.ifBlank { service.targetLanguage() }) }
         }
     }
 
     fun start(text: String, from: String? = null, bookId: Long? = null, retainHonorifics: Boolean = false) {
         _state.update { it.copy(source = text.trim(), from = from, bookId = bookId, retainHonorifics = retainHonorifics) }
+        translate()
+    }
+
+    fun updateSource(text: String) {
+        _state.update { it.copy(source = text) }
         translate()
     }
 
@@ -112,6 +122,8 @@ class TranslationViewModel(
                 val wifi = settings.modelsWifiOnly.get()
                 val installed = service.mlKit.downloadedModels()
                 listOfNotNull(from, to).distinct().filterNot { it in installed }.forEach { service.mlKit.download(it, wifi) }
+                val updated = runCatching { service.mlKit.downloadedModels(forceRefresh = true) + "en" }.getOrDefault(s.downloadedModels)
+                _state.update { it.copy(downloadedModels = updated, missingModels = emptyList()) }
                 translate()
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -133,26 +145,66 @@ class TranslationViewModel(
         val s = _state.value
         job?.cancel()
         if (s.source.isBlank()) {
-            _state.update { it.copy(result = UiState.Empty, translationError = null, consent = null, modelDownloadError = null) }
+            _state.update {
+                it.copy(
+                    result = UiState.Empty,
+                    refreshing = false,
+                    translationError = null,
+                    consent = null,
+                    modelDownloadError = null,
+                    missingModels = emptyList(),
+                    sameLanguage = false,
+                )
+            }
             return
         }
         job = viewModelScope.launch(ScreenErrors) {
-            _state.update { it.copy(result = UiState.Loading, translationError = null, consent = null, modelDownloadError = null) }
+            _state.update {
+                val keepPrevious = it.result is UiState.Data
+                it.copy(
+                    result = if (keepPrevious) it.result else UiState.Loading,
+                    refreshing = keepPrevious,
+                    translationError = null,
+                    consent = null,
+                    modelDownloadError = null,
+                    missingModels = emptyList(),
+                    sameLanguage = false,
+                )
+            }
             try {
                 val to = s.to.ifBlank { service.targetLanguage() }
+                val effectiveFrom = s.from ?: runCatching { service.detect(s.source) }.getOrNull()
+                if (effectiveFrom != null && effectiveFrom.equals(to, ignoreCase = true)) {
+                    _state.update {
+                        it.copy(
+                            result = UiState.Empty,
+                            refreshing = false,
+                            to = to,
+                            sameLanguage = true,
+                        )
+                    }
+                    return@launch
+                }
                 val shield = TextShield(glossary.shieldRules(s.bookId), s.retainHonorifics)
                 ensureActive()
                 val translated = service.translate(s.source, s.from, to, s.engineId, shield)
                 ensureActive()
-                _state.update { it.copy(result = UiState.Data(translated), to = to) }
+                _state.update { it.copy(result = UiState.Data(translated), refreshing = false, to = to, sameLanguage = false) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 ensureActive()
+                val kind = (e as? TranslationException)?.kind
+                val missing = if (kind == TranslationException.Kind.MODEL_MISSING) {
+                    val to = s.to.ifBlank { service.targetLanguage() }
+                    runCatching { service.mlKit.missingModels(s.from, to, s.source) }.getOrDefault(emptyList())
+                } else emptyList()
                 _state.update {
                     it.copy(
                         result = UiState.Error(app.yomu.core.common.AppError.from(e)),
-                        translationError = (e as? TranslationException)?.kind,
+                        refreshing = false,
+                        translationError = kind,
+                        missingModels = missing,
                         consent = (e as? CloudConsentRequired)?.request,
                     )
                 }

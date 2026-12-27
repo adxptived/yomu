@@ -68,6 +68,8 @@ interface WordRepository {
     suspend fun find(term: String, lang: String?): Word?
     suspend fun delete(ids: Collection<Long>)
     suspend fun review(word: Word, knew: Boolean, mode: ReviewMode, now: Long = System.currentTimeMillis()): Word
+    suspend fun reviewGrade(word: Word, grade: app.yomu.domain.srs.ReviewGrade, mode: ReviewMode, now: Long = System.currentTimeMillis()): Word =
+        review(word, grade != app.yomu.domain.srs.ReviewGrade.AGAIN, mode, now)
     suspend fun reviewedToday(startOfDay: Long): Int
     suspend fun savedTerms(lang: String?): List<String>
 }

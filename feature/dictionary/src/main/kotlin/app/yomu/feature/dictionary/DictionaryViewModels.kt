@@ -112,6 +112,21 @@ class DictionaryViewModel(private val dict: DictionaryRepository, private val wo
         if (_result.value === current) _savedId.value = saved
     }
 
+    fun saveTranslatedWord(term: String, translation: String, lang: String?) = viewModelScope.launch(ScreenErrors) {
+        val clean = term.trim()
+        if (clean.isEmpty()) return@launch
+        val existing = words.find(clean, null)
+        val saved = if (existing != null) {
+            words.save(existing.copy(translation = translation.trim().ifBlank { existing.translation }, lang = existing.lang ?: lang))
+        } else {
+            words.save(Word(term = clean, translation = translation.trim().ifBlank { null }, lang = lang))
+        }
+        val current = (_result.value as? UiState.Data)?.value
+        if (current != null && (current.matched ?: current.query).equals(clean, ignoreCase = true)) {
+            _savedId.value = saved
+        }
+    }
+
     fun clearHistory() = viewModelScope.launch(ScreenErrors) { dict.clearHistory() }
 }
 
@@ -144,6 +159,19 @@ class WordsViewModel(private val context: Context, private val words: WordReposi
             list.mapNotNull { w -> w.bookId?.let { id -> id to (w.bookTitle ?: "#$id") } }.distinctBy { it.first }.sortedBy { it.second.lowercase() }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val dueCount: StateFlow<Int> = words.observeDueCount(System.currentTimeMillis()).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    /** (new, learning, known) counts across all saved words for the summary card. */
+    val levelCounts: StateFlow<Triple<Int, Int, Int>> = words.observeWords("", null, null, null)
+        .map { list ->
+            Triple(
+                list.count { it.level == 0 },
+                list.count { it.level in 1..3 },
+                list.count { it.level >= 4 },
+            )
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Triple(0, 0, 0))
 
     private data class WordFilter(val query: String, val tag: String?, val level: LevelFilter, val bookId: Long?)
     private val events = Channel<WordsEvent>(Channel.BUFFERED)
@@ -195,12 +223,55 @@ class WordsViewModel(private val context: Context, private val words: WordReposi
 
     fun update(word: Word) = viewModelScope.launch(ScreenErrors) { words.save(word) }
 
+    /** Copies and downscales a picked gallery image into app-private storage so cards & Anki exports always work. */
+    suspend fun saveWordImage(uri: Uri): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val dir = File(context.filesDir, "word_images").also { it.mkdirs() }
+            val dest = File(dir, "w_${System.currentTimeMillis()}_${java.util.UUID.randomUUID().toString().take(8)}.jpg")
+            val decoded = context.contentResolver.openInputStream(uri)?.use { stream ->
+                android.graphics.BitmapFactory.decodeStream(stream)
+            } ?: return@runCatching null
+            try {
+                val maxDim = 960
+                val scaled = if (decoded.width > maxDim || decoded.height > maxDim) {
+                    val ratio = maxDim.toFloat() / maxOf(decoded.width, decoded.height)
+                    android.graphics.Bitmap.createScaledBitmap(
+                        decoded,
+                        (decoded.width * ratio).toInt().coerceAtLeast(1),
+                        (decoded.height * ratio).toInt().coerceAtLeast(1),
+                        true,
+                    )
+                } else {
+                    decoded
+                }
+                try {
+                    dest.outputStream().buffered().use { out ->
+                        scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
+                    }
+                } finally {
+                    if (scaled !== decoded) scaled.recycle()
+                }
+            } finally {
+                decoded.recycle()
+            }
+            dest.absolutePath
+        }.getOrNull()
+    }
+
     fun resetProgress(word: Word) = viewModelScope.launch(ScreenErrors) { words.save(word.copy(level = 0, srs = app.yomu.domain.model.SrsState(dueAt = System.currentTimeMillis()))) }
 
     private suspend fun selectedOrAll(): List<Word> {
         val sel = selection.value
         val all = words.all()
-        return if (sel.isEmpty()) all else all.filter { it.id in sel }
+        if (sel.isNotEmpty()) return all.filter { it.id in sel }
+        val filteredBook = bookFilter.value
+        return if (filteredBook != null) all.filter { it.bookId == filteredBook } else all
+    }
+
+    private fun ankiDeckName(): String {
+        val filteredBook = bookFilter.value ?: return "Yomu"
+        val title = booksWithWords.value.firstOrNull { it.first == filteredBook }?.second?.takeIf { it.isNotBlank() }
+        return if (title != null) "Yomu::$title" else "Yomu"
     }
 
     fun export(format: WordFormat, uri: Uri) = viewModelScope.launch(ScreenErrors) {
@@ -210,28 +281,44 @@ class WordsViewModel(private val context: Context, private val words: WordReposi
                 val out = context.contentResolver.openOutputStream(uri, "wt")
                     ?: throw java.io.IOException("Unable to open output stream for $uri")
                 out.use { stream ->
-                    if (format == WordFormat.ANKI_APKG) AnkiPackageWriter.write(WordExporter.ankiDeck(list), stream, File(context.cacheDir, "anki"))
-                    else stream.write(WordExporter.export(list, format).toByteArray())
+                    if (format == WordFormat.ANKI_APKG) {
+                        AnkiPackageWriter.write(WordExporter.ankiDeck(list, ankiDeckName()), stream, File(context.cacheDir, "anki"))
+                    } else {
+                        stream.write(WordExporter.export(list, format).toByteArray())
+                    }
                 }
             }
         }.onSuccess { events.send(WordsEvent.Exported) }.onFailure { events.send(WordsEvent.Failed(it)) }
     }
 
-    /** Sends an Anki TSV file to AnkiDroid (or any app that accepts text files) through the share sheet. */
+    /** Sends a ready night-mode .apkg deck directly to AnkiDroid (or the system share sheet as fallback). */
     fun sendToAnkiDroid() = viewModelScope.launch(ScreenErrors) {
         runCatchingApp {
             val file = withContext(Dispatchers.IO) {
-                File(Share.shareDir(context), "yomu-words.txt").also { it.writeText(WordExporter.export(selectedOrAll(), WordFormat.ANKI_TSV)) }
+                val deck = WordExporter.ankiDeck(selectedOrAll(), ankiDeckName())
+                File(Share.shareDir(context), "yomu-words.apkg").also { target ->
+                    target.outputStream().buffered().use { out ->
+                        AnkiPackageWriter.write(deck, out, File(context.cacheDir, "anki"))
+                    }
+                }
             }
             val uri = Share.uriFor(context, file)
-            val intent = Intent(Intent.ACTION_SEND).apply {
-                type = "text/tab-separated-values"
+            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/apkg")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                setPackage(ANKIDROID)
+            }
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/octet-stream"
                 putExtra(Intent.EXTRA_STREAM, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
                 setPackage(ANKIDROID)
             }
-            if (intent.resolveActivity(context.packageManager) != null) context.startActivity(intent)
-            else context.startActivity(Share.fileIntent(context, file, "text/plain"))
+            when {
+                viewIntent.resolveActivity(context.packageManager) != null -> context.startActivity(viewIntent)
+                sendIntent.resolveActivity(context.packageManager) != null -> context.startActivity(sendIntent)
+                else -> context.startActivity(Share.fileIntent(context, file, "application/octet-stream"))
+            }
         }.onFailure { events.send(WordsEvent.Failed(it)) }
     }
 
@@ -269,22 +356,30 @@ data class ReviewUi(
     val known: Int = 0,
     val unknown: Int = 0,
     val practice: Boolean = false,
+    val canUndo: Boolean = false,
 ) {
     val current: ReviewCard? get() = queue.getOrNull(index)
     val finished: Boolean get() = !loading && current == null
 }
 
-/** Spaced-repetition session (SM-2) mixing the enabled card modes. */
+/** Spaced-repetition session (SM-2) mixing the enabled card modes with 4-grade ratings and Undo. */
 class ReviewViewModel(private val words: WordRepositoryImpl, private val settings: AppSettings) : ViewModel() {
+    private data class UndoEntry(
+        val previousState: ReviewUi,
+        val previousWord: Word,
+    )
+
     private val _state = MutableStateFlow(ReviewUi())
     val state: StateFlow<ReviewUi> = _state
     private var modes: List<ReviewMode> = ReviewMode.entries
+    private val undoStack = ArrayDeque<UndoEntry>()
 
     init {
         load(practice = false)
     }
 
     fun load(practice: Boolean) = viewModelScope.launch(ScreenErrors) {
+        undoStack.clear()
         _state.update { it.copy(loading = true) }
         modes = settings.reviewModes.get().mapNotNull { m -> ReviewMode.entries.firstOrNull { it.name == m } }.ifEmpty { listOf(ReviewMode.WORD_TO_TRANSLATION) }
         val goal = settings.dailyGoal.get()
@@ -307,11 +402,15 @@ class ReviewViewModel(private val words: WordRepositoryImpl, private val setting
 
     fun flip() = _state.update { it.copy(flipped = !it.flipped) }
 
-    fun answer(knew: Boolean) {
+    fun answer(knew: Boolean) = answerGrade(if (knew) app.yomu.domain.srs.ReviewGrade.GOOD else app.yomu.domain.srs.ReviewGrade.AGAIN)
+
+    fun answerGrade(grade: app.yomu.domain.srs.ReviewGrade) {
         val s = _state.value
         val card = s.current ?: return
+        val knew = grade != app.yomu.domain.srs.ReviewGrade.AGAIN
         viewModelScope.launch(ScreenErrors) {
-            val updated = words.review(card.word, knew, card.mode)
+            undoStack.addLast(UndoEntry(s, card.word))
+            val updated = words.reviewGrade(card.word, grade, card.mode)
             _state.update { st ->
                 val queue = if (!knew && !st.practice) st.queue + ReviewCard(updated, pickMode(updated)) else st.queue
                 st.copy(
@@ -321,8 +420,17 @@ class ReviewViewModel(private val words: WordRepositoryImpl, private val setting
                     reviewedToday = st.reviewedToday + 1,
                     known = st.known + if (knew) 1 else 0,
                     unknown = st.unknown + if (knew) 0 else 1,
+                    canUndo = undoStack.isNotEmpty(),
                 )
             }
+        }
+    }
+
+    fun undo() {
+        val entry = undoStack.removeLastOrNull() ?: return
+        viewModelScope.launch(ScreenErrors) {
+            words.save(entry.previousWord)
+            _state.value = entry.previousState.copy(flipped = true, canUndo = undoStack.isNotEmpty())
         }
     }
 }

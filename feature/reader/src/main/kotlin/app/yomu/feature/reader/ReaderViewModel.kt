@@ -471,6 +471,8 @@ class ReaderViewModel(
     val bilingualProgress = MutableStateFlow<Float?>(null)
     private var bilingualJob: Job? = null
     val ocrRunning = MutableStateFlow(false)
+    val mangaAutoTranslate = MutableStateFlow(false)
+    val ocrLanguage: StateFlow<String> = settings.ocrLanguage.stateIn(viewModelScope)
 
     // ------------------------------------------------------------------ stats
     private val _preview = MutableStateFlow(savedStateHandle.get<Boolean>("chapterPreview") ?: args.preview)
@@ -3049,6 +3051,7 @@ class ReaderViewModel(
                 bookId = args.bookId.takeIf { it > 0 },
                 bookTitle = book?.title,
                 context = wordTap.value?.sentence ?: selection.value?.sentence,
+                locator = wordTap.value?.locator,
             ),
         )
         events.send(ReaderEvent.WordSaved(term.trim()))
@@ -3708,10 +3711,15 @@ class ReaderViewModel(
             if (blocks.isEmpty()) return@launch
             val shield = activeShield()
             bilingualProgress.value = 0f
-            var failed = false
-            for ((i, b) in blocks.withIndex()) {
+            val batchSize = 6
+            var done = 0
+            val rollingContext = mutableListOf<String>()
+            var batchIndex = 0
+            for (batch in blocks.chunked(batchSize)) {
                 if (!isActive) return@launch
-                val r = runCatching { translation.translate(b.text, book?.language, null, shield = shield) }
+                val r = runCatching {
+                    translation.translateBatch(batch.map { it.text }, book?.language, null, shield = shield, context = rollingContext.takeLast(3))
+                }
                 val consent = r.exceptionOrNull() as? CloudConsentRequired
                 if (consent != null) {
                     bilingualProgress.value = null
@@ -3720,14 +3728,27 @@ class ReaderViewModel(
                     _pendingConsent.value = consent.request
                     return@launch
                 }
-                r.onSuccess { c.insertTranslation(b.i, it.translated) }.onFailure {
-                    if (it is CancellationException) throw it
-                    if (!failed) { failed = true; events.send(ReaderEvent.Error(it)) }
+                val translatedBatch = r.getOrElse { error ->
+                    if (error is CancellationException) throw error
+                    events.send(ReaderEvent.Error(error))
+                    bilingualProgress.value = null
+                    return@launch
                 }
-                if (failed) break
-                bilingualProgress.value = (i + 1f) / blocks.size
+                batch.forEachIndexed { idx, block ->
+                    val tr = translatedBatch.getOrNull(idx)?.translated
+                    if (!tr.isNullOrBlank()) {
+                        c.insertTranslation(block.i, tr)
+                        rollingContext += block.text
+                    }
+                }
+                done += batch.size
+                bilingualProgress.value = done.toFloat() / blocks.size
+                // Commit immediately after the first visible batch and periodically thereafter so the reader updates live.
+                if (batchIndex == 0 || batchIndex % 3 == 0 || done >= blocks.size) {
+                    c.commitTranslations()
+                }
+                batchIndex++
             }
-            c.commitTranslations()
             bilingualProgress.value = null
         }
     }
@@ -3765,14 +3786,70 @@ class ReaderViewModel(
         }
     }
 
-    /** Runs OCR on a manga page, translates the text blocks and shows them as an overlay. */
-    fun translateMangaPage(page: Int, chapterId: Long = _chapterId.value) {
+    fun toggleMangaAutoTranslate() {
+        val next = !mangaAutoTranslate.value
+        mangaAutoTranslate.value = next
+        if (next) {
+            val c = (current() as? ReaderContent.Manga)?.controller ?: return
+            translateMangaPage(c.localPage, _chapterId.value, toggleIfCached = false)
+        }
+    }
+
+    fun toggleMangaOverlays() {
         val c = (current() as? ReaderContent.Manga)?.controller ?: return
-        // Overlays belong to the flat page of the window, so a chapter next door never reuses the previous page's
-        // blocks; the caller supplies the physical page and its chapter.
+        c.overlayVisible = !c.overlayVisible
+    }
+
+    fun cycleOcrLanguage() = viewModelScope.launch(ScreenErrors) {
+        val order = listOf("ja", "zh", "ko", "latin")
+        val cur = settings.ocrLanguage.get()
+        val next = order[(order.indexOf(cur) + 1) % order.size]
+        settings.ocrLanguage.set(next)
+    }
+
+    /** Translates the current manga page using Vision-LLM (handles Cyrillic and stylized SFX). */
+    fun translateMangaPageWithVision() {
+        val c = (current() as? ReaderContent.Manga)?.controller ?: return
+        val flat = c.globalIndex(_chapterId.value, c.localPage) ?: return
+        pageActionExecutor.execute {
+            ocrRunning.value = true
+            try {
+                runCatching {
+                    val file = c.file(flat)
+                    val base64 = withContext(Dispatchers.IO) {
+                        val bmp = decodeForOcr(file) ?: error("Cannot decode page")
+                        try {
+                            val out = java.io.ByteArrayOutputStream()
+                            bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, out)
+                            android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+                        } finally {
+                            if (!bmp.isRecycled) bmp.recycle()
+                        }
+                    }
+                    val translated = translation.translateImageWithLlm(base64, null, settings.ocrLanguage.get())
+                    if (translated.isNotBlank()) translateText.value = translated
+                }.onFailure { err ->
+                    when (err) {
+                        is CancellationException -> throw err
+                        is CloudConsentRequired -> {
+                            retryAfterConsent = { translateMangaPageWithVision() }
+                            _pendingConsent.value = err.request
+                        }
+                        else -> events.send(ReaderEvent.Error(err))
+                    }
+                }
+            } finally {
+                ocrRunning.value = false
+            }
+        }
+    }
+
+    /** Runs OCR on a manga page, translates the text blocks in a batch and shows them as adaptive overlays. */
+    fun translateMangaPage(page: Int, chapterId: Long = _chapterId.value, toggleIfCached: Boolean = true) {
+        val c = (current() as? ReaderContent.Manga)?.controller ?: return
         val flat = c.globalIndex(chapterId, page) ?: return
         if (c.overlays.containsKey(flat)) {
-            c.overlayVisible = !c.overlayVisible
+            if (toggleIfCached) c.overlayVisible = !c.overlayVisible else c.overlayVisible = true
             return
         }
         pageActionExecutor.execute {
@@ -3780,42 +3857,45 @@ class ReaderViewModel(
             try {
                 runCatching {
                     val file = c.file(flat)
-                    val (blocks, w, h) = ocrMutex.withLock {
+                    data class Detected(val block: app.yomu.data.ocr.OcrBlock, val dark: Boolean)
+                    val (detected, w, h) = ocrMutex.withLock {
                         val bmp = withContext(Dispatchers.IO) { decodeForOcr(file) } ?: error("Cannot decode page")
                         val width = bmp.width.toFloat()
                         val height = bmp.height.toFloat()
                         val lang = settings.ocrLanguage.get()
-                        Triple(
-                            ocr.recognize(bmp, lang, cacheKey = "${args.bookId}_${chapterId}_$page", recycleAfter = true),
-                            width,
-                            height,
-                        )
+                        val raw = ocr.recognize(bmp, lang, cacheKey = "${args.bookId}_${chapterId}_$page", recycleAfter = false)
+                        val sampled = try {
+                            raw.map { b -> Detected(b, isDarkBubble(bmp, b)) }
+                        } finally {
+                            if (!bmp.isRecycled) bmp.recycle()
+                        }
+                        Triple(sampled, width, height)
                     }
-                    if (blocks.isEmpty()) {
+                    if (detected.isEmpty()) {
                         events.send(ReaderEvent.Message(R.string.reader_ocr_nothing))
                         return@runCatching
                     }
                     val lang = settings.ocrLanguage.get()
                     val shield = activeShield()
-                    val translated = try {
-                        blocks.map { b ->
-                            val t = try {
-                                translation.translate(b.text, lang, null, shield = shield).translated
-                            } catch (required: CloudConsentRequired) {
-                                throw required
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (_: Exception) {
-                                b.text
-                            }
-                            OverlayBlock(b.left / w, b.top / h, b.right / w, b.bottom / h, b.text, t)
-                        }
+                    val translatedTexts = try {
+                        translation.translateBatch(detected.map { it.block.text }, lang, null, shield = shield).map { it.translated }
                     } catch (required: CloudConsentRequired) {
-                        retryAfterConsent = { translateMangaPage(page, chapterId) }
+                        retryAfterConsent = { translateMangaPage(page, chapterId, toggleIfCached) }
                         _pendingConsent.value = required.request
                         return@runCatching
                     }
-                    c.overlays[flat] = translated
+                    val overlays = detected.mapIndexed { i, (b, dark) ->
+                        OverlayBlock(
+                            b.left / w,
+                            b.top / h,
+                            b.right / w,
+                            b.bottom / h,
+                            b.text,
+                            translatedTexts.getOrNull(i) ?: b.text,
+                            darkBackground = dark,
+                        )
+                    }
+                    c.overlays[flat] = overlays
                     c.overlayVisible = true
                 }.onFailure {
                     if (it is CancellationException) throw it
@@ -3825,6 +3905,27 @@ class ReaderViewModel(
                 ocrRunning.value = false
             }
         }
+    }
+
+    /** Samples perimeter pixels of a speech bubble to choose light vs dark overlay fill. */
+    private fun isDarkBubble(bmp: android.graphics.Bitmap, b: app.yomu.data.ocr.OcrBlock): Boolean {
+        val w = bmp.width
+        val h = bmp.height
+        if (w <= 0 || h <= 0) return false
+        val l = b.left.coerceIn(0, w - 1)
+        val r = b.right.coerceIn(0, w - 1)
+        val t = b.top.coerceIn(0, h - 1)
+        val bt = b.bottom.coerceIn(0, h - 1)
+        val mx = (l + r) / 2
+        val my = (t + bt) / 2
+        val pts = listOf(l to t, r to t, l to bt, r to bt, mx to t, mx to bt, l to my, r to my)
+        var sum = 0.0
+        for ((px, py) in pts) {
+            val c = bmp.getPixel(px, py)
+            val lum = 0.299 * android.graphics.Color.red(c) + 0.587 * android.graphics.Color.green(c) + 0.114 * android.graphics.Color.blue(c)
+            sum += lum
+        }
+        return (sum / pts.size) < 115.0
     }
 
     fun sentenceRanges(text: String): List<IntRange> {

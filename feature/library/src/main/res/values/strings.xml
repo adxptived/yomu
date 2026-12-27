@@ -240,6 +240,10 @@
     <string name="details_translate_what">What to translate</string>
     <string name="details_translate_some">Chosen chapters</string>
     <string name="details_translate_pick">Chapters to translate</string>
+    <string name="details_translate_target">Target language</string>
+    <string name="details_translate_engine">Translation engine</string>
+    <string name="details_translate_engine_auto">Automatic</string>
+    <string name="details_translate_estimate">≈ %1$d characters</string>
     <plurals name="details_tracks">
         <item quantity="one">%1$d track</item>
         <item quantity="other">%1$d tracks</item>

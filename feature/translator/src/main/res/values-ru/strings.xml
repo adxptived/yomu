@@ -24,10 +24,45 @@
     <string name="packs_delete_title">Удалить «%1$s»?</string>
     <string name="packs_delete_text">Пакет будет удалён с устройства. Его можно скачать снова.</string>
     <string name="tr_consent_title">Разрешить облачный перевод?</string>
-    <string name="tr_consent_details">%1$s → %2$s · %3$d сегм. · %4$d симв.</string>
+    <string name="tr_consent_details">%1$s → %2$s · %3$s · %4$s</string>
+    <plurals name="tr_consent_segments">
+        <item quantity="one">%1$d сегмент</item>
+        <item quantity="few">%1$d сегмента</item>
+        <item quantity="many">%1$d сегментов</item>
+        <item quantity="other">%1$d сегмента</item>
+    </plurals>
+    <plurals name="tr_consent_chars">
+        <item quantity="one">%1$d символ</item>
+        <item quantity="few">%1$d символа</item>
+        <item quantity="many">%1$d символов</item>
+        <item quantity="other">%1$d символа</item>
+    </plurals>
+    <string name="tr_consent_sample_label">Пример отправляемого текста</string>
     <string name="tr_consent_sample">Пример отправляемого текста: %1$s</string>
     <string name="tr_consent_links">Скрывать ссылки и адреса почты</string>
     <string name="tr_consent_numbers">Скрывать длинные числа</string>
     <string name="tr_consent_approve">Разрешить и перевести</string>
     <string name="tr_consent_decline">Не отправлять</string>
+    <string name="tr_consent_download_offline">Скачать офлайн-пакет вместо облака</string>
+    <string name="tr_same_language">Исходный и целевой языки совпадают. Выберите другой язык перевода.</string>
+    <string name="tr_quota_exceeded">Исчерпан лимит перевода. Проверьте тариф или смените движок.</string>
+    <string name="tr_missing_models_named">Нужны офлайн-пакеты: %1$s</string>
+    <string name="tr_source_label">Оригинал</string>
+    <string name="tr_edit_source">Изменить оригинал</string>
+    <string name="tr_input_hint">Введите текст для перевода…</string>
+    <string name="tr_translate_action">Перевести</string>
+    <string name="tr_show_more">Показать полностью</string>
+    <string name="tr_show_less">Свернуть</string>
+    <string name="tr_add_glossary">В глоссарий</string>
+    <string name="tr_offline_ready">Офлайн</string>
+    <string name="packs_search">Поиск языка</string>
+    <string name="packs_recommended">Рекомендуемые</string>
+    <string name="packs_downloaded_size">Скачано (%1$d) · ≈ %2$d МБ</string>
+    <string name="packs_downloaded_exact">Скачано (%1$d) · %2$s</string>
+    <string name="packs_ready_size">Готов офлайн · %1$s</string>
+    <string name="packs_selected">Выбрано: %1$d</string>
+    <string name="packs_delete_multi_title">Удалить пакеты (%1$d)?</string>
+    <string name="packs_delete_multi_text">Выбранные пакеты (%1$s) будут удалены с устройства. Их можно скачать снова.</string>
+    <string name="packs_download_selected">Скачать выбранные</string>
+    <string name="packs_delete_selected">Удалить выбранные</string>
 </resources>

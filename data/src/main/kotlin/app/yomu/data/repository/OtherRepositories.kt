@@ -122,6 +122,7 @@ class WordRepositoryImpl(private val db: YomuDatabase) : WordRepository {
                 translation = word.translation ?: existing.translation,
                 definition = word.definition ?: existing.definition,
                 context = word.context ?: existing.context,
+                imagePath = if (word.id == 0L) (word.imagePath ?: existing.imagePath) else word.imagePath,
                 createdAt = existing.createdAt,
             )
             val keepSrs = if (word.id == 0L) existing.toDomain().srs else word.srs
@@ -142,6 +143,13 @@ class WordRepositoryImpl(private val db: YomuDatabase) : WordRepository {
 
     override suspend fun review(word: Word, knew: Boolean, mode: ReviewMode, now: Long): Word {
         val state = Sm2.review(word.srs, Sm2.qualityFor(knew), now)
+        val updated = word.copy(srs = state, level = Sm2.level(state))
+        dao.update(updated.toEntity(Lemmatizer.normalize(word.term)))
+        return updated
+    }
+
+    override suspend fun reviewGrade(word: Word, grade: app.yomu.domain.srs.ReviewGrade, mode: ReviewMode, now: Long): Word {
+        val state = Sm2.review(word.srs, grade, now)
         val updated = word.copy(srs = state, level = Sm2.level(state))
         dao.update(updated.toEntity(Lemmatizer.normalize(word.term)))
         return updated
