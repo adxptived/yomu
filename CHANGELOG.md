@@ -4,11 +4,14 @@ All notable changes to Yomu are documented in this file. Each version lists what
 
 ## 3.0.6
 
-Personalized on-device recommendations in Catalog, Markdown reading and editing, new document and comic formats, Data Saver mode, a redesigned Audiobook player, and broad speed and reliability upgrades.
+Personalized on-device recommendations in Catalog, a major translation, manga OCR, and vocabulary review overhaul, Markdown reading and editing, new formats, Data Saver mode, and a redesigned Audiobook player.
 
 ### Added
 
 - **For you recommendations** — A new **For you** tab in Catalog suggests titles based on your Library and reading history, computed entirely on your device. Fine-tune what gets recommended in Settings and read the built-in guide anytime.
+- **Manga auto-translate & Vision translation** — Automatically translate manga pages as you read, translate complex pages with a Vision AI model, pick the OCR language, and toggle the translation overlay on or off anytime.
+- **Expanded translation tools & settings** — Edit source text right inside the translation sheet, save terms straight to your Glossary, choose built-in AI provider presets, load available models, test your connection, and check DeepL quota usage in Settings.
+- **Upgraded Words & spaced-repetition review** — Add custom words with images, export directly to Anki, and study with 4-level grading (*Again*, *Hard*, *Good*, *Easy*), interval previews, undo, and session accuracy summaries.
 - **Markdown reading & built-in editor** — Open `.md` files in the reader or edit them directly in Yomu with a formatting toolbar, Find & Replace, draft saving, live HTML preview with interactive checkboxes, and export to Markdown, EPUB, TXT, or PDF.
 - **More document & comic formats** — Import and read RTF (`.rtf`), OpenDocument Text (`.odt`), and TAR comic archives (`.cbt`) alongside your existing books and manga.
 - **Edit from the radial menu** — Long-press any editable book or comic in Library to jump straight into the editor.
@@ -16,6 +19,7 @@ Personalized on-device recommendations in Catalog, Markdown reading and editing,
 
 ### Improved
 
+- **Easier offline language packs & dictionary search** — Search offline translation packs, see download sizes, select multiple packs to install or remove at once, and look up or translate words from a single search bar in Dictionary.
 - **Redesigned Audiobook player** — Refreshed layout with a cleaner centered top bar, streamlined playback controls, and smoother audio output switching.
 - **Unified animations & cleaner top bars** — Smoother icon transitions, consistent header alignment, and tidier selection toolbars across Library, Catalog, Reader, and Settings.
 - **Clearer reader hints & tap zones** — Redesigned first-run tap-zone overlay and compact one-time hints that stay out of the way while reading.

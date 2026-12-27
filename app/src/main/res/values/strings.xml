@@ -54,8 +54,9 @@
     <string name="whats_new_all">All changes</string>
     <string-array name="whats_new_3_0_6">
         <item>Discover personalized picks in the new For you tab in Catalog — calculated entirely on your device with customizable settings.</item>
+        <item>Overhauled translation, manga auto-translate &amp; Vision OCR, plus upgraded Words, Anki export, and 4-level spaced-repetition review.</item>
         <item>Read and edit Markdown files with a built-in editor and preview, plus new support for RTF, ODT, and CBT comic archives.</item>
-        <item>Save mobile data with the new Data Saver mode, and enjoy a redesigned Audiobook player with smoother controls.</item>
+        <item>Save mobile data with Data Saver mode, and enjoy a redesigned Audiobook player with smoother controls.</item>
         <item>Faster startup and scrolling across Library and Catalog, cleaner reader hints and tap zones, and more reliable downloads and sources.</item>
     </string-array>
 

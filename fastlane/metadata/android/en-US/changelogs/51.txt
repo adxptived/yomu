@@ -1,4 +1,4 @@
-- New For you tab in Catalog with private, on-device recommendations and custom settings.
-- Read and edit Markdown files with live preview and export, plus new RTF, ODT, and CBT format support.
-- New Data Saver mode and a redesigned Audiobook player with smoother controls.
-- Faster startup and scrolling, cleaner reader hints and tap zones, and more reliable downloads and sources.
+- New For you tab in Catalog with private, on-device recommendations and settings.
+- Overhauled translation, manga auto-translate & Vision OCR, plus upgraded Words, Anki export, and 4-grade review.
+- Read and edit Markdown with preview and export, plus new RTF, ODT, and CBT support.
+- Data Saver mode, redesigned Audiobook player, faster startup and scrolling, and more reliable downloads.
