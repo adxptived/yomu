@@ -336,7 +336,7 @@ class ExpressiveUiScreensTest {
         }
         compose.runOnUiThread { count.intValue = 12 }
         compose.waitForIdle()
-        compose.onNodeWithText(" selected").assertIsDisplayed()
+        compose.onNodeWithText("12 selected").assertIsDisplayed()
         compose.onNodeWithTag("counter").assertIsDisplayed()
     }
 }
