@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="share_no_app">Aucune application ne peut ouvrir ceci</string>
+    <string name="error_action_failed">Une erreur s\'est produite. Les détails se trouvent dans le journal des erreurs (Paramètres → Avancé).</string>
+</resources>

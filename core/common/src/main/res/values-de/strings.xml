@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="share_no_app">Keine App kann dies öffnen</string>
+    <string name="error_action_failed">Etwas ist schiefgelaufen. Details findest du im Fehlerprotokoll (Einstellungen → Erweitert).</string>
+</resources>

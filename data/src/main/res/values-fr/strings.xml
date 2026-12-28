@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="channel_downloads">Téléchargements</string>
+    <string name="channel_updates">Mises à jour du catalogue</string>
+    <string name="channel_backup">Sauvegarde et synchronisation</string>
+    <string name="channel_reminders">Rappels de vocabulaire</string>
+    <string name="channel_tasks">Tâches en arrière-plan</string>
+    <string name="channel_app_update">Mises à jour de l\'application</string>
+    <string name="notif_downloading">Téléchargement</string>
+    <string name="notif_checking_updates">Recherche de nouveaux chapitres</string>
+    <string name="notif_new_chapters">Nouveaux chapitres</string>
+    <string name="notif_private_title">Yomu</string>
+    <string name="notif_private_text">Contenu masqué en mode incognito</string>
+    <plurals name="notif_new_chapters_text">
+        <item quantity="one">%1$d nouveau chapitre dans %2$s</item>
+        <item quantity="other">%1$d nouveaux chapitres dans %2$s</item>
+    </plurals>
+    <string name="notif_podcast_episodes">Nouveaux épisodes de podcast</string>
+    <plurals name="notif_podcast_episodes_text">
+        <item quantity="one">%1$d nouvel épisode dans %2$s</item>
+        <item quantity="other">%1$d nouveaux épisodes dans %2$s</item>
+    </plurals>
+    <plurals name="notif_podcast_episodes_only">
+        <item quantity="one">%d nouvel épisode</item>
+        <item quantity="other">%d nouveaux épisodes</item>
+    </plurals>
+    <string name="notif_backup_done">Sauvegarde créée</string>
+    <string name="notif_backup_failed">Échec de la sauvegarde</string>
+    <string name="notif_sync_failed">Échec de la synchronisation</string>
+    <string name="notif_sync_failed_network">Aucune connexion à la cible de synchronisation. Vérifiez le réseau et réessayez.</string>
+    <string name="notif_sync_failed_permission">Yomu a perdu l\'accès au dossier de synchronisation. Sélectionnez-le à nouveau dans Paramètres → Synchronisation.</string>
+    <string name="notif_sync_failed_auth">Le serveur de synchronisation a refusé la connexion. Vérifiez le compte WebDAV ou GitHub dans Paramètres → Synchronisation.</string>
+    <string name="notif_sync_failed_space">La cible de synchronisation est pleine. Libérez de l\'espace et réessayez.</string>
+    <string name="notif_sync_failed_server">Le serveur de synchronisation a renvoyé une erreur (HTTP %1$d).</string>
+    <string name="notif_sync_failed_unknown">Une étape de synchronisation a échoué. Ouvrez Paramètres → Synchronisation pour voir l\'étape et les détails.</string>
+    <string name="notif_sync_done">Synchronisé</string>
+    <string name="notif_review_title">C\'est l\'heure de réviser</string>
+    <plurals name="notif_review_text">
+        <item quantity="one">%d mot attend d\'être révisé</item>
+        <item quantity="other">%d mots attendent d\'être révisés</item>
+    </plurals>
+    <string name="notif_translating">Traduction du livre</string>
+    <string name="notif_translation_done">Traduction terminée : %s</string>
+    <string name="notif_audio_downloading">Téléchargement de « %s » pour l\'écoute hors ligne</string>
+    <string name="notif_audio_track">Piste %1$d sur %2$d</string>
+    <string name="notif_audio_downloaded">Prêt pour l\'écoute hors ligne : %s</string>
+    <string name="notif_audio_download_failed">Impossible de télécharger « %s »</string>
+    <string name="notif_scanning">Analyse des dossiers de la bibliothèque</string>
+    <plurals name="notif_downloads_left">
+        <item quantity="one">Téléchargement · %d restant</item>
+        <item quantity="other">Téléchargement · %d restants</item>
+    </plurals>
+    <string name="notif_downloads_finished">Téléchargements terminés</string>
+    <plurals name="notif_downloads_done_text">
+        <item quantity="one">%d téléchargé</item>
+        <item quantity="other">%d téléchargés</item>
+    </plurals>
+    <plurals name="notif_downloads_failed_text">
+        <item quantity="one">%d en échec</item>
+        <item quantity="other">%d en échec</item>
+    </plurals>
+    <string name="notif_downloads_waiting_network">Les téléchargements reprendront au retour du réseau</string>
+    <string name="notif_downloads_no_space">Téléchargements en pause : le stockage est plein</string>
+    <string name="notif_downloads_no_space_text">Libérez de l\'espace, puis appuyez sur « Reprendre ».</string>
+    <plurals name="notif_updates_failed">
+        <item quantity="one">%d titre n\'a pas pu être vérifié</item>
+        <item quantity="other">%d titres n\'ont pas pu être vérifiés</item>
+    </plurals>
+    <plurals name="notif_auto_download">
+        <item quantity="one">%d nouveau chapitre mis en file d\'attente</item>
+        <item quantity="other">%d nouveaux chapitres mis en file d\'attente</item>
+    </plurals>
+    <string name="download_error_network">Aucune connexion réseau</string>
+    <string name="download_error_timeout">Le serveur n\'a pas répondu à temps</string>
+    <string name="download_error_sign_in">Connectez-vous d\'abord à cette source</string>
+    <string name="download_error_http">Erreur serveur %d</string>
+    <string name="download_error_webview">Le site demande une vérification : ouvrez la source dans WebView</string>
+    <string name="download_error_space">Espace de stockage insuffisant</string>
+    <string name="download_error_not_image">Le serveur a envoyé une page web au lieu de l\'image</string>
+    <string name="download_error_not_file">Le serveur a envoyé une page web au lieu du fichier (connexion peut-être requise)</string>
+    <string name="download_error_no_pages">La source n\'a renvoyé aucune page</string>
+    <string name="notif_action_pause">Pause</string>
+    <string name="notif_action_retry">Réessayer</string>
+    <string name="notif_action_resume">Reprendre</string>
+    <string name="sync_folder_legacy">« %1$s » utilise un ancien identifiant de dossier. La migration sûre n\'est pas encore disponible. Conservez votre sauvegarde ; désactivez la synchronisation des fichiers de livres pour synchroniser les autres données.</string>
+    <string name="sync_folder_similar">Un dossier similaire à « %1$s » existe déjà avec un identifiant différent. Conservez les deux copies ; la fusion sûre n\'est pas encore disponible.</string>
+    <string name="sync_folder_diverged">Le dossier « %1$s » a été modifié sur plusieurs appareils. Conservez toutes les copies ; la résolution automatique des conflits n\'est pas encore disponible.</string>
+    <string name="sync_folder_revision_missing">La révision enregistrée de la page pour « %1$s » est manquante. Restaurez une sauvegarde avant de synchroniser.</string>
+    <string name="sync_folder_page_changed">La page enregistrée « %1$s » a changé ou son nom de fichier a été réutilisé. Conservez les deux versions ; la résolution automatique n\'est pas encore disponible.</string>
+    <string name="sync_folder_page_missing">La page enregistrée « %1$s » a été supprimée ou ne peut pas être associée. Restaurez-la ou conservez les deux versions en attendant la résolution du conflit.</string>
+    <string name="sync_annotation_conflict">Une annotation présente des modifications conflictuelles sur différents appareils. Aucune modification conflictuelle n\'a été appliquée. Conservez les deux copies et les sauvegardes ; la résolution automatique n\'est pas encore disponible.</string>
+    <string name="sync_annotation_no_proof">Une suppression d\'annotation ne dispose d\'aucune révision fiable enregistrée. Aucune annotation n\'a été supprimée. Conservez des sauvegardes et utilisez la même version à jour de Yomu sur chaque appareil.</string>
+    <string name="sync_annotation_duplicate">Deux annotations ont le même identifiant de synchronisation. Aucune donnée n\'a été modifiée. Conservez une sauvegarde avant de résoudre les doublons.</string>
+    <string name="track_account_required">Connectez-vous au compte qui a lié ce titre ou liez-le à nouveau.</string>
+</resources>

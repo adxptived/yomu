@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pdf_reflow_show_page">Seitenvorschau anzeigen</string>
+    <string name="pdf_reflow_hide_page">Seitenvorschau ausblenden</string>
+    <string name="pdf_reflow_no_text">Kein extrahierbarer Text; Seitenvorschau wird angezeigt.</string>
+    <string name="pdf_reflow_text_error">Textextraktion fehlgeschlagen; Seitenvorschau wird angezeigt.</string>
+</resources>

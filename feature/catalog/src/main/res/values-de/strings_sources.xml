@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Sources Manager Sheet -->
+    <string name="sources_quick_add_link">Link / OPDS</string>
+    <string name="sources_quick_add_extensions">Erweiterungen &amp; Plugins</string>
+    <string name="sources_quick_add_folder">Lokaler Ordner</string>
+    <string name="sources_section_recent">Zuletzt genutzt</string>
+    <string name="sources_section_active">Aktiv</string>
+    <string name="sources_section_more">Deaktiviert &amp; ausgeblendet</string>
+    <string name="sources_languages_chip">Sprachen</string>
+    <string name="source_wheel_folder_short">Ordner</string>
+    <string name="source_wheel_hide_ext_short">Ausbl.</string>
+    <string name="source_wheel_show_ext_short">Zeigen</string>
+
+    <!-- Link-First Source Connection Hub -->
+    <string name="connection_hero_title">Beliebigen Link einfügen</string>
+    <string name="connection_hero_subtitle">OPDS-Kataloge, YouTube-Videos &amp; -Playlists, RSS-Podcasts oder Repositories für Erweiterungen &amp; Novel-Plugins.</string>
+    <string name="connection_hero_placeholder">https://… oder youtube.com/…</string>
+    <string name="connection_connect">Verbinden</string>
+    <string name="connection_quick_choices">Oder Quellentyp wählen</string>
+    <string name="connection_card_extensions_title">Erweiterungen &amp; Novel-Plugins</string>
+    <string name="connection_card_extensions_hint">Quellen für Bücher, Audio, Manga &amp; Light Novels</string>
+    <string name="connection_card_opds_title">OPDS / Buchkatalog</string>
+    <string name="connection_card_opds_hint">URL und optionales Login für Calibre, Standard Ebooks &amp; Server</string>
+    <string name="connection_card_audio_title">YouTube / Podcast / Audio</string>
+    <string name="connection_card_audio_hint">Videos, Playlists, Kanäle, RSS-Feeds &amp; Audiodateien prüfen</string>
+    <string name="connection_card_local_title">Lokaler Ordner</string>
+    <string name="connection_card_local_hint">Katalogordner durchsuchen oder in Bibliothek importieren</string>
+    <string name="connection_audio_guide">Füge einen YouTube-Video-, Playlist- oder Kanallink, einen RSS/Atom-Podcast-Feed oder eine direkte Audio-URL ein.</string>
+    <string name="connection_repo_detected_tachi">Erweiterungs-Repository erkannt</string>
+    <string name="connection_repo_detected_ln">Novel-Plugin-Repository erkannt</string>
+    <string name="connection_repo_detected_hint">Öffne es unter Erweiterungen &amp; Plugins, um Quellen sicher zu prüfen und zu installieren.</string>
+    <string name="connection_repo_open_extensions">In Erweiterungen öffnen</string>
+    <string name="connection_local_catalog_title">Als Katalogordner durchsuchen</string>
+    <string name="connection_local_catalog_hint">CBZ, EPUB und Ordner direkt im Katalog durchsuchen, ohne Dateien zu kopieren.</string>
+    <string name="connection_local_catalog_action">Katalogordner wählen</string>
+    <string name="connection_local_library_title">In Bibliothek importieren</string>
+    <string name="connection_local_library_hint">Ordner scannen oder Dateien wählen, um Bücher und Comics hinzuzufügen.</string>
+    <string name="connection_local_catalog_done">Lokaler Katalogordner verbunden.</string>
+    <string name="connection_kind_youtube">YouTube-Audio</string>
+
+    <!-- Extensions & Novel Plugins -->
+    <string name="ext_scope_all">Alle</string>
+    <string name="ext_scope_manga">Manga</string>
+    <string name="ext_scope_novels">Novels</string>
+    <string name="ext_ln_installed_header">Novel-Plugins (LNReader JS)</string>
+    <string name="ext_ln_discover_title">Light-Novel-Quellen (LNReader JS)</string>
+    <string name="ext_ln_discover_hint">Füge unter Repositories ein LNReader-Repository (plugins.min.json) hinzu, um Novel-Quellen zu installieren.</string>
+    <string name="ext_ln_manage_repos">Novel-Repos verwalten</string>
+    <string name="ext_ln_available_hint">Lade ein plugins.min.json-Repository unter Repositories, um verfügbare Novel-Plugins hier zu durchsuchen.</string>
+    <string name="ext_repo_section_tachi">Manga-Erweiterungs-Repositories (APK)</string>
+    <string name="ext_repo_section_ln">Novel-Plugin-Repositories (LNReader JS)</string>
+    <string name="ext_repos_jump_manga">Manga-Repos</string>
+    <string name="ext_repos_jump_novels">Novel-Repos</string>
+
+    <!-- Removable built-in sources and library protection -->
+    <string name="source_remove_builtin_confirm">„%1$s“ aus dem Katalog entfernen? Heruntergeladene Bücher bleiben in deiner Bibliothek, und du kannst die Quelle jederzeit über die Quellenliste wiederherstellen.</string>
+    <plurals name="source_remove_blocked_titles">
+        <item quantity="one">Entfernen nicht möglich: %d gespeicherter Titel in deiner Bibliothek. Blende die Quelle aus oder entferne zuerst den Titel.</item>
+        <item quantity="other">Entfernen nicht möglich: %d gespeicherte Titel in deiner Bibliothek. Blende die Quelle aus oder entferne zuerst die Titel.</item>
+    </plurals>
+    <string name="source_removed_builtin_header">Entfernte integrierte Quellen</string>
+    <string name="source_restore_action">Wiederherstellen</string>
+    <string name="source_restore_all">Alle wiederherstellen</string>
+    <string name="source_removed">Quelle entfernt</string>
+    <string name="source_restored">Quelle wiederhergestellt</string>
+
+    <!-- OPDS v2 auth and templates -->
+    <string name="opds_api_key">API-Schlüssel (optional)</string>
+    <string name="opds_api_key_hint">X-API-Key für Komga oder Token-Server</string>
+    <string name="opds_quick_templates">Beispiele &amp; öffentliche Kataloge</string>
+
+    <!-- Unified Repositories & Catalog Packs -->
+    <string name="ext_scope_books_audio">Bücher</string>
+    <string name="ext_repo_tab_pack">OPDS / RSS</string>
+    <string name="ext_repo_section_packs">Katalogpakete (OPDS / RSS)</string>
+    <string name="ext_pack_available_header">Bücher- &amp; Audiokataloge (Pakete)</string>
+    <string name="ext_pack_added">Katalogpaket „%1$s“ hinzugefügt</string>
+    <string name="ext_pack_removed">Katalogpaket entfernt</string>
+    <string name="ext_pack_remove_confirm">Katalogpaket „%1$s“ entfernen? Bereits hinzugefügte Kataloge bleiben in deiner Quellenliste.</string>
+    <plurals name="ext_pack_entry_count">
+        <item quantity="one">%d Katalogeintrag</item>
+        <item quantity="other">%d Katalogeinträge</item>
+    </plurals>
+    <string name="ext_pack_requires_auth">Anmeldung erforderlich</string>
+
+    <!-- Personal servers & Audiobookshelf -->
+    <string name="source_kind_server">Server</string>
+    <string name="connection_card_abs_title">Audiobookshelf</string>
+    <string name="connection_card_abs_hint">Selbstgehostete Hörbücher, Podcasts &amp; Fortschrittssync</string>
+    <string name="connection_kind_audiobookshelf">Audiobookshelf-Server</string>
+    <string name="connection_help_abs">Gib deine Audiobookshelf-Serveradresse ein und melde dich mit Benutzername &amp; Passwort oder einem API-Token an.</string>
+    <string name="connection_abs_placeholder">http://192.168.1.10:13378</string>
+    <string name="connection_abs_url">Serveradresse (URL)</string>
+    <string name="connection_abs_token_label">API-Token (optional)</string>
+    <string name="connection_abs_token_hint">API-Token aus den Audiobookshelf-Einstellungen</string>
+
+    <!-- In-app Sources Guide -->
+    <string name="sources_guide_chip">Anleitung</string>
+    <string name="sources_guide_menu">Quellen hinzufügen</string>
+    <string name="sources_guide_title">Quellen hinzufügen</string>
+    <string name="sources_guide_subtitle">Alle von Yomu unterstützten Quellentypen — wähle, was zu deinen Büchern oder deinem Server passt.</string>
+    <string name="sources_guide_auto_title">Am schnellsten: beliebigen Link einfügen</string>
+    <string name="sources_guide_auto_body">Behalte in Quellen „Automatisch“ ausgewählt und füge eine beliebige URL ein. Yomu erkennt automatisch OPDS-Kataloge, RSS-Podcasts, Audiobookshelf-Server, Katalogpakete, Manga-Repos und Novel-Plugin-Repos.</string>
+    <string name="sources_guide_group_books_audio">Bücher &amp; Audio</string>
+    <string name="sources_guide_group_manga_novels">Manga &amp; Novels</string>
+    <string name="sources_guide_local_title">Lokale Dateien, Ordner &amp; Teilen</string>
+    <string name="sources_guide_local_body">Tippe auf das Ordnersymbol neben Quellenlink (oder Importieren in der Bibliothek), um einen Ordner oder Dateien zu wählen. Du kannst Bücher und Audiodateien auch aus anderen Apps per Teilen → Yomu senden.</string>
+    <string name="sources_guide_local_example">EPUB · FB2 · PDF · DJVU · CBZ · MP3 · M4B · FLAC · WAV</string>
+    <string name="sources_guide_opds_title">OPDS-Buchkataloge</string>
+    <string name="sources_guide_opds_body">Füge eine OPDS-1.2- oder 2.0-Feed-URL ein (öffentliche Bibliotheken, Calibre-Web, Komga, Kavita). Bei privaten Servern aktiviere Anmeldung für Benutzername, Passwort oder X-API-Key.</string>
+    <string name="sources_guide_opds_example">https://openlibrary.org/opds/ · https://server/opds</string>
+    <string name="sources_guide_packs_title">Katalogpakete (OPDS-/RSS-Pakete)</string>
+    <string name="sources_guide_packs_body">Füge eine JSON-Katalogpaket-URL unter Quellenlink oder Repositories hinzu, um kuratierte Listen von Bücher- &amp; Audiokatalogen zu laden, und installiere Einträge unter Verfügbar → Bücher.</string>
+    <string name="sources_guide_packs_example">https://…/catalog-pack.json</string>
+    <string name="sources_guide_audio_title">Podcasts (RSS), YouTube &amp; Audio-Links</string>
+    <string name="sources_guide_audio_body">Füge einen RSS/Atom-Podcast-Feed, einen YouTube-Video-/Playlist-/Kanallink oder einen direkten Audio-Link ein. Verwalte Updates in der Bibliothek und aktiviere Folgen-Benachrichtigungen unter Einstellungen → Benachrichtigungen.</string>
+    <string name="sources_guide_audio_example">https://…/feed.xml · youtube.com/watch?v=…</string>
+    <string name="sources_guide_abs_title">Audiobookshelf-Server</string>
+    <string name="sources_guide_abs_body">Gib die Adresse deines selbstgehosteten Audiobookshelf-Servers ein und melde dich mit Benutzername &amp; Passwort oder API-Token an. Cover, Streaming und beidseitiger Hörfortschritt synchronisieren automatisch.</string>
+    <string name="sources_guide_abs_example">http://192.168.1.10:13378</string>
+    <string name="sources_guide_manga_title">Manga-Erweiterungen (APK / Tachiyomi)</string>
+    <string name="sources_guide_manga_body">Füge einen index.min.json-Repository-Link unter Quellenlink oder Repositories ein und installiere Erweiterungen unter Verfügbar → Manga. Du kannst eine .apk auch über ⋮ → Aus Datei installieren.</string>
+    <string name="sources_guide_manga_example">https://…/index.min.json · .apk</string>
+    <string name="sources_guide_novels_title">Light-Novel-Plugins (LNReader JS)</string>
+    <string name="sources_guide_novels_body">Füge einen plugins.min.json-Repository-Link unter Quellenlink oder Repositories ein und wähle Novel-Quellen unter Verfügbar → Novels.</string>
+    <string name="sources_guide_novels_example">https://…/plugins.min.json</string>
+    <string name="sources_guide_action_folder">Ordner wählen</string>
+    <string name="sources_guide_action_connect">Verbinden</string>
+    <string name="sources_guide_action_audio">Audio hinzufügen</string>
+    <string name="sources_guide_action_repos">Repositories öffnen</string>
+    <string name="sources_guide_action_available">Verfügbar öffnen</string>
+</resources>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pdf_reflow_show_page">Mostrar vista previa de la página</string>
+    <string name="pdf_reflow_hide_page">Ocultar vista previa de la página</string>
+    <string name="pdf_reflow_no_text">No hay texto extraíble; se muestra la vista previa de la página.</string>
+    <string name="pdf_reflow_text_error">Falló la extracción de texto; se muestra la vista previa de la página.</string>
+</resources>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="compat_webview_required">WebView wird benötigt, um diese Quelle zu öffnen</string>
+    <string name="compat_webview_outdated">Bitte aktualisiere die WebView-App für bessere Kompatibilität</string>
+    <string name="compat_cloudflare_failed">Cloudflare konnte nicht umgangen werden. Öffne die Quelle in WebView, löse die Prüfung und versuche es erneut.</string>
+</resources>

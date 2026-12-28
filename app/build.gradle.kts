@@ -34,7 +34,7 @@ android {
     }
     androidResources {
         generateLocaleConfig = true
-        localeFilters += listOf("en", "ru")
+        localeFilters += listOf("en", "ru", "de", "fr", "es")
     }
     signingConfigs {
         // One debug key for every computer and CI run (1.9.0), so a debug APK installs over the previous one instead

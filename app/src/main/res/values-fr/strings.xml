@@ -1,0 +1,581 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="process_text_label">Rechercher dans Yomu</string>
+    <string name="share_listen_label">Ajouter à Yomu</string>
+    <string name="import_failed_count">échecs : %1$d</string>
+    <string name="onboarding_skip">Passer</string>
+    <string name="onboarding_back">Retour</string>
+    <string name="onboarding_next">Suivant</string>
+    <string name="onboarding_start">Commencer</string>
+    <string name="onboarding_goal_title">Que souhaitez-vous faire ?</string>
+    <string name="onboarding_goal_read">Lire des livres</string>
+    <string name="onboarding_goal_manga">Lire des mangas et BD</string>
+    <string name="onboarding_goal_audio">Écouter des livres audio</string>
+    <string name="onboarding_goal_language">Apprendre une langue</string>
+    <string name="onboarding_goal_switch">Vous pouvez changer ce choix à tout moment ; rien n\'est masqué.</string>
+    <string name="onboarding_manga_title">Où sont vos mangas ?</string>
+    <string name="onboarding_manga_text">Choisissez un dossier de chapitres ou une archive CBZ/ZIP. Les dossiers contenant plusieurs séries sont regroupés en livres.</string>
+    <string name="onboarding_audio_title">Où sont vos livres audio ?</string>
+    <string name="onboarding_audio_text">Choisissez un fichier audio (M4B/MP3) ou un dossier de pistes. Yomu mémorise votre position et peut télécharger des livres en ligne pour une écoute hors ligne.</string>
+    <string name="onboarding_file_pick">Choisir un fichier</string>
+    <string name="onboarding_file_added">« %1$s » ajouté à la bibliothèque</string>
+    <string name="onboarding_file_failed">Impossible d\'ajouter ce fichier. Essayez-en un autre ou ajoutez-le plus tard depuis la bibliothèque.</string>
+    <string name="onboarding_welcome_title">Bienvenue dans Yomu</string>
+    <string name="onboarding_welcome_text">Un lecteur de livres, BD et mangas qui vous aide à apprendre des langues.</string>
+    <string name="onboarding_feature_read">EPUB, PDF, FB2, MOBI, DOCX, TXT, CBZ/CBR et dossiers d\'images</string>
+    <string name="onboarding_feature_words">Touchez un mot pour ouvrir le dictionnaire, traduisez des phrases et révisez vos mots enregistrés</string>
+    <string name="onboarding_feature_catalog">Trouvez des livres et mangas dans les catalogues OPDS et les sources en ligne</string>
+    <string name="onboarding_feature_editor">Corrigez vos livres et BD dans l\'éditeur intégré</string>
+    <string name="onboarding_folder_title">Où sont vos livres ?</string>
+    <string name="onboarding_folder_text">Choisissez un dossier pour que Yomu garde votre bibliothèque à jour, ou sélectionnez un fichier pour commencer.</string>
+    <string name="onboarding_folder_pick">Choisir un dossier</string>
+    <string name="onboarding_folder_another">Ajouter un autre dossier</string>
+    <string name="onboarding_folder_chosen">Dossier « %1$s » ajouté</string>
+    <string name="onboarding_folder_hint">Vous pouvez passer cette étape et importer des fichiers individuels depuis la bibliothèque plus tard.</string>
+    <string name="onboarding_language_title">Traduire vers</string>
+    <string name="onboarding_language_text">Les mots et phrases recherchés seront traduits dans cette langue. Vous pourrez la modifier dans les paramètres.</string>
+    <string name="onboarding_restore_hint">Vous utilisiez déjà Yomu ? Restaurez une sauvegarde pour récupérer votre bibliothèque, votre progression, vos notes et vos paramètres.</string>
+    <string name="onboarding_restore_failed">Impossible de restaurer ce fichier. Il est peut-être endommagé ou créé par une version plus récente.</string>
+    <plurals name="import_result">
+        <item quantity="one">%d livre ajouté</item>
+        <item quantity="other">%d livres ajoutés</item>
+    </plurals>
+    <string name="add_extension_repo">Ajouter un dépôt d\'extensions</string>
+    <!-- Launcher icons (Settings → Appearance → App icon) -->
+    <string name="icon_yomu">Yomu</string>
+    <!-- A crash of the previous run (1.9.0) -->
+    <string name="crash_title">Yomu s\'est fermé de manière inattendue</string>
+    <string name="crash_text">L\'application a planté lors de la dernière utilisation. Le rapport contient l\'erreur, l\'écran concerné et le modèle du téléphone : envoyez-le au développeur pour correction. Rien n\'est envoyé sans votre accord.</string>
+    <string name="crash_send">Envoyer le rapport</string>
+    <!-- "What's new", shown once after an update -->
+    <string name="whats_new_title">Nouveautés dans Yomu</string>
+    <string name="whats_new_ok">Compris</string>
+    <string name="whats_new_all">Tous les changements</string>
+    <string-array name="whats_new_3_0_6">
+        <item>Découvrez des recommandations personnalisées dans le nouvel onglet Pour vous du Catalogue, calculées entièrement sur votre appareil et personnalisables.</item>
+        <item>Traduction repensée, traduction automatique des mangas et Vision OCR, ainsi que des améliorations pour Mots, l\'export Anki et la révision espacée sur 4 niveaux.</item>
+        <item>Lisez et modifiez des fichiers Markdown avec un éditeur et aperçu intégrés, plus la prise en charge des formats RTF, ODT et des archives BD CBT.</item>
+        <item>Économisez vos données mobiles avec le mode Économie de données et profitez d\'un lecteur de livres audio repensé avec des commandes plus fluides.</item>
+        <item>Démarrage et défilement plus rapides dans la Bibliothèque et le Catalogue, indications et zones tactiles affinées, téléchargements et sources plus fiables.</item>
+    </string-array>
+
+    <string-array name="whats_new_3_0_5">
+        <item>Notez vos titres selon vos préférences avec des échelles flexibles et des classements par paliers personnalisés, et gardez vos favoris synchronisés entre la Bibliothèque et le Catalogue.</item>
+        <item>Connectez votre serveur Audiobookshelf pour une synchronisation bidirectionnelle, importez des packs de catalogues, connectez-vous aux catalogues OPDS protégés par mot de passe et activez les alertes d\'épisodes de podcasts.</item>
+        <item>Profitez d\'un mini-lecteur flottant translucide repensé, de gestes de balayage pour les panneaux de lecture et de thèmes indépendants pour les commandes du lecteur.</item>
+        <item>Yomu démarre plus vite, change d\'onglet plus fluidement et met en pause les animations hors écran pour économiser la batterie.</item>
+    </string-array>
+
+    <string-array name="whats_new_3_0_4">
+        <item>Recherchez des langues dans les sources multilingues du catalogue, effacez l\'historique de recherche en un geste et repérez les titres 18+ dans les résultats.</item>
+        <item>Vérifiez les nouveaux chapitres toutes les heures avec des badges clairs, et essayez la teinte verre vif en option dans les paramètres d\'apparence.</item>
+        <item>Cartes, onglets et menus translucides plus épurés, sans ombres superposées ni doubles bordures.</item>
+        <item>Correction de la progression non enregistrée après la désactivation du mode Incognito, des doublons dans Récemment lu et du rognage du menu radial.</item>
+    </string-array>
+
+    <string-array name="whats_new_3_0_3">
+        <item>Les flux du catalogue sont désormais mis en cache sur votre appareil pour une ouverture rapide et un défilement fluide.</item>
+        <item>Consultez l\'espace utilisé par les livres, téléchargements, couvertures et caches dans les Paramètres, et videz le cache en toute sécurité.</item>
+        <item>Épinglez vos filtres de sources favoris, utilisez une recherche unifiée entre sources et profitez d\'une barre compacte dans Paramètres et Dictionnaire.</item>
+        <item>Restauration de la disposition de l\'onglet Activité avec Reprendre la lecture en haut et des cartes séparées Aujourd\'hui et 7 derniers jours.</item>
+    </string-array>
+
+    <string-array name="whats_new_3_0_2">
+        <item>La barre d\'état du lecteur ne chevauche plus le texte, les barres superposées sont plus lisibles et les titres de chapitres en double ont disparu.</item>
+        <item>Correction des blocages au démarrage ou au contrôle des livres audio et de la lecture à voix haute, et restaurations/exports plus fluides.</item>
+        <item>La recherche du catalogue sépare désormais les tags pour adultes et permet d\'exclure ceux que vous ne voulez pas voir.</item>
+        <item>Compteurs non lus compacts dans la Bibliothèque et alignement des boutons amélioré dans le Dictionnaire.</item>
+    </string-array>
+
+    <string-array name="whats_new_3_0_1_titles">
+        <item>Plus de façons d\'explorer les tags</item>
+        <item>Cartes de livres plus nettes</item>
+        <item>Meilleur chargement des couvertures</item>
+    </string-array>
+    <string-array name="whats_new_3_0_1">
+        <item>Touchez l\'icône à côté de la recherche de tags pour alterner entre groupes, grille, puces et liste.</item>
+        <item>Les titres et noms d\'auteurs sont désormais plus rapprochés et alignés entre les cartes.</item>
+        <item>Les couvertures se chargent de manière plus fiable sur toutes les sources, y compris les images larges.</item>
+    </string-array>
+
+    <string-array name="whats_new_3_0_0">
+        <item>Yomu Glass offre à la navigation, aux catalogues, à la bibliothèque et au lecteur une interface givrée unifiée.</item>
+        <item>La découverte dans le catalogue, l\'activité et les métadonnées sont plus faciles à parcourir avec une hiérarchie et des animations plus claires.</item>
+        <item>Les commandes du lecteur, de l\'éditeur et des paramètres sont plus compactes, lisibles et cohérentes en modes clair et sombre.</item>
+        <item>Transitions améliorées et mises en page adaptatives gardent les actions clés accessibles sur toutes les tailles d\'écran.</item>
+    </string-array>
+    <string-array name="whats_new_2_21_0">
+        <item>Les sources du catalogue affichent leur langue sous forme de puce compacte, et un chapitre téléchargé dont le fichier a disparu peut être retéléchargé depuis le lecteur.</item>
+        <item>La file de téléchargement garde sa position après un redémarrage et vérifie chaque chapitre enregistré avant de le considérer hors ligne.</item>
+        <item>Les mots de passe OPDS sont chiffrés avec l\'Android Keystore, et la sauvegarde système exclut les données de l\'application.</item>
+        <item>La restauration conserve les catégories non sélectionnées et le nombre total de chapitres ne change plus avec le filtre.</item>
+    </string-array>
+    <string-array name="whats_new_2_20_0">
+        <item>Le journal de lecture rassemble votre dernier livre, votre objectif quotidien et votre historique au même endroit.</item>
+        <item>Widgets d\'écran d\'accueil mis à jour et libellés de langue plus clairs dans la grille du catalogue.</item>
+        <item>La réduction des animations s\'applique aux transitions du journal et aux menus, y compris quand les animations Android sont désactivées.</item>
+        <item>Les documents Word respectent les réglages de lecture par livre. L\'aperçu des voix ne modifie pas votre position de lecture.</item>
+    </string-array>
+    <string-array name="whats_new_2_19_0">
+        <item>Alternez entre liste et grille dans le Catalogue. Les grandes polices gardent les commandes lisibles.</item>
+        <item>Associez les informations des titres avec AniList, MangaBaka ou MyAnimeList et explorez les pages de suivi.</item>
+        <item>Synchronisez votre progression sur les services liés. Voyez pourquoi une vérification de chapitres a ignoré un titre.</item>
+        <item>Nouvelle disposition pour les paramètres et widgets, avec un retour tactile plus rapide et la prise en charge des animations réduites.</item>
+    </string-array>
+    <string-array name="whats_new_2_18_0">
+        <item>La barre de lecture inférieure est personnalisable : chapitres, recherche, affichage, marque-page et défilement automatique.</item>
+        <item>Métadonnées AniList : une correspondance confirmée remplace la couverture et la description, et peut être retirée.</item>
+        <item>Widgets série de lecture et étagère pour l\'écran d\'accueil.</item>
+        <item>Enregistrez un chapitre téléchargé en CBZ, exportez la bibliothèque en ligne vers Mihon et gardez vos modèles de filtres par source.</item>
+    </string-array>
+    <string-array name="whats_new_2_17_0">
+        <item>Les barres supérieure et inférieure du lecteur sont translucides au-dessus de la page pour les livres, PDF et BD.</item>
+        <item>Activez ou désactivez les barres transparentes dans les paramètres du lecteur.</item>
+        <item>Le catalogue propose d\'afficher les sources 18+ installées lorsque le mode sécurisé les masque.</item>
+        <item>L\'icône thématique affiche le symbole Yomu et les mises à jour restaurent l\'entrée du lanceur après un ancien choix d\'icône.</item>
+    </string-array>
+    <string-array name="whats_new_2_16_0">
+        <item>Les extensions installées sont de retour dans le catalogue : les paquets installés par une autre application ou sans entrée de confiance sont approuvés une fois et affichés avec les sources intégrées.</item>
+        <item>La carte « Extensions installées absentes de la liste » a disparu : chaque source chargée apparaît normalement avec sa langue, son type et son badge 18+.</item>
+        <item>Les barres supérieure et inférieure sont transparentes sur chaque écran : la page défile et se floute en dessous comme dans la bibliothèque.</item>
+        <item>La nouvelle icône Yomu remplace les quatre anciennes variantes de couleur.</item>
+    </string-array>
+    <string-array name="whats_new_2_15_0">
+        <item>Les barres supérieure et inférieure partagent un flou givré teinté selon le thème sans ligne blanche, lisible sur les écrans sombres et AMOLED.</item>
+        <item>Les extensions installées dont les sources sont filtrées restent visibles dans le catalogue avec la raison et un bouton Ouvrir fonctionnel.</item>
+        <item>Bibliothèque → Tout conserve les mangas et romans en ligne quand l\'étagère est masquée, et la sélection ne les retire plus.</item>
+        <item>Les titres de manga utilisent désormais la fiche livre : un bouton Commencer/Continuer, la page enregistrée et les vrais numéros de chapitre comme 39.1.</item>
+    </string-array>
+    <string-array name="whats_new_2_14_0">
+        <item>La navigation flottante et les barres supérieures floutent le contenu dessous, avec un fond opaque lorsque le flou n\'est pas disponible.</item>
+        <item>Vérifiez la disponibilité d\'une source depuis son menu d\'appui long, et les extensions se mettent à jour en direct après un changement de paquet.</item>
+        <item>La recherche globale conserve les résultats prêts en cas de délai d\'une source, avec un bouton pour réessayer.</item>
+        <item>Sur un grand écran, le panneau de détails met en valeur le livre ouvert et les lignes de sources reviennent à la ligne sans troncature.</item>
+    </string-array>
+    <string-array name="whats_new_2_13_0">
+        <item>Ouvrez le catalogue dès le premier lancement, trouvez des sources plus facilement et revenez à un titre depuis la file de téléchargement.</item>
+        <item>Consultez votre position enregistrée dans les détails du livre. Changez la taille du texte et l\'espacement ensemble pendant la lecture.</item>
+        <item>Le mini-lecteur affiche la minuterie de veille et le lecteur complet garde les boutons d\'avance/recul à côté de Lecture.</item>
+        <item>Effacez les recherches vides et vérifiez le fichier de sauvegarde sélectionné avant la restauration.</item>
+    </string-array>
+    <string-array name="whats_new_2_12_0">
+        <item>Les filtres du catalogue sont plus simples à régler et la navigation inférieure reste accessible pendant la navigation et l\'ajout de sources.</item>
+        <item>Connectez des catalogues OPDS et flux de livres audio personnalisés avec des messages d\'erreur clairs, des aperçus et des liens de téléchargement fonctionnels.</item>
+        <item>Balayez pour retirer des livres avec confirmation et Annuler. Les détails et commandes du lecteur sont plus faciles à parcourir.</item>
+        <item>Le mode Incognito masque l\'aperçu de l\'application dans les applications récentes Android et bloque les captures d\'écran.</item>
+    </string-array>
+    <string-array name="whats_new_2_11_1">
+        <item>Les onglets de la bibliothèque restent visibles : le fondu défectueux de la 2.11.0 a disparu et l\'onglet sélectionné défile automatiquement dans le champ.</item>
+        <item>La minuterie de veille affiche le compte à rebours dans le lecteur, la recherche du lecteur masque les anciens résultats pendant la saisie et les téléchargements affichent la file avant l\'espace utilisé.</item>
+        <item>Le catalogue s\'ouvre sur une seule ligne « Ajouter une source », « Reprendre la lecture » est une carte compacte et le menu de la bibliothèque est regroupé.</item>
+    </string-array>
+    <string-array name="whats_new_2_11_0">
+        <item>La barre supérieure de la bibliothèque est compacte, les compteurs s\'affichent sur les onglets et le bouton grille/liste ainsi que le tri répondent au toucher.</item>
+        <item>Ajoutez un dépôt directement dans l\'onglet Dépôts (coller, vérifier, ajouter), et « Sources » se trouve dans le menu de la bibliothèque.</item>
+        <item>La carte de mise à jour n\'apparaît que pour une version réellement plus récente et propose d\'installer celle déjà téléchargée.</item>
+        <item>« Affichage » devient « Paramètres » avec un engrenage, ⋮ ouvre un menu groupé (comme le bouton flottant) et la roue se sélectionne par glissement.</item>
+    </string-array>
+    <string-array name="whats_new_2_10_0">
+        <item>Sommaire, Recherche et Affichage sont toujours dans la barre inférieure ; Retour ferme la barre de résultats, la note de reprise et les commandes avant de quitter le livre.</item>
+        <item>Les résultats de recherche gardent une barre « 3 sur 12 » sur la page, les sauts récents ont leur liste et le sommaire indique votre position et vos marque-pages.</item>
+        <item>Ajustez la page en un geste, grille de pages avec repères de marque-pages et aperçu des paramètres utilisant la page en cours.</item>
+        <item>Ajoutez une source de livres ou audio en collant un lien : Yomu identifie le contenu, propose les flux liés et ouvre le résultat après enregistrement.</item>
+    </string-array>
+    <string-array name="whats_new_2_9_4">
+        <item>Effacer un site le déconnecte vraiment : les cookies des chemins imbriqués sont supprimés, les autres sites gardent leur session et l\'écran indique ce qui a été trouvé.</item>
+        <item>La réparation de l\'index de téléchargement ne fait confiance qu\'aux vrais chapitres ; changer la disposition manga garde votre place ; chaque chapitre conserve son propre CSS dans un document complet.</item>
+        <item>Le mode Incognito masque les titres et couvertures audio dans la notification multimédia et l\'écran de verrouillage, et les vérifications suivent l\'intervalle le plus court.</item>
+    </string-array>
+    <string-array name="whats_new_2_9_1">
+        <item>Une vérification des mises à jour suit son propre calendrier : intervalle par titre, titres exclus intacts et résumé des nouveautés trouvées.</item>
+        <item>Les téléchargements réessaient quand le serveur le demande, et l\'aperçu de nettoyage liste chaque fichier avant suppression.</item>
+        <item>Le lecteur gagne un navigateur vertical, un curseur de vitesse d\'animation, un zoom initial et la rotation auto pour les scans larges.</item>
+        <item>Un widget nouveaux chapitres sur l\'écran d\'accueil, des flux de mises à jour et d\'historique groupés avec sélection multiple et un préréglage E-ink.</item>
+    </string-array>
+    <string-array name="whats_new_2_8_0">
+        <item>Les livres texte se lisent en continu : les changements de chapitre ne rechargent pas, la numérotation est exacte et le curseur suit les vraies pages.</item>
+        <item>Un document Word est aussi un document unique : Titre 1 reste dans le sommaire au lieu de découper le livre en petits chapitres.</item>
+        <item>La barre inférieure flotte réellement sur chaque écran, sans bandeau d\'arrière-plan.</item>
+        <item>Bande longue et lecture de droite à gauche : les chapitres uniquement illustrés gardent leur place et les pages RTL s\'affichent à nouveau.</item>
+    </string-array>
+    <string-array name="whats_new_2_7_0">
+        <item>Les couvertures sont conservées sur l\'appareil : une fois vue, une couverture s\'ouvre instantanément et hors ligne, et tirer pour actualiser met à jour l\'étagère en ligne.</item>
+        <item>La roue d\'appui long s\'ouvre désormais exactement sous votre doigt partout, y compris sur la couverture du livre audio.</item>
+        <item>La barre inférieure reste présente sur tous les écrans sauf le lecteur et l\'éditeur, sans masquer les boutons ni la dernière ligne.</item>
+        <item>Les livres audio YouTube ne récupèrent que la piste audio, et les écrans à deux panneaux suivent la largeur réelle en écran partagé.</item>
+    </string-array>
+    <string-array name="whats_new_2_6_0">
+        <item>Le mode bande longue fait défiler tout le livre : les chapitres s\'enchaînent verticalement avec progression, surlignages et lecture à voix haute.</item>
+        <item>Le curseur de page garde sa position, indique les limites et le nom des chapitres ; « Retour à la page » n\'apparaît qu\'après un vrai saut.</item>
+        <item>Le lecteur audio évite les barres système, ouvre la couverture en plein écran et le mini-lecteur flotte au-dessus de la barre inférieure avec une barre de progression.</item>
+        <item>Une roue d\'appui long unique pour la bibliothèque, les pages de manga, les sélections et les couvertures audio.</item>
+    </string-array>
+    <string-array name="whats_new_2_5_0">
+        <item>La roue d\'appui long fonctionne comme une roue radiale : glissez vers une action et relâchez pour l\'exécuter ; un appui long simple la laisse ouverte.</item>
+        <item>Une seule barre inférieure dans le lecteur pour tous les formats, et « Bande longue » ouvre les documents Word en continu.</item>
+        <item>Les livres audio YouTube fonctionnent à nouveau avec un compte connecté : la session n\'est transmise qu\'au lecteur web.</item>
+        <item>Réglages par défaut plus calmes (sans prise de contrôle de la luminosité, sans gestes de bord, sans touches de volume ni libellés de navigation) et icône mémorisée.</item>
+    </string-array>
+    <string-array name="whats_new_2_4_0">
+        <item>Bibliothèque : cochez des livres, notez-les sur cinq étoiles et agissez sur un livre via la roue circulaire d\'appui long.</item>
+        <item>La ligne « Du catalogue » peut être masquée ou déplacée sous les livres depuis son menu (réactivable dans Paramètres → Bibliothèque).</item>
+        <item>Les livres disposent d\'un troisième mode de lecture, Bande longue : défilement continu qui ouvre automatiquement le chapitre suivant.</item>
+        <item>Les paramètres du lecteur s\'appliquent en direct ; le lecteur audio est repensé autour de la couverture et À propos remonte en haut des Paramètres.</item>
+    </string-array>
+    <string-array name="whats_new_2_3_0">
+        <item>Nouveau premier lancement : choisissez votre usage, ajoutez un fichier ou dossier et commencez à lire sans demande de permission superflue.</item>
+        <item>Les paramètres du lecteur ont un panneau Affichage compact et un écran complet avec aperçu en direct, valeurs exactes et Annuler.</item>
+        <item>Les notes gardent un brouillon récupérable et confirment après sauvegarde ; les livres audio ont un historique de sauts et des marque-pages précis.</item>
+        <item>La restauration affiche le contenu d\'une sauvegarde avant import ; les actions groupées et la suite de chapitre sont clairement libellées.</item>
+    </string-array>
+    <string-array name="whats_new_2_2_0">
+        <item>Parité et stabilité du lecteur : commandes et zones tactiles PDF, reprise TTS, changements de page plus fluides et plus de plantage sur liste vide.</item>
+        <item>Les jetons, clés API et le hachage du code PIN sont désormais chiffrés avec l\'Android Keystore.</item>
+        <item>Sauvegardes et enregistrements de l\'éditeur plus sûrs, et synchronisation sans bloquer la base de données pendant la requête réseau.</item>
+        <item>Les téléchargements peuvent être annulés avec Annuler, et la bibliothèque se met à jour sans redessiner tout l\'écran.</item>
+    </string-array>
+    <string-array name="whats_new_2_1_1">
+        <item>Reprendre la lecture ouvre le chapitre suivant, et les titres YouTube proposent à nouveau l\'écoute en ligne.</item>
+        <item>Le lecteur audio inclut la navigation par chapitre, les marque-pages, des intervalles de saut réglables et une minuterie de veille améliorée.</item>
+        <item>Un profil simplifié met les statistiques et le suivi à portée de main.</item>
+        <item>Gérez les téléchargements depuis la bibliothèque avec une progression plus claire et des transferts plus résilients.</item>
+    </string-array>
+    <string-array name="whats_new_2_1_0">
+        <item>Livres audio : vos fichiers et dossiers, LibriVox, podcasts et vidéos YouTube, playlists et chaînes, avec chapitres, vitesse, suppression des silences et minuterie de veille.</item>
+        <item>Recherchez sur YouTube depuis « Livre audio par lien » ou le catalogue, et téléchargez les livres audio pour les écouter hors ligne.</item>
+        <item>La lecture reprend automatiquement après une coupure réseau et recule de quelques secondes après une pause.</item>
+        <item>Synchronisation vers GitHub avec un interrupteur par catégorie et une nouvelle section Notifications dans les Paramètres.</item>
+    </string-array>
+    <string-array name="whats_new_2_0_6">
+        <item>Suivi MangaUpdates : connectez-vous avec votre identifiant, recherchez, liez des titres et synchronisez chapitres et notes. Importé aussi depuis les sauvegardes Mihon.</item>
+        <item>Le réagencement PDF lit désormais les pages sur deux colonnes dans le bon ordre, retire les numéros de page et reconstruit les paragraphes.</item>
+        <item>Kitsu conserve le statut privé de vos entrées et envoie les dates de début et de fin.</item>
+    </string-array>
+    <string-array name="whats_new_2_0_5">
+        <item>Les conflits de synchronisation se résolvent dans l\'application : fichiers modifiés, dossiers d\'images et pages, suppressions — les copies modifiées sont conservées jusqu\'à votre choix.</item>
+        <item>Les anciens dossiers d\'images migrent vers des identifiants stables ; les pages peuvent être remplacées, ajoutées ou supprimées avec un rapport visible.</item>
+        <item>Les suppressions de livres suivent désormais la synchronisation entre appareils ; les fichiers du serveur ne sont jamais supprimés automatiquement.</item>
+    </string-array>
+    <string-array name="whats_new_2_0_4">
+        <item>Les livres et mangas locaux peuvent désormais être liés à AniList, MyAnimeList et Shikimori. Saisissez les chapitres manuellement ; la progression locale par page n\'est pas envoyée automatiquement.</item>
+        <item>Les sauvegardes avec fichiers incluent désormais les livres téléchargés via la synchronisation WebDAV.</item>
+    </string-array>
+    <string-array name="whats_new_2_0_3">
+        <item>Synchronisation optionnelle des fichiers via WebDAV : activez-la sur chaque appareil dans Sauvegarde et synchronisation. Le serveur peut lire les fichiers ; les suppressions locales peuvent être restaurées et les dossiers d\'images ne sont pas pris en charge.</item>
+    </string-array>
+    <string-array name="whats_new_2_0_2">
+        <item>Les téléchargements de mise à jour interrompus reprennent quand la version fournit une somme de contrôle ; le paquet APK et la signature sont vérifiés avant l\'installation.</item>
+        <item>Un fichier de synchronisation endommagé n\'est plus écrasé.</item>
+        <item>Les livres EPUB chiffrés affichent désormais une erreur de format non pris en charge au lieu d\'un texte illisible.</item>
+    </string-array>
+    <string-array name="whats_new_2_0_1">
+        <item>Profil : nouveaux onglets Suivi et Téléchargements. Suivi liste chaque titre lié à MyAnimeList, AniList ou Shikimori avec son statut, ses chapitres et sa note, les actualise en une fois et envoie les changements en attente.</item>
+        <item>Shikimori corrigé : le service a migré vers shikimori.io, et les requêtes vers l\'ancienne adresse perdaient la connexion.</item>
+        <item>Suivi plus fiable : les requêtes simultanées ne cassent plus la connexion, une erreur serveur ne vous déconnecte plus et les modifications hors ligne sont envoyées dès la reconnexion.</item>
+        <item>La synchronisation WebDAV fonctionne aussi avec les serveurs qui compressent les fichiers à la volée.</item>
+        <item>Modifier les métadonnées de plusieurs livres ne touche plus à une langue laissée inchangée.</item>
+    </string-array>
+    <string-array name="whats_new_2_0_0">
+        <item>Vous venez de Mihon ou Tachiyomi ? Paramètres → Sauvegarde et synchronisation → Importer depuis Mihon / Tachiyomi récupère votre bibliothèque, vos catégories, chapitres lus et suivis depuis une sauvegarde .tachibk.</item>
+        <item>Suivi avec Shikimori, AniList et MyAnimeList : liez un titre avec le bouton Suivi sur sa page et vos chapitres lus sont transmis automatiquement.</item>
+        <item>Light novels en ligne : sources de romans (RanobeLib, NovelBin) dans le catalogue, chapitres ouverts dans le lecteur de livres.</item>
+        <item>Un widget « Reprendre la lecture » pour l\'écran d\'accueil.</item>
+        <item>Éditeur de manga : « Traduire la page (OCR) » reconnaît le texte d\'une page, le traduit et l\'intègre dans l\'image ; chaque bulle peut être corrigée.</item>
+        <item>Éditeur de livre : modifiez un chapitre tel qu\'il s\'affiche, sans HTML, et traduisez uniquement les chapitres choisis.</item>
+        <item>Bibliothèque : sélectionnez plusieurs livres pour modifier auteurs, série, tags et statut en une fois.</item>
+        <item>Les surlignages PDF sont aussi enregistrés dans le fichier pour être visibles dans d\'autres applications PDF (paramètres Manga et PDF).</item>
+        <item>Synchronisation via dossier partagé ou WebDAV : suppressions et bibliothèque en ligne synchronisées aussi, automatiquement si souhaité. Mettez à jour tous les appareils vers la 2.0.</item>
+        <item>Menus d\'appui long : radial ou en liste, avec les actions et l\'ordre de votre choix (Paramètres → Menus d\'appui long).</item>
+    </string-array>
+    <string-array name="whats_new_1_9_0">
+        <item>Changement d\'onglet fluide : un onglet ouvert reste prêt en arrière-plan, sans reconstruire tout l\'écran, et commence à charger dès que votre doigt touche la barre.</item>
+        <item>Corrigé : l\'application se fermait lorsqu\'une page de titre du catalogue ne se chargeait pas.</item>
+        <item>Après un plantage, Yomu propose d\'envoyer ou copier le rapport au démarrage suivant : l\'erreur, l\'écran et les étapes précédentes.</item>
+        <item>Sources par langue (MangaDex, Wikisource, NHentai et autres) : changez de langue directement dans la barre supérieure avec votre recherche et vos filtres.</item>
+    </string-array>
+    <string-array name="whats_new_1_8_0">
+        <item>Un onglet Profil remplace Historique : temps de lecture, séries, jalons, statistiques et historique au même endroit, avec une carte partageable.</item>
+        <item>La barre inférieure flotte au-dessus du contenu sans bandeau d\'arrière-plan : les listes défilent en dessous.</item>
+        <item>Catalogue : filtres de la liste des sources (langues, contenu, type, 18+, épinglées), conservés après redémarrage. Le catalogue s\'ouvre sans blocage.</item>
+        <item>Filtres de source : les tags chargés en arrière-plan apparaissent d\'eux-mêmes, Réinitialiser fonctionne toujours et les longues listes ne ralentissent plus le panneau.</item>
+        <item>Les zones tactiles manga ne s\'affichent plus à chaque ouverture (paramètres de lecture → Afficher les zones tactiles à l\'ouverture).</item>
+    </string-array>
+    <string-array name="whats_new_1_7_0">
+        <item>Sept icônes d\'application au choix dans Paramètres → Apparence → Icône de l\'application, thématiques sous Android 13 et plus récent.</item>
+        <item>Mises à jour intégrées : À propos → Rechercher des mises à jour télécharge l\'APK, vérifie la somme de contrôle et ouvre l\'installateur.</item>
+        <item>Avec la vérification quotidienne activée, un point sur Paramètres et une carte en haut vous préviennent d\'une nouvelle version.</item>
+        <item>Cette liste, affichée une fois après chaque mise à jour.</item>
+    </string-array>
+    <!-- Reading journal (2.20.0, formerly the profile tab) -->
+    <string name="profile_title">Activité</string>
+    <string name="activity_sections_title">Sections d\'activité</string>
+    <string name="profile_tab_stats">Statistiques</string>
+    <string name="profile_stats_summary">Terminés : %1$s · pages : %2$s · série : %3$s</string>
+    <string name="profile_tab_history">Historique</string>
+    <string name="profile_default_name">Lecteur</string>
+    <string name="profile_set_name">Touchez pour définir votre nom et avatar</string>
+    <string name="profile_edit">Modifier le nom et l\'avatar</string>
+    <string name="profile_name">Nom</string>
+    <string name="profile_avatar">Avatar</string>
+    <string name="profile_since">Lit avec Yomu depuis %1$s</string>
+    <string name="profile_header_streak">Série de %1$d jours</string>
+    <string name="profile_no_reading">Ouvrez un livre : votre temps, vos séries et vos jalons apparaîtront ici.</string>
+    <string name="profile_total_time">Temps de lecture total</string>
+    <string name="profile_open_stats">Statistiques</string>
+    <string name="profile_today">Aujourd\'hui : %1$d sur %2$d min</string>
+    <string name="profile_today_goal">Aujourd\'hui</string>
+    <string name="profile_today_of_goal">sur %1$d min</string>
+    <string name="profile_stat_books">Livres terminés</string>
+    <string name="profile_stat_titles">Titres lus</string>
+    <string name="profile_stat_streak">Série de jours</string>
+    <string name="profile_stat_best">Meilleure série</string>
+    <string name="profile_stat_pages">Pages lues</string>
+    <string name="profile_stat_days">Jours de lecture</string>
+    <string name="profile_stat_words">Mots enregistrés</string>
+    <string name="profile_stat_longest">Session la plus longue</string>
+    <string name="profile_milestones">Jalons</string>
+    <string name="profile_ms_hours">Temps de lecture</string>
+    <string name="profile_ms_streak">Meilleure série</string>
+    <string name="profile_ms_books">Livres terminés</string>
+    <string name="profile_ms_pages">Pages</string>
+    <string name="profile_ms_words">Vocabulaire</string>
+    <string name="profile_ms_progress">%1$s / %2$s %3$s</string>
+    <string name="profile_ms_done">Tous les niveaux atteints</string>
+    <string name="profile_unit_hours">h</string>
+    <string name="profile_unit_days">jours</string>
+    <string name="profile_unit_books">livres</string>
+    <string name="profile_unit_pages">pages</string>
+    <string name="profile_unit_words">mots</string>
+    <string name="profile_top">Les plus lus</string>
+    <string name="profile_recent">Récemment lus</string>
+    <string name="profile_continue_reading">Reprendre la lecture</string>
+    <string name="profile_start_reading">Commencer la lecture</string>
+    <string name="profile_open_library">Ouvrir la bibliothèque</string>
+    <string name="profile_open_catalog">Trouver dans le catalogue</string>
+    <string name="profile_choose_book">Choisir un livre</string>
+    <string name="profile_choose_book_hint">Votre dernier livre n\'est pas dans l\'historique. Ouvrez la bibliothèque ou trouvez-en un dans le catalogue.</string>
+    <string name="profile_continue_chapter">Continuer le chapitre</string>
+    <string name="profile_open_title">Ouvrir le titre</string>
+    <string name="profile_tools">Mes outils</string>
+    <string name="profile_tool_statistics">Statistiques</string>
+    <string name="profile_tool_statistics_sum">Temps total, semaine et réussites</string>
+    <string name="profile_history_entry">Toutes les lectures, groupées par jour</string>
+    <string name="profile_share_edit">Nom, avatar et carte</string>
+    <string name="profile_share_edit_sum">Votre apparence sur la carte de statistiques partagée</string>
+    <string name="profile_reading_week">7 derniers jours</string>
+    <string name="profile_all_history">Tout l\'historique</string>
+    <plurals name="profile_downloads_queue">
+        <item quantity="one">%1$d en attente</item>
+        <item quantity="other">%1$d en attente</item>
+    </plurals>
+    <string name="profile_share_section">Partager et transférer</string>
+    <string name="profile_share_summary">Carte statistique, historique CSV, sauvegarde</string>
+    <string name="profile_share_hint">Vos données de lecture restent sur cet appareil : aucun compte ni serveur requis. Partagez-les en image ou texte, ou transférez tout sur un autre téléphone avec une sauvegarde.</string>
+    <string name="profile_share_card">Carte statistique</string>
+    <string name="profile_share_card_sum">Une image avec votre temps de lecture, série et livres</string>
+    <string name="profile_share_text">Statistiques en texte</string>
+    <string name="profile_share_text_sum">Pour un message ou une publication</string>
+    <string name="profile_share_history">Historique de lecture (CSV)</string>
+    <string name="profile_share_history_sum">Un tableau pour Excel ou Google Sheets</string>
+    <string name="profile_share_backup">Envoyer une sauvegarde</string>
+    <string name="profile_share_backup_sum">Bibliothèque, progression, historique, statistiques, mots et paramètres sans les fichiers de livres : ouvrez-la dans Yomu sur un autre appareil pour restaurer</string>
+    <string name="profile_backup_settings">Sauvegarde et synchronisation</string>
+    <string name="profile_backup_settings_sum">Sauvegardes automatiques, synchronisation via un dossier ou WebDAV</string>
+    <string name="profile_duration_m">%1$d min</string>
+    <string name="profile_duration_h">%1$d h</string>
+    <string name="profile_duration_hm">%1$d h %2$d min</string>
+    <string name="profile_card_title">Ma lecture</string>
+    <string name="profile_card_total">de lecture</string>
+    <string name="profile_card_footer">Yomu · %1$s</string>
+    <string name="profile_text_header">📚 %1$s : ma lecture dans Yomu</string>
+    <string name="profile_text_time">⏱ Temps de lecture : %1$s</string>
+    <string name="profile_text_books">📖 Livres terminés : %1$d</string>
+    <string name="profile_text_streak">🔥 Série : %1$s (meilleure : %2$s)</string>
+    <string name="profile_text_pages">📄 Pages lues : %1$s</string>
+    <string name="profile_text_words">🗂 Mots enregistrés : %1$s</string>
+    <string name="profile_text_top">🏆 Le plus lu : %1$s</string>
+    <string name="profile_text_footer">Yomu, un lecteur de livres, BD et mangas</string>
+    <plurals name="profile_days">
+        <item quantity="one">%d jour</item>
+        <item quantity="other">%d jours</item>
+    </plurals>
+    <string name="track_login_ok">Connecté à %1$s en tant que %2$s</string>
+    <string name="track_login_ok_anon">Connecté à %1$s</string>
+    <string name="track_login_failed">Impossible de se connecter à %1$s : %2$s</string>
+    <string name="widget_continue_label">Reprendre la lecture</string>
+    <string name="widget_continue_description">Les livres et titres en ligne en cours : un geste pour continuer.</string>
+    <string name="widget_continue_empty">Rien en cours. Touchez pour ouvrir votre bibliothèque et commencer un livre.</string>
+    <string name="widget_new_chapters_label">Nouveaux chapitres</string>
+    <string name="widget_new_chapters_count">%1$d nouv.</string>
+    <string name="widget_new_chapters_description">Nouveaux chapitres non lus des titres de votre bibliothèque, depuis la dernière vérification.</string>
+    <string name="widget_new_chapters_empty">Aucun nouveau chapitre. Touchez pour ouvrir le fil des mises à jour.</string>
+    <string name="widget_audio_label">Lecteur de livres audio</string>
+    <string name="widget_audio_description">Lecture, pause et avance/recul du livre audio depuis l\'écran d\'accueil.</string>
+    <string name="widget_audio_empty">Rien en cours. Lancez un livre audio dans Yomu.</string>
+    <string name="widget_audio_play">Lecture ou pause</string>
+    <string name="widget_audio_back">Reculer de quelques secondes</string>
+    <string name="widget_audio_forward">Avancer de quelques secondes</string>
+    <string name="widget_audio_open">Ouvrir le livre audio</string>
+    <string name="widget_shelf_label">Étagère</string>
+    <string name="widget_shelf_description">Titres de l\'étagère choisie dans Paramètres → Bibliothèque.</string>
+    <string name="widget_shelf_all">Toute la bibliothèque</string>
+    <string name="widget_shelf_empty">Cette étagère est vide. Ajoutez des titres dans Yomu.</string>
+    <string name="widget_streak_label">Série de lecture</string>
+    <string name="widget_streak_description">Jours consécutifs et temps de lecture du jour.</string>
+    <string name="widget_streak_days_zero">Aucune lecture</string>
+    <string name="widget_streak_empty">Commencez à lire pour voir votre série ici.</string>
+    <string name="widget_streak_today">Aujourd\'hui : %1$s</string>
+    <string name="widget_streak_today_none">Rien lu aujourd\'hui</string>
+    <string name="widget_streak_minutes">%1$d min</string>
+    <string name="widget_streak_hours">%1$d h %2$d min</string>
+    <plurals name="widget_streak_days">
+        <item quantity="one">jour d\'affilée</item>
+        <item quantity="other">jours d\'affilée</item>
+    </plurals>
+    <plurals name="widget_unread_chapters">
+        <item quantity="one">%1$d chapitre non lu</item>
+        <item quantity="other">%1$d chapitres non lus</item>
+    </plurals>
+
+    <!-- Profile: Tracking and Downloads tabs (2.0.1) -->
+    <string name="profile_tab_tracking">Suivi</string>
+    <string name="profile_tracking_entry">Comptes et titres suivis</string>
+    <string name="profile_downloads_entry">Ouvrir la file de téléchargement</string>
+    <string name="profile_notes">Toutes les annotations</string>
+    <string name="profile_notes_entry">Surlignages, notes et citations de tous les livres en une liste</string>
+    <string name="profile_tab_downloads">Téléchargements</string>
+    <string name="profile_track_refresh">Actualiser depuis les services</string>
+    <string name="profile_track_settings">Paramètres de suivi</string>
+    <string name="profile_track_accounts">Comptes</string>
+    <string name="profile_track_manage">Gérer</string>
+    <string name="profile_track_signed_in">Connecté</string>
+    <string name="profile_track_signed_out">Non connecté</string>
+    <plurals name="profile_track_pending">
+        <item quantity="one">%1$d modification non envoyée</item>
+        <item quantity="other">%1$d modifications non envoyées</item>
+    </plurals>
+    <string name="profile_track_send">Envoyer</string>
+    <string name="profile_track_empty">Aucun titre suivi</string>
+    <string name="profile_track_empty_hint">Ouvrez un titre en ligne ou un livre local et touchez Suivi pour le lier. La progression en ligne se met à jour automatiquement ; pour les fichiers locaux, saisissez les chapitres manuellement.</string>
+    <string name="profile_track_empty_signed_out">Connectez-vous à Shikimori, AniList, MyAnimeList, Kitsu ou MangaUpdates, puis liez des titres avec le bouton Suivi sur leur page.</string>
+    <string name="profile_track_sign_in">Se connecter</string>
+    <string name="profile_track_all">Tout · %1$d</string>
+    <string name="profile_track_refreshed">Les entrées de suivi sont à jour</string>
+    <plurals name="profile_track_refresh_failed">
+        <item quantity="one">%1$d entrée n\'a pas pu être lue : %2$s</item>
+        <item quantity="other">%1$d entrées n\'ont pas pu être lues : %2$s</item>
+    </plurals>
+    <string name="profile_track_sent">Toutes les modifications envoyées</string>
+    <plurals name="profile_track_left">
+        <item quantity="one">%1$d modification en attente : pas de réseau ou le service n\'a pas répondu</item>
+        <item quantity="other">%1$d modifications en attente : pas de réseau ou le service n\'a pas répondu</item>
+    </plurals>
+    <string name="profile_track_sync_all">Synchroniser les bibliothèques</string>
+    <string name="profile_track_sync_one">Synchroniser</string>
+    <string name="profile_track_out_of_sync">Désynchronisé</string>
+    <string name="profile_track_missing_on">Absent sur %1$s</string>
+    <string name="profile_track_remote_section">Synchronisé entre les services</string>
+    <string name="profile_track_sync_up_to_date">Toutes les listes de suivi sont synchronisées</string>
+    <plurals name="profile_track_sync_updated">
+        <item quantity="one">%1$d entrée mise à jour</item>
+        <item quantity="other">%1$d entrées mises à jour</item>
+    </plurals>
+    <plurals name="profile_track_sync_created">
+        <item quantity="one">%1$d entrée créée</item>
+        <item quantity="other">%1$d entrées créées</item>
+    </plurals>
+    <plurals name="profile_track_sync_skipped">
+        <item quantity="one">%1$d correspondance ambiguë ignorée</item>
+        <item quantity="other">%1$d correspondances ambiguës ignorées</item>
+    </plurals>
+    <plurals name="profile_track_sync_errors">
+        <item quantity="one">%1$d erreur survenue</item>
+        <item quantity="other">%1$d erreurs survenues</item>
+    </plurals>
+    <string name="onboarding_open_catalog">Trouver un livre dans le catalogue</string>
+    <string name="onboarding_yomu_accent">Accent Yomu</string>
+    <string name="onboarding_classic_accent">Accent classique</string>
+    <string name="cloud_login_retry">Relancez la connexion depuis Yomu.</string>
+    <string name="onboarding_kotatsu_import">Importer depuis Kotatsu</string>
+    <string name="onboarding_kotatsu_done">Importé depuis Kotatsu : %1$d favoris, %2$d historique, %3$d marque-pages, %4$d catégories, %5$d suivis</string>
+    <plurals name="onboarding_kotatsu_skipped">
+        <item quantity="one">%1$d entrée incompatible ignorée</item>
+        <item quantity="other">%1$d entrées incompatibles ignorées</item>
+    </plurals>
+    <!-- Activity Bento hub -->
+    <string name="activity_week_title">7 derniers jours</string>
+    <string name="activity_week_empty">Aucune session</string>
+    <string name="activity_week_milestones">%1$d / %2$d jalons</string>
+    <string name="activity_downloads_idle">Aucun téléchargement actif</string>
+    <string name="activity_downloads_running">Téléchargement…</string>
+    <string name="activity_downloads_paused">En pause</string>
+    <string name="activity_downloads_failed">%1$d échecs</string>
+    <string name="activity_downloads_storage">Utilisé : %1$s</string>
+    <string name="activity_downloads_pause">Mettre en pause</string>
+    <string name="activity_downloads_resume">Reprendre</string>
+    <string name="activity_notes_empty">Surlignages et notes</string>
+    <plurals name="activity_notes_count">
+        <item quantity="one">%1$d enregistré</item>
+        <item quantity="other">%1$d enregistrés</item>
+    </plurals>
+    <plurals name="activity_tracked_titles">
+        <item quantity="one">%1$d titre</item>
+        <item quantity="other">%1$d titres</item>
+    </plurals>
+    <plurals name="activity_tracking_pending">
+        <item quantity="one">%1$d en attente</item>
+        <item quantity="other">%1$d en attente</item>
+    </plurals>
+    <string name="activity_tracking_sync_now">Synchroniser</string>
+    <string name="activity_tracking_synced_all">Modifications envoyées</string>
+    <string name="activity_tracking_synced_left">%1$d encore en attente</string>
+    <string name="activity_incognito_title">Incognito activé</string>
+    <string name="activity_incognito_hint">L\'historique et les sessions de lecture sont en pause.</string>
+    <string name="activity_incognito_off">Désactiver</string>
+    <string name="activity_action_backup">Sauvegarde</string>
+    <string name="activity_action_card">Carte PNG</string>
+    <string name="activity_action_text">Texte</string>
+    <string name="activity_action_csv">Historique CSV</string>
+    <string name="activity_action_send_backup">Envoyer la sauvegarde</string>
+    <string name="activity_action_profile">Profil</string>
+    <!-- Ratings & Tier List -->
+    <string name="activity_tab_ratings">Notes et paliers</string>
+    <string name="ratings_scale_tier">Classement par paliers</string>
+    <string name="ratings_scale_10">1–10</string>
+    <string name="ratings_scale_100">1–100</string>
+    <string name="ratings_scale_stars">Étoiles</string>
+    <string name="ratings_primary_badge">Principale</string>
+    <string name="ratings_set_primary">Définir comme principale</string>
+    <string name="ratings_primary_hint">Utilisée dans tout Yomu comme échelle de notation principale</string>
+    <string name="ratings_add_tier">Ajouter un palier</string>
+    <string name="ratings_edit_tier">Modifier le palier</string>
+    <string name="ratings_tier_name">Nom du palier</string>
+    <string name="ratings_tier_color">Couleur</string>
+    <string name="ratings_tier_move_up">Monter</string>
+    <string name="ratings_tier_move_down">Descendre</string>
+    <string name="ratings_tier_delete">Supprimer le palier</string>
+    <string name="ratings_tier_reset">Réinitialiser les paliers par défaut</string>
+    <string name="ratings_tier_empty_row">Touchez + pour ajouter des titres</string>
+    <string name="ratings_unranked">Non classé</string>
+    <string name="ratings_filter_rated">Notés</string>
+    <string name="ratings_filter_all">Tous les titres</string>
+    <string name="ratings_stat_rated">Notés</string>
+    <string name="ratings_stat_average">Moyenne</string>
+    <string name="ratings_stat_ranked">Classés</string>
+    <string name="ratings_no_works">Aucun livre ou titre dans votre bibliothèque</string>
+    <string name="ratings_no_rated">Aucun titre noté. Passez à Tous les titres pour noter votre bibliothèque.</string>
+    <string name="ratings_clear_score">Effacer la note</string>
+    <string name="ratings_remove_tier">Retirer du palier</string>
+    <string name="ratings_open_details">Ouvrir les détails</string>
+    <string name="ratings_pick_work_for_tier">Ajouter au palier %1$s</string>
+    <string name="ratings_share_tierlist">Partager le classement PNG</string>
+    <string name="ratings_share_title">Mon classement</string>
+    <string name="ratings_share_subtitle">%1$d classés · %2$d paliers</string>
+    <string name="ratings_not_rated">Non noté</string>
+    <string name="ratings_tier_section">Palier</string>
+    <string name="ratings_score_section">Note</string>
+    <plurals name="ratings_count_summary">
+        <item quantity="one">%1$d noté</item>
+        <item quantity="other">%1$d notés</item>
+    </plurals>
+</resources>

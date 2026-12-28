@@ -330,7 +330,14 @@ internal fun ColumnScope.AppearanceSection(vm: SettingsViewModel) {
         var locale by remember { mutableStateOf(AppCompatDelegate.getApplicationLocales().toLanguageTags()) }
         PreferenceChoice(
             stringResource(R.string.set_language),
-            listOf("" to stringResource(R.string.set_language_system), "en" to "English", "ru" to "Русский"),
+            listOf(
+                "" to stringResource(R.string.set_language_system),
+                "en" to "English",
+                "ru" to "Русский",
+                "de" to "Deutsch",
+                "fr" to "Français",
+                "es" to "Español",
+            ),
             locale.substringBefore(',').substringBefore('-'),
             { tag ->
                 locale = tag

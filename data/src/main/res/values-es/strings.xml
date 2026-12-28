@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="channel_downloads">Descargas</string>
+    <string name="channel_updates">Actualizaciones de catálogo</string>
+    <string name="channel_backup">Copia de seguridad y sincronización</string>
+    <string name="channel_reminders">Recordatorios de vocabulario</string>
+    <string name="channel_tasks">Tareas en segundo plano</string>
+    <string name="channel_app_update">Actualizaciones de la app</string>
+    <string name="notif_downloading">Descargando</string>
+    <string name="notif_checking_updates">Buscando nuevos capítulos</string>
+    <string name="notif_new_chapters">Nuevos capítulos</string>
+    <string name="notif_private_title">Yomu</string>
+    <string name="notif_private_text">Contenido oculto en modo incógnito</string>
+    <plurals name="notif_new_chapters_text">
+        <item quantity="one">%1$d capítulo nuevo en %2$s</item>
+        <item quantity="other">%1$d capítulos nuevos en %2$s</item>
+    </plurals>
+    <string name="notif_podcast_episodes">Nuevos episodios de pódcast</string>
+    <plurals name="notif_podcast_episodes_text">
+        <item quantity="one">%1$d episodio nuevo en %2$s</item>
+        <item quantity="other">%1$d episodios nuevos en %2$s</item>
+    </plurals>
+    <plurals name="notif_podcast_episodes_only">
+        <item quantity="one">%d episodio nuevo</item>
+        <item quantity="other">%d episodios nuevos</item>
+    </plurals>
+    <string name="notif_backup_done">Copia de seguridad creada</string>
+    <string name="notif_backup_failed">Error al crear la copia de seguridad</string>
+    <string name="notif_sync_failed">Error de sincronización</string>
+    <string name="notif_sync_failed_network">Sin conexión con el destino de sincronización. Comprueba la red e inténtalo de nuevo.</string>
+    <string name="notif_sync_failed_permission">Yomu perdió acceso a la carpeta de sincronización. Vuelve a elegirla en Ajustes → Sincronización.</string>
+    <string name="notif_sync_failed_auth">El servidor de sincronización rechazó el inicio de sesión. Revisa la cuenta de WebDAV o GitHub en Ajustes → Sincronización.</string>
+    <string name="notif_sync_failed_space">El destino de sincronización está lleno. Libera espacio e inténtalo de nuevo.</string>
+    <string name="notif_sync_failed_server">El servidor de sincronización devolvió un error (HTTP %1$d).</string>
+    <string name="notif_sync_failed_unknown">Falló un paso de la sincronización. Abre Ajustes → Sincronización para ver la etapa y los detalles.</string>
+    <string name="notif_sync_done">Sincronizado</string>
+    <string name="notif_review_title">Hora de repasar palabras</string>
+    <plurals name="notif_review_text">
+        <item quantity="one">%d palabra lista para repasar</item>
+        <item quantity="other">%d palabras listas para repasar</item>
+    </plurals>
+    <string name="notif_translating">Traduciendo el libro</string>
+    <string name="notif_translation_done">Traducción finalizada: %s</string>
+    <string name="notif_audio_downloading">Descargando “%s” para escuchar sin conexión</string>
+    <string name="notif_audio_track">Pista %1$d de %2$d</string>
+    <string name="notif_audio_downloaded">Listo para escuchar sin conexión: %s</string>
+    <string name="notif_audio_download_failed">No se pudo descargar “%s”</string>
+    <string name="notif_scanning">Escaneando carpetas de la biblioteca</string>
+    <plurals name="notif_downloads_left">
+        <item quantity="one">Descargando · queda %d</item>
+        <item quantity="other">Descargando · quedan %d</item>
+    </plurals>
+    <string name="notif_downloads_finished">Descargas finalizadas</string>
+    <plurals name="notif_downloads_done_text">
+        <item quantity="one">%d descargado</item>
+        <item quantity="other">%d descargados</item>
+    </plurals>
+    <plurals name="notif_downloads_failed_text">
+        <item quantity="one">%d fallido</item>
+        <item quantity="other">%d fallidos</item>
+    </plurals>
+    <string name="notif_downloads_waiting_network">Las descargas continuarán cuando vuelva la red</string>
+    <string name="notif_downloads_no_space">Descargas en pausa: el almacenamiento está lleno</string>
+    <string name="notif_downloads_no_space_text">Libera espacio y toca “Reanudar”.</string>
+    <plurals name="notif_updates_failed">
+        <item quantity="one">No se pudo comprobar %d título</item>
+        <item quantity="other">No se pudieron comprobar %d títulos</item>
+    </plurals>
+    <plurals name="notif_auto_download">
+        <item quantity="one">%d capítulo nuevo puesto en cola de descarga</item>
+        <item quantity="other">%d capítulos nuevos puestos en cola de descarga</item>
+    </plurals>
+    <string name="download_error_network">Sin conexión a la red</string>
+    <string name="download_error_timeout">El servidor no respondió a tiempo</string>
+    <string name="download_error_sign_in">Inicia sesión primero en esta fuente</string>
+    <string name="download_error_http">Error del servidor %d</string>
+    <string name="download_error_webview">El sitio pide verificación: abre la fuente en WebView</string>
+    <string name="download_error_space">No hay suficiente espacio de almacenamiento</string>
+    <string name="download_error_not_image">El servidor envió una página web en lugar de la imagen</string>
+    <string name="download_error_not_file">El servidor envió una página web en lugar del archivo (puede requerir iniciar sesión)</string>
+    <string name="download_error_no_pages">La fuente no devolvió páginas</string>
+    <string name="notif_action_pause">Pausar</string>
+    <string name="notif_action_retry">Reintentar</string>
+    <string name="notif_action_resume">Reanudar</string>
+    <string name="sync_folder_legacy">“%1$s” usa un identificador de carpeta antiguo. La migración segura aún no está disponible. Conserva tu copia de seguridad y desactiva la sincronización de archivos de libros para sincronizar otros datos.</string>
+    <string name="sync_folder_similar">Ya existe una carpeta similar a “%1$s” con un identificador diferente. Conserva ambas copias; la fusión segura aún no está disponible.</string>
+    <string name="sync_folder_diverged">La carpeta “%1$s” cambió en más de un dispositivo. Conserva todas las copias; la resolución automática de conflictos aún no está disponible.</string>
+    <string name="sync_folder_revision_missing">Falta la revisión guardada de la página para “%1$s”. Restaura una copia de seguridad antes de sincronizar.</string>
+    <string name="sync_folder_page_changed">La página guardada “%1$s” cambió o se reutilizó su nombre de archivo. Conserva ambas versiones; la resolución automática aún no está disponible.</string>
+    <string name="sync_folder_page_missing">La página guardada “%1$s” se eliminó o no coincide. Restáurala o conserva ambas versiones hasta poder resolver el conflicto.</string>
+    <string name="sync_annotation_conflict">Una anotación tiene cambios en conflicto en distintos dispositivos. No se aplicó ningún cambio conflictivo. Conserva ambas copias y las copias de seguridad; la resolución automática aún no está disponible.</string>
+    <string name="sync_annotation_no_proof">La eliminación de una anotación no tiene una revisión guardada fiable. No se eliminó ninguna anotación. Conserva tus copias de seguridad y usa la misma versión actualizada de Yomu en todos tus dispositivos.</string>
+    <string name="sync_annotation_duplicate">Dos anotaciones comparten el mismo identificador de sincronización. No se modificó ningún dato. Conserva una copia de seguridad antes de resolver los duplicados.</string>
+    <string name="track_account_required">Inicia sesión en la cuenta que vinculó este título o vuelve a vincularlo.</string>
+</resources>

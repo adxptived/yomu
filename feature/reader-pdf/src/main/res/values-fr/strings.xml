@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pdf_reflow_show_page">Afficher l\'aperçu de la page</string>
+    <string name="pdf_reflow_hide_page">Masquer l\'aperçu de la page</string>
+    <string name="pdf_reflow_no_text">Aucun texte extractible ; aperçu de la page affiché.</string>
+    <string name="pdf_reflow_text_error">Échec de l\'extraction du texte ; aperçu de la page affiché.</string>
+</resources>
