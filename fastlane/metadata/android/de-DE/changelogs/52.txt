@@ -1,0 +1,4 @@
+- Vollständige Lokalisierung auf Deutsch, Französisch und Spanisch inkl. Suche in den Einstellungen.
+- Smarter Dunkelmodus für PDFs: dunkle Seiten und heller Text ohne Negativeffekt bei Fotos und Illustrationen.
+- Kontext- und Stilnotizen für Übersetzungen, eigenes Glossar-Training direkt im Wörterbuch und Offline-Manga-OCR ohne Google Play-Dienste.
+- Zuverlässigere App-Updates sowie sauber passende Navigationsleiste und Aktivitätskarten in allen Sprachen.

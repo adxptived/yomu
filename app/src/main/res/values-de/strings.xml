@@ -51,6 +51,13 @@
     <string name="whats_new_title">Neu in Yomu</string>
     <string name="whats_new_ok">Verstanden</string>
     <string name="whats_new_all">Alle Änderungen</string>
+    <string-array name="whats_new_3_0_7">
+        <item>Vollständige Übersetzung auf Deutsch, Französisch und Spanisch — Sprache wählbar unter Einstellungen → Darstellung → App-Sprache.</item>
+        <item>Smarter Dunkelmodus für PDFs dunkelt Seiten und Text ab, ohne Fotos und farbige Illustrationen in Negative zu verwandeln.</item>
+        <item>Kontext- und Stilhinweise für Übersetzungen, eigenes Glossar-Training direkt im Wörterbuch und Offline-Manga-OCR ohne Google Play-Dienste.</item>
+        <item>Zuverlässigere App-Updates sowie sauber passende Beschriftungen in der Navigationsleiste und auf Aktivitätskarten in allen Sprachen.</item>
+    </string-array>
+
     <string-array name="whats_new_3_0_6">
         <item>Entdecke personalisierte Empfehlungen im neuen Tab „Für dich“ im Katalog — komplett lokal auf deinem Gerät berechnet und anpassbar.</item>
         <item>Überarbeitete Übersetzung, automatische Manga-Übersetzung &amp; Vision OCR sowie verbesserte Wörter, Anki-Export und 4-stufige Wiederholung.</item>

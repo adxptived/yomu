@@ -1,0 +1,4 @@
+- Traducción completa al alemán, francés y español, incluyendo búsqueda localizada en Ajustes.
+- Modo oscuro inteligente para PDF: fondo oscuro y texto claro conservando los colores naturales de fotos e ilustraciones.
+- Notas de contexto y estilo al traducir, aprendizaje rápido de términos del glosario y OCR de manga sin conexión sin Google Play Services.
+- Actualizaciones en la app más fiables y barra de navegación y tarjetas de Actividad mejor ajustadas.

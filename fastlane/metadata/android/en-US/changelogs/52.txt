@@ -1,0 +1,4 @@
+- Added full German, French, and Spanish localizations with localized Settings search keywords.
+- Smart dark mode for PDF: darkens pages and brightens text while keeping photos and color illustrations natural.
+- Add translation context & style notes, teach preferred glossary terms on the spot, and use bundled offline manga OCR without Google Play Services.
+- More reliable in-app updates and cleaner bottom navigation and Activity cards across all languages.

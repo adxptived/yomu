@@ -2,6 +2,27 @@
 
 All notable changes to Yomu are documented in this file. Each version lists what was added, changed and fixed.
 
+## 3.0.7
+
+Full German, French, and Spanish app localizations, smart dark mode for PDF that preserves color illustrations, customizable translation context and term teaching, built-in offline manga OCR, and smoother update and navigation flows.
+
+### Added
+
+- **German, French & Spanish languages** — Yomu is now fully translated into German, French, and Spanish. Switch languages anytime in Settings → Appearance → App language, with localized search keywords in Settings.
+- **Smart dark mode for PDF** — Night mode in the PDF reader now darkens the page and brightens text while keeping photos and color illustrations natural instead of turning them into negatives.
+- **Translation context & term teaching** — Add genre, tone, or style notes to guide translations, and teach your preferred translations for character names or terms directly from the Word Lookup and Translation sheets.
+
+### Improved
+
+- **Built-in offline manga text recognition** — Manga OCR now works right out of the box without needing Google Play Services to download recognition models.
+- **More reliable in-app updates** — Update checks now retry brief network hiccups and still resolve your device's APK download even when GitHub API rate limits apply.
+- **Cleaner navigation & Activity cards** — Long tab labels in the bottom navigation bar and Activity cards automatically fit without awkward truncation or mid-word breaks across all languages.
+- **Faster startup & smoother screens** — Expanded app startup optimization for the navigation bar, PDF reader, translator, dictionary, and Activity screens.
+
+### Fixed
+
+- **Reader & catalog polish** — Smoother EPUB and manga reader controls, tidier source link fields without layout jumps, and more consistent translucent buttons in Word Lookup and Translation.
+
 ## 3.0.6
 
 Personalized on-device recommendations in Catalog, a major translation, manga OCR, and vocabulary review overhaul, Markdown reading and editing, new formats, Data Saver mode, and a redesigned Audiobook player.

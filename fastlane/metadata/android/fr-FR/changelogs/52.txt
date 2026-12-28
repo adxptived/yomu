@@ -1,0 +1,4 @@
+- Traduction complète en allemand, français et espagnol, avec recherche localisée dans les paramètres.
+- Mode sombre intelligent pour PDF : pages sombres et texte clair en préservant les couleurs des photos et illustrations.
+- Contexte et style de traduction, apprentissage rapide de termes dans le glossaire et OCR manga hors ligne sans Google Play Services.
+- Mises à jour intégrées plus fiables et barre de navigation ainsi que cartes d'Activité mieux ajustées.
