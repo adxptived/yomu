@@ -563,18 +563,19 @@ internal fun SourceLinkField(
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(Dimens.m),
+        verticalArrangement = Arrangement.spacedBy(if (typeSelector == null) Dimens.m else Dimens.s),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.s),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
+                    modifier = Modifier.weight(1f).padding(end = Dimens.xs),
                     text = stringResource(when (method) {
                         ConnectionMethod.OPDS -> R.string.connection_method_opds
                         ConnectionMethod.AUDIO_LINK -> R.string.connection_method_audio
@@ -594,7 +595,7 @@ internal fun SourceLinkField(
                                 role = Role.Button,
                                 onClick = onOpenGuide,
                             )
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                            .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
@@ -642,27 +643,28 @@ internal fun SourceLinkField(
                                     icon = Icons.Default.ContentPaste,
                                 )
                             }
+                            if (onPickFolder != null && link.isBlank() && method == null) {
+                                InlineFieldIconButton(
+                                    onClick = onPickFolder,
+                                    contentDescription = stringResource(R.string.connection_pick_folder),
+                                    icon = Icons.Default.FolderOpen,
+                                )
+                            }
                         }
                     },
                     modifier = Modifier.weight(1f),
                 )
-                if (onPickFolder != null) {
-                    if (link.isNotBlank() || method != null) {
-                        GlassIconButton(onClick = onSubmitLink) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                stringResource(when {
-                                    repository -> R.string.ext_repo_check
-                                    link.isBlank() -> R.string.title_continue
-                                    else -> R.string.connection_connect
-                                }),
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    } else {
-                        GlassIconButton(onClick = onPickFolder) {
-                            Icon(Icons.Default.FolderOpen, stringResource(R.string.connection_pick_folder))
-                        }
+                if (onPickFolder != null && (link.isNotBlank() || method != null)) {
+                    GlassIconButton(onClick = onSubmitLink) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            stringResource(when {
+                                repository -> R.string.ext_repo_check
+                                link.isBlank() -> R.string.title_continue
+                                else -> R.string.connection_connect
+                            }),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
                     }
                 }
             }

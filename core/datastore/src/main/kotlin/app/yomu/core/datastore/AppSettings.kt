@@ -241,6 +241,7 @@ class AppSettings(
     val llmKey = secret("llm_key")
     val llmModel = string("llm_model", "gpt-4o-mini")
     val llmPrompt = string("llm_prompt", DEFAULT_LLM_PROMPT)
+    val translationContext = string("translation_context", "")
     val translationCache = bool("translation_cache", true)
     val modelsWifiOnly = bool("models_wifi_only", true)
     val ocrLanguage = string("ocr_language", "ja")

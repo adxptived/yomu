@@ -17,6 +17,11 @@
     <string name="dict_translate">Перевести</string>
     <string name="dict_translate_sentence">Перевести предложение</string>
     <string name="dict_more">Словарь</string>
+    <string name="dict_glossary_match">Глоссарий: %1$s</string>
+    <string name="dict_teach_hint">Свой перевод термина…</string>
+    <string name="dict_teach_term">Обучить</string>
+    <string name="dict_highlight">Выделить</string>
+    <string name="dict_web_search">В сети</string>
     <string name="dict_online_source">Из онлайн-словаря</string>
     <string name="dict_no_dicts_title">Офлайн-словарей пока нет</string>
     <string name="dict_no_dicts_text">Импортируйте файлы StarDict, DSL, Wiktionary JSON или JMdict для поиска без интернета.</string>

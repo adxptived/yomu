@@ -76,6 +76,14 @@
     <string name="reader_tts_unavailable">Read aloud is not available for this page</string>
     <string name="reader_tts_error">Text-to-speech engine error. Check the system TTS settings.</string>
     <string name="reader_translate_page">Translate page</string>
+    <string name="reader_manga_translate_chapter">Translate full chapter</string>
+    <string name="reader_manga_translating_chapter">Translating chapter: %1$d / %2$d</string>
+    <string name="reader_translation_settings">Translation &amp; context</string>
+    <string name="reader_tr_engine">Engine</string>
+    <string name="reader_tr_target_lang">Target language</string>
+    <string name="reader_tr_context_label">Context &amp; style</string>
+    <string name="reader_tr_context_hint">Genre, tone, character gender or style notes…</string>
+    <string name="reader_tr_apply_retranslate">Save &amp; re-translate</string>
     <string name="reader_open_browser">Open in browser</string>
     <string name="reader_browser_unavailable">This chapter has no browser address</string>
     <string name="reader_bilingual">Bilingual mode</string>

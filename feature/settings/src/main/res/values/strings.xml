@@ -196,6 +196,7 @@
     <string name="set_pdf_write_annotations_sum">Other PDF apps show them too. Yomu changes the files, linked ones included when it can write to them</string>
     <string name="set_ocr">Text recognition (OCR)</string>
     <string name="set_ocr_language">Language of manga text</string>
+    <string name="set_translation_context">Translation context &amp; style</string>
     <string name="set_ocr_latin">Latin alphabet</string>
 
     <string name="set_selection">Text selection</string>

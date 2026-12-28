@@ -471,8 +471,37 @@ class ReaderViewModel(
     val bilingualProgress = MutableStateFlow<Float?>(null)
     private var bilingualJob: Job? = null
     val ocrRunning = MutableStateFlow(false)
+    val mangaTranslateProgress = MutableStateFlow<Pair<Int, Int>?>(null)
     val mangaAutoTranslate = MutableStateFlow(false)
+    private var mangaChapterJob: Job? = null
     val ocrLanguage: StateFlow<String> = settings.ocrLanguage.stateIn(viewModelScope)
+    val translationContext: StateFlow<String> = settings.translationContext.stateIn(viewModelScope)
+    val translationMode: StateFlow<app.yomu.domain.translation.TranslationMode> = settings.translationMode.stateIn(viewModelScope)
+    val onlineEngine: StateFlow<String> = settings.onlineEngine.stateIn(viewModelScope)
+    val targetLanguage: StateFlow<String> = settings.targetLang.stateIn(viewModelScope)
+
+    fun updateTranslationSettings(
+        mode: app.yomu.domain.translation.TranslationMode,
+        engine: String,
+        targetLang: String,
+        ocrLang: String,
+        contextNote: String,
+        retranslateVisible: Boolean = false,
+    ) = viewModelScope.launch(ScreenErrors) {
+        settings.translationMode.set(mode)
+        settings.onlineEngine.set(engine)
+        settings.targetLang.set(targetLang)
+        settings.ocrLanguage.set(ocrLang)
+        settings.translationContext.set(contextNote.trim())
+        if (retranslateVisible) {
+            val manga = (current() as? ReaderContent.Manga)?.controller
+            if (manga != null) {
+                val visible = manga.visibleRange.filter { it in 0 until manga.count }
+                visible.forEach { manga.overlays.remove(it) }
+                if (visible.isNotEmpty()) translateMangaFlatPages(visible, toggleIfCached = false)
+            }
+        }
+    }
 
     // ------------------------------------------------------------------ stats
     private val _preview = MutableStateFlow(savedStateHandle.get<Boolean>("chapterPreview") ?: args.preview)
@@ -3765,7 +3794,21 @@ class ReaderViewModel(
                 val text = runCatching { c.controller.pdf.text(page) }.getOrDefault("").trim().ifEmpty { ocrPdfPage(c.controller.pdf, page) }
                 if (text.isNotEmpty()) translateText.value = text.take(4000) else events.send(ReaderEvent.Message(R.string.reader_no_text))
             }
-            is ReaderContent.Manga -> translateMangaPage(c.controller.localPage)
+            is ReaderContent.Manga -> {
+                val ctrl = c.controller
+                val visible = ctrl.visibleRange.filter { it in 0 until ctrl.count }
+                if (visible.size > 1) {
+                    val allCached = visible.all { ctrl.overlays.containsKey(it) }
+                    if (allCached) {
+                        ctrl.overlayVisible = !ctrl.overlayVisible
+                    } else {
+                        translateMangaFlatPages(visible, toggleIfCached = false)
+                    }
+                } else {
+                    val chId = ctrl.chapter?.id ?: _chapterId.value
+                    translateMangaPage(ctrl.localPage, chId)
+                }
+            }
             null -> Unit
         }
     }
@@ -3790,9 +3833,72 @@ class ReaderViewModel(
         val next = !mangaAutoTranslate.value
         mangaAutoTranslate.value = next
         if (next) {
-            val c = (current() as? ReaderContent.Manga)?.controller ?: return
-            translateMangaPage(c.localPage, _chapterId.value, toggleIfCached = false)
+            translateMangaVisibleAndAhead()
         }
+    }
+
+    /** Translates all currently visible manga pages plus up to 2 pages ahead for smooth auto-translated scrolling. */
+    fun translateMangaVisibleAndAhead() {
+        val c = (current() as? ReaderContent.Manga)?.controller ?: return
+        val visible = c.visibleRange.filter { it in 0 until c.count }
+        val base = if (visible.isNotEmpty()) visible else listOf(c.page.coerceIn(0, (c.count - 1).coerceAtLeast(0)))
+        val last = base.last()
+        val ahead = ((last + 1)..(last + 2)).filter { it in 0 until c.count }
+        val targets = (base + ahead).distinct().filterNot { c.overlays.containsKey(it) }
+        if (targets.isEmpty()) {
+            c.overlayVisible = true
+            return
+        }
+        translateMangaFlatPages(targets, toggleIfCached = false)
+    }
+
+    /** Translates every page of the current manga chapter (starting from the visible page forward) with live progress. */
+    fun translateMangaChapter() {
+        val c = (current() as? ReaderContent.Manga)?.controller ?: return
+        val curChapter = c.chapter
+        val allPages = if (curChapter != null) {
+            (0 until c.count).filter { c.chapterAt(it)?.id == curChapter.id }
+        } else {
+            (0 until c.count).toList()
+        }
+        if (allPages.isEmpty()) return
+        val startFlat = c.visibleRange.first.coerceIn(allPages.first(), allPages.last())
+        val ordered = allPages.filter { it >= startFlat } + allPages.filter { it < startFlat }
+        val total = ordered.size
+        mangaChapterJob?.cancel()
+        mangaChapterJob = viewModelScope.launch(ScreenErrors) {
+            ocrRunning.value = true
+            var done = ordered.count { c.overlays.containsKey(it) }
+            mangaTranslateProgress.value = done to total
+            c.overlayVisible = true
+            try {
+                for (flat in ordered) {
+                    if (c.overlays.containsKey(flat)) continue
+                    val chId = c.chapterAt(flat)?.id ?: _chapterId.value
+                    val local = c.localOf(flat)
+                    val res = runMangaPageOcrAndTranslate(c, flat, local, chId) {
+                        translateMangaChapter()
+                    }
+                    if (res == null) return@launch // waiting for cloud consent
+                    done++
+                    mangaTranslateProgress.value = done to total
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                events.send(ReaderEvent.Error(e))
+            } finally {
+                mangaTranslateProgress.value = null
+                ocrRunning.value = false
+            }
+        }
+    }
+
+    fun cancelMangaChapterTranslation() {
+        mangaChapterJob?.cancel()
+        mangaChapterJob = null
+        mangaTranslateProgress.value = null
+        ocrRunning.value = false
     }
 
     fun toggleMangaOverlays() {
@@ -3810,7 +3916,7 @@ class ReaderViewModel(
     /** Translates the current manga page using Vision-LLM (handles Cyrillic and stylized SFX). */
     fun translateMangaPageWithVision() {
         val c = (current() as? ReaderContent.Manga)?.controller ?: return
-        val flat = c.globalIndex(_chapterId.value, c.localPage) ?: return
+        val flat = c.globalIndex(c.chapter?.id ?: _chapterId.value, c.localPage) ?: c.page.takeIf { it in 0 until c.count } ?: return
         pageActionExecutor.execute {
             ocrRunning.value = true
             try {
@@ -3826,7 +3932,8 @@ class ReaderViewModel(
                             if (!bmp.isRecycled) bmp.recycle()
                         }
                     }
-                    val translated = translation.translateImageWithLlm(base64, null, settings.ocrLanguage.get())
+                    val visionFrom = settings.ocrLanguage.get().takeUnless { it == "latin" || it == "auto" }
+                    val translated = translation.translateImageWithLlm(base64, null, visionFrom)
                     if (translated.isNotBlank()) translateText.value = translated
                 }.onFailure { err ->
                     when (err) {
@@ -3844,10 +3951,42 @@ class ReaderViewModel(
         }
     }
 
+    /** Translates multiple visible flat manga pages (e.g. spreads or adjacent webtoon strips). */
+    private fun translateMangaFlatPages(flatIndices: List<Int>, toggleIfCached: Boolean = false) {
+        val c = (current() as? ReaderContent.Manga)?.controller ?: return
+        val toRun = flatIndices.distinct().filter { it in 0 until c.count && !c.overlays.containsKey(it) }
+        if (toRun.isEmpty()) {
+            if (toggleIfCached) c.overlayVisible = !c.overlayVisible else c.overlayVisible = true
+            return
+        }
+        pageActionExecutor.execute {
+            ocrRunning.value = true
+            try {
+                var anyText = false
+                for (flat in toRun) {
+                    val chId = c.chapterAt(flat)?.id ?: _chapterId.value
+                    val local = c.localOf(flat)
+                    val translated = runMangaPageOcrAndTranslate(c, flat, local, chId) {
+                        translateMangaFlatPages(flatIndices, toggleIfCached)
+                    }
+                    if (translated == null) return@execute // waiting for cloud consent
+                    if (translated) anyText = true
+                }
+                if (!anyText) events.send(ReaderEvent.Message(R.string.reader_ocr_nothing))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                events.send(ReaderEvent.Error(e))
+            } finally {
+                ocrRunning.value = false
+            }
+        }
+    }
+
     /** Runs OCR on a manga page, translates the text blocks in a batch and shows them as adaptive overlays. */
     fun translateMangaPage(page: Int, chapterId: Long = _chapterId.value, toggleIfCached: Boolean = true) {
         val c = (current() as? ReaderContent.Manga)?.controller ?: return
-        val flat = c.globalIndex(chapterId, page) ?: return
+        val flat = c.globalIndex(chapterId, page) ?: c.page.takeIf { it in 0 until c.count } ?: return
         if (c.overlays.containsKey(flat)) {
             if (toggleIfCached) c.overlayVisible = !c.overlayVisible else c.overlayVisible = true
             return
@@ -3855,56 +3994,76 @@ class ReaderViewModel(
         pageActionExecutor.execute {
             ocrRunning.value = true
             try {
-                runCatching {
-                    val file = c.file(flat)
-                    data class Detected(val block: app.yomu.data.ocr.OcrBlock, val dark: Boolean)
-                    val (detected, w, h) = ocrMutex.withLock {
-                        val bmp = withContext(Dispatchers.IO) { decodeForOcr(file) } ?: error("Cannot decode page")
-                        val width = bmp.width.toFloat()
-                        val height = bmp.height.toFloat()
-                        val lang = settings.ocrLanguage.get()
-                        val raw = ocr.recognize(bmp, lang, cacheKey = "${args.bookId}_${chapterId}_$page", recycleAfter = false)
-                        val sampled = try {
-                            raw.map { b -> Detected(b, isDarkBubble(bmp, b)) }
-                        } finally {
-                            if (!bmp.isRecycled) bmp.recycle()
-                        }
-                        Triple(sampled, width, height)
-                    }
-                    if (detected.isEmpty()) {
-                        events.send(ReaderEvent.Message(R.string.reader_ocr_nothing))
-                        return@runCatching
-                    }
-                    val lang = settings.ocrLanguage.get()
-                    val shield = activeShield()
-                    val translatedTexts = try {
-                        translation.translateBatch(detected.map { it.block.text }, lang, null, shield = shield).map { it.translated }
-                    } catch (required: CloudConsentRequired) {
-                        retryAfterConsent = { translateMangaPage(page, chapterId, toggleIfCached) }
-                        _pendingConsent.value = required.request
-                        return@runCatching
-                    }
-                    val overlays = detected.mapIndexed { i, (b, dark) ->
-                        OverlayBlock(
-                            b.left / w,
-                            b.top / h,
-                            b.right / w,
-                            b.bottom / h,
-                            b.text,
-                            translatedTexts.getOrNull(i) ?: b.text,
-                            darkBackground = dark,
-                        )
-                    }
-                    c.overlays[flat] = overlays
-                    c.overlayVisible = true
-                }.onFailure {
-                    if (it is CancellationException) throw it
-                    events.send(ReaderEvent.Error(it))
+                val ok = runMangaPageOcrAndTranslate(c, flat, page, chapterId) {
+                    translateMangaPage(page, chapterId, toggleIfCached)
                 }
+                if (ok == false) events.send(ReaderEvent.Message(R.string.reader_ocr_nothing))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                events.send(ReaderEvent.Error(e))
             } finally {
                 ocrRunning.value = false
             }
         }
+    }
+
+    /**
+     * Recognizes and translates one flat manga page. Returns `true` if overlays were applied,
+     * `false` if no text was found, or `null` if waiting for cloud translation consent.
+     */
+    private suspend fun runMangaPageOcrAndTranslate(
+        c: MangaController,
+        flat: Int,
+        localPage: Int,
+        chapterId: Long,
+        onConsentRetry: () -> Unit,
+    ): Boolean? {
+        val file = c.file(flat)
+        data class Detected(val block: app.yomu.data.ocr.OcrBlock, val dark: Boolean)
+        val (detected, w, h) = ocrMutex.withLock {
+            val bmp = withContext(Dispatchers.IO) { decodeForOcr(file) } ?: error("Cannot decode page")
+            val width = bmp.width.toFloat()
+            val height = bmp.height.toFloat()
+            val lang = settings.ocrLanguage.get()
+            val raw = ocr.recognize(bmp, lang, cacheKey = "${args.bookId}_${chapterId}_$localPage", recycleAfter = false)
+            val sampled = try {
+                raw.map { b ->
+                    val dark = isDarkBubble(bmp, b)
+                    Detected(expandToBubbleInterior(bmp, b, dark, raw), dark)
+                }
+            } finally {
+                if (!bmp.isRecycled) bmp.recycle()
+            }
+            Triple(sampled, width, height)
+        }
+        if (detected.isEmpty()) return false
+        val ocrLang = settings.ocrLanguage.get()
+        val sourceTexts = detected.map { app.yomu.data.ocr.OcrService.normalizeMangaText(it.block.text) }
+        val inferredSource = app.yomu.data.ocr.OcrService.inferSourceLanguage(sourceTexts, ocrLang)
+        val shield = activeShield()
+        val ctx = listOfNotNull(settings.translationContext.get().trim().ifBlank { null })
+        val translatedTexts = try {
+            translation.translateBatch(sourceTexts, inferredSource, null, shield = shield, context = ctx).map { it.translated }
+        } catch (required: CloudConsentRequired) {
+            retryAfterConsent = onConsentRetry
+            _pendingConsent.value = required.request
+            return null
+        }
+        val overlays = detected.mapIndexed { i, (b, dark) ->
+            OverlayBlock(
+                b.left / w,
+                b.top / h,
+                b.right / w,
+                b.bottom / h,
+                b.text,
+                translatedTexts.getOrNull(i) ?: b.text,
+                darkBackground = dark,
+            )
+        }
+        c.overlays[flat] = overlays
+        c.overlayVisible = true
+        return true
     }
 
     /** Samples perimeter pixels of a speech bubble to choose light vs dark overlay fill. */
@@ -3926,6 +4085,61 @@ class ReaderViewModel(
             sum += lum
         }
         return (sum / pts.size) < 115.0
+    }
+
+    /**
+     * Expands an OCR bounding box outward into the uniform interior of its speech bubble while stopping
+     * before dark/contrasting bubble borders, so original comic glyphs are completely covered.
+     */
+    private fun expandToBubbleInterior(
+        bmp: android.graphics.Bitmap,
+        b: app.yomu.data.ocr.OcrBlock,
+        dark: Boolean,
+        allBlocks: List<app.yomu.data.ocr.OcrBlock>,
+    ): app.yomu.data.ocr.OcrBlock {
+        val w = bmp.width
+        val h = bmp.height
+        if (w <= 4 || h <= 4) return b
+        fun isBg(px: Int, py: Int): Boolean {
+            val c = bmp.getPixel(px.coerceIn(0, w - 1), py.coerceIn(0, h - 1))
+            val lum = 0.299 * android.graphics.Color.red(c) + 0.587 * android.graphics.Color.green(c) + 0.114 * android.graphics.Color.blue(c)
+            return if (dark) lum <= 60.0 else lum >= 205.0
+        }
+        val bw = (b.right - b.left).coerceAtLeast(1)
+        val bh = (b.bottom - b.top).coerceAtLeast(1)
+        val maxDx = (bw * 0.16f).toInt().coerceIn(6, (w * 0.05f).toInt().coerceAtLeast(6))
+        val maxDy = (bh * 0.14f).toInt().coerceIn(6, (h * 0.04f).toInt().coerceAtLeast(6))
+        // Clamp expansion to never cross the midpoint toward any neighbouring OCR block.
+        var minLeft = (b.left - maxDx).coerceAtLeast(0)
+        var maxRight = (b.right + maxDx).coerceAtMost(w - 1)
+        var minTop = (b.top - maxDy).coerceAtLeast(0)
+        var maxBottom = (b.bottom + maxDy).coerceAtMost(h - 1)
+        for (other in allBlocks) {
+            if (other === b) continue
+            val vOverlap = minOf(b.bottom, other.bottom) > maxOf(b.top, other.top)
+            val hOverlap = minOf(b.right, other.right) > maxOf(b.left, other.left)
+            if (vOverlap) {
+                if (other.right <= b.left) minLeft = maxOf(minLeft, (other.right + b.left) / 2 + 2)
+                if (other.left >= b.right) maxRight = minOf(maxRight, (b.right + other.left) / 2 - 2)
+            }
+            if (hOverlap) {
+                if (other.bottom <= b.top) minTop = maxOf(minTop, (other.bottom + b.top) / 2 + 2)
+                if (other.top >= b.bottom) maxBottom = minOf(maxBottom, (b.bottom + other.top) / 2 - 2)
+            }
+        }
+        val step = 3
+        val sampleYs = listOf(b.top + bh / 4, b.top + bh / 2, b.top + (bh * 3) / 4)
+        val sampleXs = listOf(b.left + bw / 4, b.left + bw / 2, b.left + (bw * 3) / 4)
+
+        var left = b.left.coerceIn(0, w - 1)
+        while (left - step >= minLeft && sampleYs.count { isBg(left - step, it) } >= 2) left -= step
+        var right = b.right.coerceIn(left, w - 1)
+        while (right + step <= maxRight && sampleYs.count { isBg(right + step, it) } >= 2) right += step
+        var top = b.top.coerceIn(0, h - 1)
+        while (top - step >= minTop && sampleXs.count { isBg(it, top - step) } >= 2) top -= step
+        var bottom = b.bottom.coerceIn(top, h - 1)
+        while (bottom + step <= maxBottom && sampleXs.count { isBg(it, bottom + step) } >= 2) bottom += step
+        return b.copy(left = left, top = top, right = right, bottom = bottom)
     }
 
     fun sentenceRanges(text: String): List<IntRange> {

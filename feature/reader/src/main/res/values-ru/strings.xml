@@ -75,6 +75,14 @@
     <string name="reader_tts_unavailable">Чтение вслух недоступно для этой страницы</string>
     <string name="reader_tts_error">Ошибка синтезатора речи. Проверьте системные настройки TTS.</string>
     <string name="reader_translate_page">Перевести страницу</string>
+    <string name="reader_manga_translate_chapter">Перевести всю главу</string>
+    <string name="reader_manga_translating_chapter">Перевод главы: %1$d / %2$d</string>
+    <string name="reader_translation_settings">Настройки и контекст перевода</string>
+    <string name="reader_tr_engine">Движок</string>
+    <string name="reader_tr_target_lang">Язык перевода</string>
+    <string name="reader_tr_context_label">Контекст и стиль</string>
+    <string name="reader_tr_context_hint">Жанр, тон, пол персонажей или заметки по стилю…</string>
+    <string name="reader_tr_apply_retranslate">Сохранить и перевести заново</string>
     <string name="reader_open_browser">Открыть в браузере</string>
     <string name="reader_browser_unavailable">У этой главы нет адреса браузера</string>
     <string name="reader_bilingual">Двуязычный режим</string>

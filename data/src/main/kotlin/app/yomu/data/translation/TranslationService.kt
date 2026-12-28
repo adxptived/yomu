@@ -94,6 +94,25 @@ class TranslationService(
 
     private val rateMutex = Mutex()
     private var lastOnlineCall = 0L
+    private val memCacheLock = Any()
+    private val memCache = object : LinkedHashMap<String, String>(512, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean = size > 512
+    }
+
+    private fun memGet(key: String): String? = synchronized(memCacheLock) { memCache[key] }
+    private fun memPut(key: String, value: String) = synchronized(memCacheLock) { memCache[key] = value }
+
+    private suspend fun getCached(key: String): String? {
+        memGet(key)?.let { return it }
+        val hit = db.translationCache().get(key)?.result ?: return null
+        memPut(key, hit)
+        return hit
+    }
+
+    private suspend fun putCached(key: String, engineId: String, input: String, translated: String, now: Long = System.currentTimeMillis()) {
+        memPut(key, translated)
+        db.translationCache().put(TranslationCacheEntity(key, engineId, input.take(2000), translated, now))
+    }
 
     fun engine(id: String): TranslationEngine = engines.firstOrNull { it.id == id } ?: online.first()
 
@@ -210,18 +229,28 @@ class TranslationService(
     }
 
     /** Translates [text]. When [engineId] is given that engine is used directly, otherwise the configured mode decides. */
-    suspend fun translate(text: String, from: String? = null, to: String? = null, engineId: String? = null, shield: TextShield? = null): TranslationResult {
+    suspend fun translate(
+        text: String,
+        from: String? = null,
+        to: String? = null,
+        engineId: String? = null,
+        shield: TextShield? = null,
+        context: List<String> = emptyList(),
+        bypassCache: Boolean = false,
+    ): TranslationResult {
         val clean = text.trim()
         val target = to ?: targetLanguage()
         val source = from ?: settings.sourceLang.get().ifBlank { null }
         if (clean.isEmpty()) return TranslationResult(text, text, source, target, "none")
         val chain: List<TranslationEngine> = resolveChain(engineId)
-        val useCache = settings.translationCache.get()
+        val useCache = !bypassCache && settings.translationCache.get()
+        val cleanContext = context.map { it.trim() }.filter { it.isNotEmpty() }
+        val contextSig = cleanContext.takeIf { it.isNotEmpty() }?.joinToString("\n")
         var lastError: Throwable? = null
         for (engine in chain) {
-            if (useCache && engine.isOffline && shield == null) {
-                db.translationCache().get(cacheKey(engine.id, source, target, clean))?.let {
-                    return TranslationResult(clean, it.result, source, target, engine.id, fromCache = true)
+            if (useCache && engine.isOffline && shield == null && contextSig == null) {
+                getCached(cacheKey(engine.id, source, target, clean))?.let {
+                    return TranslationResult(clean, it, source, target, engine.id, fromCache = true)
                 }
             }
             if (!engine.isOffline && !engine.isConfigured()) {
@@ -244,10 +273,11 @@ class TranslationService(
             val glossaryTerms = if (engine.usesNativeGlossary) fullShield?.glossaryPairs.orEmpty() else emptyList()
             val shielded = activeShield?.protect(clean)
             val input = shielded?.maskedText ?: clean
-            val fingerprint = fullShield?.fingerprint()?.let { it + endpoints.joinToString("|") }
+            val baseFp = fullShield?.fingerprint()?.let { it + endpoints.joinToString("|") }
+            val fingerprint = if (contextSig != null) "${baseFp.orEmpty()}|ctx:$contextSig" else baseFp
             val key = cacheKey(engine.id, source, target, input, fingerprint)
-            if (useCache) db.translationCache().get(key)?.let {
-                val restored = if (activeShield != null && shielded != null) activeShield.restore(it.result, shielded) else it.result
+            if (useCache) getCached(key)?.let {
+                val restored = if (activeShield != null && shielded != null) activeShield.restore(it, shielded) else it
                 return TranslationResult(clean, restored, source, target, engine.id, fromCache = true)
             }
             if (!engine.isOffline && approved == null) {
@@ -258,13 +288,13 @@ class TranslationService(
                 continue
             }
             try {
-                val translated = translateChunked(engine, input, source, target, glossaryTerms)
+                val translated = translateChunked(engine, input, source, target, glossaryTerms, cleanContext)
                 val restored = if (activeShield != null && shielded != null) {
                     if (!engine.usesNativeGlossary && !activeShield.markersIntact(translated, shielded) && activeShield.glossaryPairs.isNotEmpty()) {
                         // Engine corrupted glossary tokens: retry with privacy-only shielding so no QZ0ZQ leaks.
                         val fallbackShield = activeShield.privacyOnly()
                         val fallbackShielded = fallbackShield.protect(clean)
-                        val fallbackRaw = translateChunked(engine, fallbackShielded.maskedText, source, target, emptyList())
+                        val fallbackRaw = translateChunked(engine, fallbackShielded.maskedText, source, target, emptyList(), cleanContext)
                         fallbackShield.restore(fallbackRaw, fallbackShielded)
                     } else {
                         activeShield.restore(translated, shielded)
@@ -272,7 +302,7 @@ class TranslationService(
                 } else {
                     translated
                 }
-                if (useCache) db.translationCache().put(TranslationCacheEntity(key, engine.id, input.take(2000), translated, System.currentTimeMillis()))
+                if (settings.translationCache.get()) putCached(key, engine.id, input, translated)
                 return TranslationResult(clean, restored, source, target, engine.id)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -355,9 +385,9 @@ class TranslationService(
             val shielded = activeShield.protect(clean)
             val input = shielded.maskedText
             val key = cacheKey(primary.id, source, target, input, fingerprint)
-            val hit = if (useCache) db.translationCache().get(key) else null
+            val hit = if (useCache) getCached(key) else null
             if (hit != null) {
-                results[i] = TranslationResult(clean, activeShield.restore(hit.result, shielded), source, target, primary.id, fromCache = true)
+                results[i] = TranslationResult(clean, activeShield.restore(hit, shielded), source, target, primary.id, fromCache = true)
             } else if (input.length > CHUNK) {
                 results[i] = translate(clean, source, target, engineId, shield)
             } else {
@@ -400,7 +430,7 @@ class TranslationService(
             batch.forEachIndexed { j, rep ->
                 val raw = translated[j]
                 if (useCache) {
-                    db.translationCache().put(TranslationCacheEntity(rep.key, primary.id, rep.input.take(2000), raw, now))
+                    putCached(rep.key, primary.id, rep.input, raw, now)
                 }
                 val duplicates = groupedMisses[rep.input].orEmpty()
                 for (pending in duplicates) {
@@ -450,9 +480,9 @@ class TranslationService(
             val shielded = shield?.protect(clean)
             val input = shielded?.maskedText ?: clean
             val key = cacheKey(mlKit.id, effectiveSource, target, input, fingerprint)
-            val hit = if (useCache) db.translationCache().get(key) else null
+            val hit = if (useCache) getCached(key) else null
             if (hit != null) {
-                val restored = if (shield != null && shielded != null) shield.restore(hit.result, shielded) else hit.result
+                val restored = if (shield != null && shielded != null) shield.restore(hit, shielded) else hit
                 results[i] = TranslationResult(clean, restored, effectiveSource, target, mlKit.id, fromCache = true)
                 cachedCount++
             } else {
@@ -471,9 +501,7 @@ class TranslationService(
                             val rep = group.first()
                             val raw = translateChunked(mlKit, rep.input, effectiveSource, target)
                             if (useCache) {
-                                db.translationCache().put(
-                                    TranslationCacheEntity(rep.key, mlKit.id, rep.input.take(2000), raw, System.currentTimeMillis()),
-                                )
+                                putCached(rep.key, mlKit.id, rep.input, raw)
                             }
                             for (p in group) {
                                 val restored = if (shield != null && p.shielded != null) shield.restore(raw, p.shielded) else raw
@@ -497,13 +525,14 @@ class TranslationService(
         from: String?,
         to: String,
         glossaryTerms: List<Pair<String, String>> = emptyList(),
+        context: List<String> = emptyList(),
     ): String {
         val chunks = if (text.length <= CHUNK) listOf(text) else chunk(text)
         val parts = ArrayList<String>(chunks.size)
         for (part in chunks) {
             parts += withRetry(engine) {
-                if (engine.usesNativeGlossary && glossaryTerms.isNotEmpty()) {
-                    engine.translateBatchWithContext(listOf(part), from, to, emptyList(), glossaryTerms).first()
+                if ((engine.usesNativeGlossary && glossaryTerms.isNotEmpty()) || context.isNotEmpty()) {
+                    engine.translateBatchWithContext(listOf(part), from, to, context, glossaryTerms).first()
                 } else {
                     engine.translate(part, from, to)
                 }
@@ -574,14 +603,17 @@ class TranslationService(
         return (System.currentTimeMillis() - start) to res.translated
     }
 
-    suspend fun clearCache() = db.translationCache().clear()
+    suspend fun clearCache() {
+        synchronized(memCacheLock) { memCache.clear() }
+        db.translationCache().clear()
+    }
     suspend fun clearOcrCache() = db.ocrCache().clear()
     fun observeCacheSize() = db.translationCache().observeCount()
 
     companion object {
         const val CHUNK = 3500
         const val MAX_BATCH_ITEMS = 50
-        const val MIN_INTERVAL_MS = 250L
+        const val MIN_INTERVAL_MS = 150L
 
         fun cacheKey(engine: String, from: String?, to: String, text: String, shieldFingerprint: String? = null): String {
             val prefix = if (shieldFingerprint == null) engine else "shield:$shieldFingerprint:$engine"

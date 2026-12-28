@@ -1099,7 +1099,7 @@
     <string name="metadata_try_service">Искать в %1$s</string>
 
     <!-- Рекомендации и Поток -->
-    <string name="catalog_tab_recommendations">Рекомендации</string>
+    <string name="catalog_tab_recommendations">Для вас</string>
     <string name="catalog_tab_position_cd">%1$s, вкладка %2$d из %3$d</string>
     <string name="rec_sources_button">Откуда подбирать</string>
     <string name="rec_sources_button_count">Откуда подбирать · %1$d</string>

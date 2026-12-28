@@ -133,11 +133,18 @@ object UpdateChecker {
     ): UpdateCheckOutcome =
         withContext(Dispatchers.IO) {
             try {
-                latestFromApi(api, abis, timeoutMs)
+                try {
+                    latestFromApi(api, abis, timeoutMs)
+                } catch (io: IOException) {
+                    if (io is UpdateCheckAccessException || io is UpdateReleaseFormatException) throw io
+                    // One quick retry for transient mobile/VPN connection hiccups.
+                    kotlinx.coroutines.delay(500)
+                    latestFromApi(api, abis, timeoutMs)
+                }
             } catch (error: UpdateCheckAccessException) {
                 if (error.code != HttpURLConnection.HTTP_FORBIDDEN && error.code != 429) throw error
                 val release = try {
-                    latestFromPage(releasePage, timeoutMs)
+                    latestFromPage(releasePage, abis, timeoutMs)
                 } catch (fallbackError: IOException) {
                     error.addSuppressed(fallbackError)
                     null
@@ -167,17 +174,62 @@ object UpdateChecker {
         }
     }
 
-    /** The version from a redirect to a tag of this repository only; anything else is not a release of Yomu. */
-    private fun latestFromPage(url: String, timeoutMs: Int): ReleaseInfo? {
+    /**
+     * The version from a redirect to a tag of this repository only; anything else is not a release of Yomu.
+     * When the GitHub REST API is rate-limited (common on shared VPN IPs), we still resolve the device APK and
+     * checksum URL directly from the public `SHA256SUMS.txt` asset so in-app download remains available.
+     */
+    private fun latestFromPage(url: String, abis: List<String>, timeoutMs: Int): ReleaseInfo? {
         val c = connection(url, timeoutMs).apply { instanceFollowRedirects = false }
-        try {
+        val (version, location) = try {
             if (c.responseCode !in 300..399) return null
-            val location = c.getHeaderField("Location") ?: return null
+            val loc = c.getHeaderField("Location") ?: return null
             val prefix = "${ProjectLinks.RELEASES_URL}/tag/v"
-            if (!location.startsWith(prefix)) return null
-            val version = location.removePrefix(prefix).substringBefore('#').trim()
-            if (!STABLE_VERSION.matches(version)) return null
-            return ReleaseInfo(version, location, apkUrl = null, metadataUnavailable = true)
+            if (!loc.startsWith(prefix)) return null
+            val v = loc.removePrefix(prefix).substringBefore('#').trim()
+            if (!STABLE_VERSION.matches(v)) return null
+            v to loc
+        } finally {
+            c.disconnect()
+        }
+        val baseDownload = "${ProjectLinks.RELEASES_URL}/download/v$version"
+        val checksumsUrl = "$baseDownload/$CHECKSUMS"
+        val resolvedApk = runCatching {
+            val sumsText = fetchChecksumsText(checksumsUrl, timeoutMs) ?: return@runCatching null
+            val assets = parseChecksums(sumsText).keys
+                .filter { it.endsWith(".apk", ignoreCase = true) }
+                .map { name -> Asset(name, "$baseDownload/$name", 0L) }
+            selectApk(assets, abis)
+        }.getOrNull()
+        return if (resolvedApk != null) {
+            ReleaseInfo(
+                version = version,
+                pageUrl = location,
+                apkUrl = resolvedApk.url,
+                apkSize = 0L,
+                checksumsUrl = checksumsUrl,
+                notes = "",
+                metadataUnavailable = false,
+            )
+        } else {
+            ReleaseInfo(version, location, apkUrl = null, metadataUnavailable = true)
+        }
+    }
+
+    private fun fetchChecksumsText(url: String, timeoutMs: Int): String? {
+        val c = connection(url, timeoutMs).apply { instanceFollowRedirects = true }
+        return try {
+            if (c.responseCode !in 200..299) return null
+            c.inputStream.use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(8 * 1024)
+                while (out.size() < 64 * 1024) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    out.write(buf, 0, n)
+                }
+                String(out.toByteArray(), Charsets.UTF_8)
+            }
         } finally {
             c.disconnect()
         }
@@ -224,11 +276,7 @@ object UpdateChecker {
             Asset(asset["name"]?.jsonPrimitive?.contentOrNull ?: url.substringAfterLast('/'), url, asset["size"]?.jsonPrimitive?.longOrNull ?: 0L)
         }
         val apks = assets.filter { it.name.endsWith(".apk", ignoreCase = true) }
-        val apk = abis.firstNotNullOfOrNull { abi -> apks.firstOrNull { it.name.substringBeforeLast('.').endsWith("-$abi", ignoreCase = true) } }
-            ?: apks.firstOrNull { it.name.contains("universal", ignoreCase = true) }
-            ?: apks.singleOrNull()?.takeUnless { asset ->
-                APK_ABIS.any { asset.name.substringBeforeLast('.').endsWith("-$it", ignoreCase = true) }
-            }
+        val apk = selectApk(apks, abis)
         return ReleaseInfo(
             version = version,
             pageUrl = page,
@@ -238,6 +286,13 @@ object UpdateChecker {
             notes = o["body"]?.jsonPrimitive?.contentOrNull.orEmpty(),
         )
     }
+
+    private fun selectApk(apks: List<Asset>, abis: List<String>): Asset? =
+        abis.firstNotNullOfOrNull { abi -> apks.firstOrNull { it.name.substringBeforeLast('.').endsWith("-$abi", ignoreCase = true) } }
+            ?: apks.firstOrNull { it.name.contains("universal", ignoreCase = true) }
+            ?: apks.singleOrNull()?.takeUnless { asset ->
+                APK_ABIS.any { asset.name.substringBeforeLast('.').endsWith("-$it", ignoreCase = true) }
+            }
 
     /**
      * Whether [remote] is a higher version than [current]; build suffixes such as "-debug" or "-nightly.12" are ignored
@@ -392,12 +447,29 @@ class AppUpdates(
     /** A tap on the update card or item: the release, checking first if this run of the app has not yet. */
     fun openDetails() {
         when (val s = _state.value) {
-            is UpdateState.Available -> _dialog.value = s.release
+            is UpdateState.Available -> {
+                _dialog.value = s.release
+                if (s.release.apkUrl == null && s.release.metadataUnavailable) {
+                    refreshMetadata()
+                }
+            }
             is UpdateState.ReadyToInstall -> install(s.file)
-            is UpdateState.Failed -> if (s.release != null) _dialog.value = s.release else check(openDialog = true)
+            is UpdateState.Failed -> if (s.release != null) {
+                _dialog.value = s.release
+                if (s.release.apkUrl == null && s.release.metadataUnavailable) refreshMetadata()
+            } else {
+                check(openDialog = true)
+            }
             is UpdateState.Downloading, UpdateState.Checking -> Unit
             else -> check(openDialog = true)
         }
+    }
+
+    /** Forces a fresh check while keeping the dialog open if a newer release is found. */
+    fun refreshMetadata() {
+        if (_state.value is UpdateState.Checking || _state.value is UpdateState.Downloading) return
+        _state.value = UpdateState.Checking
+        job = scope.launch { runCheck(quiet = false, openDialog = true, manual = true, forceFresh = true) }
     }
 
     fun dismissDialog() {
@@ -514,6 +586,42 @@ class AppUpdates(
     }
 
     private fun pendingFile() = File(context.noBackupFilesDir, "update-pending.json")
+    private fun lastReleaseFile() = File(context.noBackupFilesDir, "update-last-release.json")
+
+    private fun saveLastRelease(release: ReleaseInfo?) {
+        val file = lastReleaseFile()
+        if (release == null || release.apkUrl == null) {
+            if (release == null) runCatching { file.delete() }
+            return
+        }
+        val o = buildJsonObject {
+            put("version", release.version)
+            put("pageUrl", release.pageUrl)
+            put("apkUrl", release.apkUrl)
+            put("apkSize", release.apkSize)
+            put("checksumsUrl", release.checksumsUrl)
+            put("notes", release.notes)
+        }
+        runCatching { file.writeText(o.toString()) }.onFailure { Timber.w(it, "Could not save last release cache") }
+    }
+
+    private fun loadLastRelease(expectedVersion: String): ReleaseInfo? = runCatching {
+        val raw = lastReleaseFile().takeIf { it.isFile }?.readText() ?: return null
+        val o = Json.parseToJsonElement(raw).jsonObject
+        val version = o["version"]?.jsonPrimitive?.contentOrNull ?: return null
+        if (SkipUpdate.normalize(version) != SkipUpdate.normalize(expectedVersion)) return null
+        val pageUrl = o["pageUrl"]?.jsonPrimitive?.contentOrNull ?: return null
+        val apkUrl = o["apkUrl"]?.jsonPrimitive?.contentOrNull ?: return null
+        ReleaseInfo(
+            version = version,
+            pageUrl = pageUrl,
+            apkUrl = apkUrl,
+            apkSize = o["apkSize"]?.jsonPrimitive?.longOrNull ?: 0,
+            checksumsUrl = o["checksumsUrl"]?.jsonPrimitive?.contentOrNull,
+            notes = o["notes"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            metadataUnavailable = false,
+        )
+    }.getOrNull()
 
     /** Opens the system installer; Android asks once to allow installing apps from Yomu. */
     fun install(file: File) {
@@ -523,9 +631,9 @@ class AppUpdates(
         }
     }
 
-    private suspend fun runCheck(quiet: Boolean, openDialog: Boolean, manual: Boolean) {
+    private suspend fun runCheck(quiet: Boolean, openDialog: Boolean, manual: Boolean, forceFresh: Boolean = false) {
         val result = try {
-            checkOnce(manual)
+            checkOnce(manual, forceFresh)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -553,9 +661,11 @@ class AppUpdates(
     }
 
     /** The last answer when it is still current, otherwise one anonymous request. Callers see one request at most. */
-    private suspend fun checkOnce(manual: Boolean): CheckResult = checkLock.withLock {
+    private suspend fun checkOnce(manual: Boolean, forceFresh: Boolean = false): CheckResult = checkLock.withLock {
         restore()
-        val fresh = if (manual) {
+        val fresh = if (forceFresh) {
+            false
+        } else if (manual) {
             hasOutcome && now() - lastSuccessAt in 0 until SUCCESS_INTERVAL_MS &&
                 (fetchedInProcess || lastOutcome?.release?.metadataUnavailable != true)
         } else {
@@ -578,6 +688,7 @@ class AppUpdates(
             settings.updateLastSuccessAt.set(lastSuccessAt)
             settings.updateNextAttemptAt.set(nextAttemptAt)
             settings.updateLatest.set(outcome.release?.version.orEmpty())
+            saveLastRelease(outcome.release)
             CheckResult.Cached(outcome)
         } catch (e: CancellationException) {
             throw e
@@ -601,7 +712,7 @@ class AppUpdates(
         }
     }
 
-    /** Nothing is remembered between processes except the version found: a restarted app starts from it. */
+    /** Restores the last known release (including cached APK URL & notes when available) across process restarts. */
     private suspend fun restore() {
         if (restored) return
         restored = true
@@ -609,8 +720,9 @@ class AppUpdates(
         nextAttemptAt = settings.updateNextAttemptAt.get()
         val version = settings.updateLatest.get()
         if (version.isNotBlank()) {
+            val cached = loadLastRelease(version)
             lastOutcome = UpdateCheckOutcome(
-                ReleaseInfo(version, "${ProjectLinks.RELEASES_URL}/tag/v$version", apkUrl = null, metadataUnavailable = true),
+                cached ?: ReleaseInfo(version, "${ProjectLinks.RELEASES_URL}/tag/v$version", apkUrl = null, metadataUnavailable = true),
             )
             hasOutcome = true
         } else if (lastSuccessAt > 0) {
@@ -804,24 +916,35 @@ object UpdateDownloader {
     }
 
     private fun readText(url: String, connect: (String) -> HttpURLConnection): String {
-        val c = connect(url)
-        try {
-            val code = c.responseCode
-            if (code !in 200..299) throw IOException("HTTP $code")
-            val bytes = c.inputStream.use { input ->
-                val out = java.io.ByteArrayOutputStream()
-                val buf = ByteArray(8 * 1024)
-                while (out.size() < MAX_CHECKSUMS_BYTES) {
-                    val n = input.read(buf)
-                    if (n < 0) break
-                    out.write(buf, 0, n)
+        var lastError: IOException? = null
+        repeat(2) { attempt ->
+            val c = connect(url)
+            try {
+                val code = c.responseCode
+                if (code !in 200..299) throw IOException("HTTP $code")
+                val bytes = c.inputStream.use { input ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(8 * 1024)
+                    while (out.size() < MAX_CHECKSUMS_BYTES) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                    }
+                    out.toByteArray()
                 }
-                out.toByteArray()
+                return String(bytes, Charsets.UTF_8)
+            } catch (e: IOException) {
+                lastError = e
+                if (attempt == 0 && e.message?.startsWith("HTTP 4") != true) {
+                    runCatching { Thread.sleep(400) }
+                } else {
+                    throw e
+                }
+            } finally {
+                c.disconnect()
             }
-            return String(bytes, Charsets.UTF_8)
-        } finally {
-            c.disconnect()
         }
+        throw lastError ?: IOException("Could not read $url")
     }
 
     private fun open(url: String) = (URL(url).openConnection() as HttpURLConnection).apply {

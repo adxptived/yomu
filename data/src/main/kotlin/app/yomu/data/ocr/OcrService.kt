@@ -49,7 +49,7 @@ class OcrService(private val db: YomuDatabase) {
     }
 
     suspend fun recognize(bitmap: Bitmap, lang: String, cacheKey: String? = null, recycleAfter: Boolean = false): List<OcrBlock> {
-        val key = cacheKey?.let { "$it|$lang|v2" }
+        val key = cacheKey?.let { "$it|$lang|v3" }
         key?.let { k ->
             val cached = db.ocrCache().get(k)
             if (cached != null) {
@@ -64,10 +64,19 @@ class OcrService(private val db: YomuDatabase) {
         }
         inFlight.incrementAndGet()
         val rawBlocks = try {
-            if (bitmap.height > bitmap.width * 2.4f && bitmap.height > TILE_HEIGHT) {
+            val primary = if (bitmap.height > bitmap.width * 2.4f && bitmap.height > TILE_HEIGHT) {
                 recognizeTiled(bitmap, lang)
             } else {
                 recognizeSingle(bitmap, lang, yOffset = 0)
+            }
+            if (primary.isEmpty() && lang != "latin") {
+                if (bitmap.height > bitmap.width * 2.4f && bitmap.height > TILE_HEIGHT) {
+                    recognizeTiled(bitmap, "latin")
+                } else {
+                    recognizeSingle(bitmap, "latin", yOffset = 0)
+                }
+            } else {
+                primary
             }
         } finally {
             inFlight.decrementAndGet()
@@ -85,7 +94,8 @@ class OcrService(private val db: YomuDatabase) {
         val result = recognizer(lang).process(InputImage.fromBitmap(bitmap, 0)).awaitTask()
         return result.textBlocks.mapNotNull { b ->
             val r: Rect = b.boundingBox ?: return@mapNotNull null
-            val text = if (lang == "ja" || lang == "zh") b.text.replace("\n", "") else b.text.replace('\n', ' ')
+            val isCjkBlock = (lang == "ja" || lang == "zh") && containsCjk(b.text)
+            val text = if (isCjkBlock) b.text.replace("\n", "") else b.text.replace('\n', ' ')
             OcrBlock(text.trim(), r.left, r.top + yOffset, r.right, r.bottom + yOffset)
         }.filter { isUsefulBlock(it.text) }
     }
@@ -155,10 +165,66 @@ class OcrService(private val db: YomuDatabase) {
             return inter / minArea
         }
 
+        /** Returns true if [text] contains CJK ideographs, Hiragana or Katakana. */
+        internal fun containsCjk(text: String): Boolean = text.any { ch ->
+            val code = ch.code
+            code in 0x3040..0x30FF || code in 0x4E00..0x9FFF || code in 0x3400..0x4DBF || code in 0xF900..0xFAFF
+        }
+
+        private val LINE_HYPHEN = Regex("""([A-Za-z]{2,})-\s+([A-Za-z]{2,})""")
+        private val STANDALONE_I = Regex("""\bi(['’](?:m|ll|ve|d))?\b""")
+        private val SENTENCE_START = Regex("""(^|[.!?…]\s+|["«“]\s*)(\p{Ll})""")
+
+        /**
+         * Cleans manga OCR artifacts before translation: rejoins line-break hyphens ("NEGA- TIVES" -> "NEGATIVES")
+         * and converts ALL-CAPS comic lettering to natural sentence case so translators do not treat dialogue
+         * as acronyms or shouty fragments.
+         */
+        fun normalizeMangaText(raw: String): String {
+            var s = raw.replace(Regex("""\s+"""), " ").trim()
+            if (s.isEmpty()) return s
+            // Rejoin hyphenated words split across comic lines.
+            s = LINE_HYPHEN.replace(s, "$1$2")
+            // Convert ALL-CAPS Latin lettering to sentence case.
+            val letters = s.filter { it.isLetter() && it.code < 0x0250 }
+            val upperCount = letters.count { it.isUpperCase() }
+            if (letters.length >= 4 && upperCount.toFloat() / letters.length >= 0.78f) {
+                s = s.lowercase(java.util.Locale.ROOT)
+                s = SENTENCE_START.replace(s) { m -> m.groupValues[1] + m.groupValues[2].uppercase(java.util.Locale.ROOT) }
+                s = STANDALONE_I.replace(s) { m -> "I" + m.groupValues[1] }
+            }
+            return s
+        }
+
+        /** Infers a valid ISO-639-1 translation source language from OCR blocks, or null for auto-detection. */
+        fun inferSourceLanguage(texts: List<String>, ocrLang: String): String? {
+            var kana = 0
+            var hangul = 0
+            var han = 0
+            var latinOrOther = 0
+            for (t in texts) {
+                for (ch in t) {
+                    val code = ch.code
+                    when {
+                        code in 0x3040..0x30FF -> kana++
+                        code in 0xAC00..0xD7AF || code in 0x1100..0x11FF -> hangul++
+                        code in 0x4E00..0x9FFF || code in 0x3400..0x4DBF -> han++
+                        ch.isLetter() -> latinOrOther++
+                    }
+                }
+            }
+            return when {
+                kana > 0 -> "ja"
+                hangul > 0 && hangul >= latinOrOther / 2 -> "ko"
+                han > 0 && han >= latinOrOther / 2 -> if (ocrLang == "ja") "ja" else "zh"
+                else -> null
+            }
+        }
+
         /** Groups closely adjacent text fragments belonging to the same speech bubble and sorts in reading order. */
         internal fun clusterAndSort(blocks: List<OcrBlock>, lang: String): List<OcrBlock> {
             if (blocks.size <= 1) return blocks
-            val verticalCjk = lang == "ja" || lang == "zh"
+            val verticalCjk = (lang == "ja" || lang == "zh") && blocks.any { containsCjk(it.text) }
             val clusters = mutableListOf<MutableList<OcrBlock>>()
             for (b in blocks) {
                 val target = clusters.firstOrNull { cluster -> cluster.any { nearSameBubble(it, b, verticalCjk) } }
@@ -200,7 +266,7 @@ class OcrService(private val db: YomuDatabase) {
             val vGap = max(0, max(a.top, b.top) - min(a.bottom, b.bottom))
             return if (verticalCjk) {
                 val vOverlap = min(a.bottom, b.bottom) - max(a.top, b.top)
-                vOverlap > min(ah, bh) * 0.35f && hGap <= max(aw, bw) * 0.45f
+                vOverlap > min(ah, bh) * 0.25f && hGap <= max(aw, bw) * 0.85f
             } else {
                 val hOverlap = min(a.right, b.right) - max(a.left, b.left)
                 hOverlap > min(aw, bw) * 0.35f && vGap <= max(ah, bh) * 0.6f && abs((a.left + a.right) - (b.left + b.right)) < max(aw, bw)

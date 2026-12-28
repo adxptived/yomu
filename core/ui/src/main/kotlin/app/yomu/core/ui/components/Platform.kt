@@ -1,10 +1,21 @@
 package app.yomu.core.ui.components
 
+import android.animation.ValueAnimator
+import android.view.animation.LinearInterpolator
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,10 +26,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -26,6 +39,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -40,6 +57,7 @@ import androidx.compose.ui.window.PopupProperties
 import app.yomu.core.common.ScreenErrors
 import app.yomu.core.ui.R
 import app.yomu.core.ui.theme.Dimens
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Shared element support: NavHost provides both scopes, screens use [Modifier.sharedCover]. */
@@ -140,28 +158,96 @@ interface HintStore {
 
 val LocalHintStore = staticCompositionLocalOf<HintStore?> { null }
 
-/** [after]: shown only once that hint has been dismissed, so a screen never stacks several hints at once. */
+/**
+ * [after]: shown only once that hint has been dismissed, so a screen never stacks several hints at once.
+ * Automatically dismisses after [autoDismissMs] with a bottom countdown progress bar matching [YomuSnackbar].
+ */
 @Composable
-fun OneTimeHint(key: String, text: String, modifier: Modifier = Modifier, after: String? = null) {
+fun OneTimeHint(
+    key: String,
+    text: String,
+    modifier: Modifier = Modifier,
+    after: String? = null,
+    autoDismissMs: Long = 7_500L,
+) {
     val store = LocalHintStore.current ?: return
+    val reduceMotion = LocalReduceMotion.current
     var visible by remember(store, key, after) { mutableStateOf(false) }
+    var remaining by remember(store, key, after) { mutableFloatStateOf(1f) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(store, key, after) { visible = !store.isShown(key) && (after == null || store.isShown(after)) }
-    if (!visible) return
-    val colors = MaterialTheme.colorScheme
-    Row(
-        modifier.padding(horizontal = Dimens.l, vertical = Dimens.s)
-            .fillMaxWidth()
-            .glassFinish(GlassFinishRole.Dock, MaterialTheme.shapes.large, GlassBackdrop.Solid)
-            .clickable(role = Role.Button, onClickLabel = stringResource(R.string.got_it)) {
-                visible = false
-                scope.launch(ScreenErrors) { store.markShown(key) }
+    fun dismiss() {
+        if (!visible) return
+        visible = false
+        scope.launch(ScreenErrors) { store.markShown(key) }
+    }
+    LaunchedEffect(store, key, after) {
+        visible = !store.isShown(key) && (after == null || store.isShown(after))
+    }
+    LaunchedEffect(visible, autoDismissMs) {
+        if (!visible || autoDismissMs <= 0L) return@LaunchedEffect
+        delay(autoDismissMs)
+        dismiss()
+    }
+    DisposableEffect(visible, reduceMotion, autoDismissMs) {
+        if (visible && !reduceMotion && autoDismissMs > 0L) {
+            remaining = 1f
+            val animator = ValueAnimator.ofFloat(1f, 0f).apply {
+                duration = autoDismissMs
+                interpolator = LinearInterpolator()
+                addUpdateListener { remaining = it.animatedValue as Float }
+                start()
             }
-            .heightIn(min = 48.dp)
-            .padding(start = Dimens.l, end = Dimens.m, top = Dimens.m, bottom = Dimens.m),
-        verticalAlignment = Alignment.CenterVertically,
+            onDispose { animator.cancel() }
+        } else {
+            onDispose {}
+        }
+    }
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(220, easing = GlassEase)),
+        exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(180, easing = GlassEase)),
     ) {
-        Text(text, Modifier.weight(1f).padding(end = Dimens.m), color = colors.onSurface, style = MaterialTheme.typography.bodyMedium)
-        Icon(ActionIcons.Close, null, Modifier.size(20.dp), tint = colors.primary)
+        val colors = MaterialTheme.colorScheme
+        val hintShape = MaterialTheme.shapes.large
+        Box(
+            Modifier
+                .padding(horizontal = Dimens.l, vertical = Dimens.s)
+                .fillMaxWidth()
+                .glassFinish(GlassFinishRole.Dock, hintShape, GlassBackdrop.Solid)
+                .clip(hintShape)
+                .clickable(role = Role.Button, onClickLabel = stringResource(R.string.got_it), onClick = ::dismiss),
+        ) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .padding(start = Dimens.l, end = Dimens.m, top = Dimens.m, bottom = Dimens.m),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(text, Modifier.weight(1f).padding(end = Dimens.m), color = colors.onSurface, style = MaterialTheme.typography.bodyMedium)
+                Icon(ActionIcons.Close, null, Modifier.size(20.dp), tint = colors.primary)
+            }
+            if (autoDismissMs > 0L) {
+                val trackColor = colors.onSurface.copy(alpha = 0.08f)
+                val progressColor = colors.primary.copy(alpha = 0.78f)
+                Box(
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .drawBehind {
+                            drawRect(color = trackColor)
+                            val fraction = (if (reduceMotion) 1f else remaining).coerceIn(0f, 1f)
+                            if (fraction > 0f) {
+                                drawRect(
+                                    color = progressColor,
+                                    size = Size(size.width * fraction, size.height),
+                                )
+                            }
+                        },
+                )
+            }
+        }
     }
 }

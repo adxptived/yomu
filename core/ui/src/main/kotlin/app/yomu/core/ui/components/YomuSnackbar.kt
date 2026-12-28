@@ -281,89 +281,86 @@ fun YomuSnackbar(
     ) {
         Box(
             modifier = surfaceModifier
-                .glassFinish(GlassFinishRole.Dock, SnackbarShape, finishBackdrop),
+                .glassFinish(GlassFinishRole.Dock, SnackbarShape, finishBackdrop)
+                .clip(SnackbarShape),
         ) {
-            Column(Modifier.fillMaxWidth()) {
-                val hasTrailing = data.visuals.actionLabel != null || data.visuals.withDismissAction
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 52.dp)
-                        .padding(
-                            start = 18.dp,
-                            end = if (hasTrailing) 8.dp else 18.dp,
-                            top = 4.dp,
-                            bottom = if (showTimeoutBar && !reduceMotion && timeoutDurationMs > 0) 2.dp else 4.dp,
-                        ),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
-                ) {
-                    Text(
-                        text = data.visuals.message,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f).padding(vertical = 6.dp),
-                    )
-                    data.visuals.actionLabel?.let { actionLabel ->
-                        YomuTextButton(
-                            onClick = { data.performAction() },
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            contentColor = MaterialTheme.colorScheme.primary,
-                        ) {
-                            Text(
-                                text = actionLabel,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                    }
-                    if (data.visuals.withDismissAction) {
-                        val closeInteraction = remember { MutableInteractionSource() }
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .clickable(
-                                    interactionSource = closeInteraction,
-                                    indication = glassIndication(),
-                                    role = Role.Button,
-                                    onClick = { data.dismiss() },
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = ActionIcons.Close,
-                                contentDescription = stringResource(R.string.close),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
+            val hasTrailing = data.visuals.actionLabel != null || data.visuals.withDismissAction
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .padding(
+                        start = 18.dp,
+                        end = if (hasTrailing) 8.dp else 18.dp,
+                        top = 4.dp,
+                        bottom = 4.dp,
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+            ) {
+                Text(
+                    text = data.visuals.message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(vertical = 6.dp),
+                )
+                data.visuals.actionLabel?.let { actionLabel ->
+                    YomuTextButton(
+                        onClick = { data.performAction() },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        contentColor = MaterialTheme.colorScheme.primary,
+                    ) {
+                        Text(
+                            text = actionLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                        )
                     }
                 }
-                if (showTimeoutBar && !reduceMotion && timeoutDurationMs > 0) {
-                    val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-                    val progressColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+                if (data.visuals.withDismissAction) {
+                    val closeInteraction = remember { MutableInteractionSource() }
                     Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(start = 20.dp, end = 20.dp, bottom = 5.dp)
-                            .height(2.dp)
-                            .drawBehind {
-                                val radius = CornerRadius(size.height / 2f, size.height / 2f)
-                                drawRoundRect(color = trackColor, cornerRadius = radius)
-                                val fraction = remaining.coerceIn(0f, 1f)
-                                if (fraction > 0f) {
-                                    drawRoundRect(
-                                        color = progressColor,
-                                        size = Size(size.width * fraction, size.height),
-                                        cornerRadius = radius,
-                                    )
-                                }
-                            },
-                    )
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .clickable(
+                                interactionSource = closeInteraction,
+                                indication = glassIndication(),
+                                role = Role.Button,
+                                onClick = { data.dismiss() },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = ActionIcons.Close,
+                            contentDescription = stringResource(R.string.close),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
+            }
+            if (showTimeoutBar && !reduceMotion && timeoutDurationMs > 0) {
+                val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+                val progressColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.78f)
+                Box(
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .drawBehind {
+                            drawRect(color = trackColor)
+                            val fraction = remaining.coerceIn(0f, 1f)
+                            if (fraction > 0f) {
+                                drawRect(
+                                    color = progressColor,
+                                    size = Size(size.width * fraction, size.height),
+                                )
+                            }
+                        },
+                )
             }
         }
     }

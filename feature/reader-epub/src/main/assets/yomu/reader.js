@@ -1285,7 +1285,15 @@
       word: blockText.substring(s, e), chapter: loc.chapter, start: loc.offset, end: loc.offset + (e - s),
       tail: textBetween(start, Math.min(nodes().total, start + 24)),
       sentence: sentenceAround(start, end), left: rc.left, top: rc.top, right: rc.right, bottom: rc.bottom,
+      _wr: wr,
     };
+  }
+  function selectWordRange(wr) {
+    if (!wr) return;
+    try {
+      var s = window.getSelection();
+      if (s) { s.removeAllRanges(); s.addRange(wr); }
+    } catch (err) { /* ignore */ }
   }
 
   // ---------------------------------------------------------------- touch, taps, links
@@ -1419,6 +1427,7 @@
       if (!word) { dropPendingTap(); B.onTap(x / pageW, y / pageH); return; }
       if (now - lastTapAt < 300 && tapTimer) {
         clearTimeout(tapTimer); tapTimer = null; lastTapAt = 0;
+        selectWordRange(word._wr); delete word._wr;
         B.onWord(json(word));
         return;
       }
@@ -1431,7 +1440,7 @@
     }
     if (cfg.wordTap === 'SINGLE_TAP') {
       var zoneX = window.innerWidth ? x / pageW : x;
-      if (zoneX > 0.2 && zoneX < 0.8) { var w2 = wordAt(x, y); if (w2) { dropPendingTap(); B.onWord(json(w2)); return; } }
+      if (zoneX > 0.2 && zoneX < 0.8) { var w2 = wordAt(x, y); if (w2) { dropPendingTap(); selectWordRange(w2._wr); delete w2._wr; B.onWord(json(w2)); return; } }
     }
     dropPendingTap();
     B.onTap(x / pageW, y / pageH);

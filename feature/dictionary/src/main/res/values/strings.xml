@@ -17,6 +17,11 @@
     <string name="dict_translate">Translate</string>
     <string name="dict_translate_sentence">Translate sentence</string>
     <string name="dict_more">Dictionary</string>
+    <string name="dict_glossary_match">Glossary: %1$s</string>
+    <string name="dict_teach_hint">Preferred translation…</string>
+    <string name="dict_teach_term">Teach</string>
+    <string name="dict_highlight">Highlight</string>
+    <string name="dict_web_search">Search web</string>
     <string name="dict_online_source">From an online dictionary</string>
     <string name="dict_no_dicts_title">No offline dictionaries yet</string>
     <string name="dict_no_dicts_text">Import StarDict, DSL, Wiktionary JSON or JMdict files for offline lookups.</string>

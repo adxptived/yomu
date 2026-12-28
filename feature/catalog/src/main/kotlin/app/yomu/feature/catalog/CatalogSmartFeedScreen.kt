@@ -1142,7 +1142,7 @@ fun CatalogSmartFeedScreen(
                                 Modifier.fillMaxWidth()
                                     .onSizeChanged { lastHeaderHeightPx = it.height }
                                     // Extend the blur fade below the last row of controls.
-                                    .padding(bottom = 12.dp),
+                                    .padding(bottom = if (managingSources) Dimens.xs else 12.dp),
                             ) {
                                 val placeholder = when {
                                     managingSources -> stringResource(R.string.sources_search_hint)

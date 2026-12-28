@@ -376,7 +376,7 @@ internal fun SourcesManagerContent(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
-                        top = topInset + Dimens.s,
+                        top = topInset,
                         bottom = app.yomu.core.ui.components.navBarBottomPadding(Dimens.l),
                     ),
                 ) {
@@ -407,20 +407,7 @@ internal fun SourcesManagerContent(
                                 searching = query.isNotBlank(),
                                 onToggleExcluded = { viewModel.showExcludedSources(!state.showingExcludedGroups) },
                                 compact = true,
-                                layoutAction = {
-                                    val current = stringResource(sourcesLayout.labelRes())
-                                    CircleIconButton(
-                                        icon = sourcesLayout.icon(),
-                                        glyph = { LayoutGlyph(sourcesLayout) },
-                                        contentDescription = stringResource(R.string.sources_change_layout),
-                                        modifier = Modifier.semantics { stateDescription = current },
-                                        size = 36.dp,
-                                        onClick = {
-                                            val modes = SourcesListLayout.entries
-                                            viewModel.setSourcesLayout(modes[(sourcesLayout.ordinal + 1) % modes.size])
-                                        },
-                                    )
-                                },
+                                layoutAction = null,
                                 quickAction = {
                                     app.yomu.core.ui.components.ToolbarPill(
                                         icon = if (state.extensionUpdates > 0) ActionIcons.Download else ActionIcons.Refresh,
@@ -642,43 +629,86 @@ internal fun SourcesManagerContent(
                         }
                     }
 
+                    val firstSection = when {
+                        pinned.isNotEmpty() -> "pinned"
+                        recent.isNotEmpty() -> "recent"
+                        activeOthers.isNotEmpty() -> "active"
+                        disabledOrHidden.isNotEmpty() -> "more"
+                        else -> null
+                    }
+                    @Composable
+                    fun SourceSectionRow(title: String, count: Int, sectionKey: String, accentBadge: Boolean = false) {
+                        if (sectionKey == firstSection) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(top = Dimens.s, end = Dimens.m),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                YomuSectionHeader(
+                                    title = title,
+                                    count = count,
+                                    accentBadge = accentBadge,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                val current = stringResource(sourcesLayout.labelRes())
+                                CircleIconButton(
+                                    icon = sourcesLayout.icon(),
+                                    glyph = { LayoutGlyph(sourcesLayout) },
+                                    contentDescription = stringResource(R.string.sources_change_layout),
+                                    modifier = Modifier.semantics { stateDescription = current },
+                                    size = 36.dp,
+                                    onClick = {
+                                        val modes = SourcesListLayout.entries
+                                        viewModel.setSourcesLayout(modes[(sourcesLayout.ordinal + 1) % modes.size])
+                                    },
+                                )
+                            }
+                        } else {
+                            YomuSectionHeader(
+                                title = title,
+                                count = count,
+                                accentBadge = accentBadge,
+                                modifier = Modifier.padding(top = Dimens.s),
+                            )
+                        }
+                    }
+
                     if (pinned.isNotEmpty()) {
                         item(key = "h-pinned") {
-                            YomuSectionHeader(
+                            SourceSectionRow(
                                 title = stringResource(R.string.catalog_section_pinned),
                                 count = pinned.size,
+                                sectionKey = "pinned",
                                 accentBadge = true,
-                                modifier = Modifier.padding(top = Dimens.s),
                             )
                         }
                         groupEntries("pinned", pinned)
                     }
                     if (recent.isNotEmpty()) {
                         item(key = "h-recent") {
-                            YomuSectionHeader(
+                            SourceSectionRow(
                                 title = stringResource(R.string.sources_section_recent),
                                 count = recent.size,
-                                modifier = Modifier.padding(top = Dimens.s),
+                                sectionKey = "recent",
                             )
                         }
                         groupEntries("recent", recent)
                     }
                     if (activeOthers.isNotEmpty()) {
                         item(key = "h-active") {
-                            YomuSectionHeader(
+                            SourceSectionRow(
                                 title = stringResource(R.string.sources_section_active),
                                 count = activeOthers.size,
-                                modifier = Modifier.padding(top = Dimens.s),
+                                sectionKey = "active",
                             )
                         }
                         groupEntries("active", activeOthers)
                     }
                     if (disabledOrHidden.isNotEmpty()) {
                         item(key = "h-more") {
-                            YomuSectionHeader(
+                            SourceSectionRow(
                                 title = stringResource(R.string.sources_section_more),
                                 count = disabledOrHidden.size,
-                                modifier = Modifier.padding(top = Dimens.s),
+                                sectionKey = "more",
                             )
                         }
                         groupEntries("more", disabledOrHidden)
@@ -861,7 +891,7 @@ private fun SourceActions(
         packOverride = null
         showRepository = false
     }
-    Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.l).padding(bottom = Dimens.xs)) {
         SourceLinkField(
             link = link, onLinkChange = ::edit,
             onPasteClipboard = { readClipboardText(context)?.let(::edit) },

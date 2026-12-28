@@ -7,6 +7,9 @@ import app.yomu.core.common.UiState
 import app.yomu.core.datastore.AppSettings
 import app.yomu.data.glossary.GlossaryRepository
 import app.yomu.data.translation.TranslationService
+import app.yomu.domain.glossary.GlossaryEntry
+import app.yomu.domain.glossary.GlossaryIndex
+import app.yomu.domain.glossary.GlossaryKind
 import app.yomu.domain.translation.CloudConsentRequest
 import app.yomu.domain.translation.CloudConsentRequired
 import app.yomu.domain.translation.TextShield
@@ -42,6 +45,9 @@ data class TranslationUi(
     val consent: CloudConsentRequest? = null,
     val downloading: Boolean = false,
     val modelDownloadError: Throwable? = null,
+    val latencyMs: Long? = null,
+    val contextNote: String = "",
+    val glossaryCount: Int = 0,
 )
 
 /** State of the translation bottom sheet: one source text, switchable engine and languages. */
@@ -59,7 +65,15 @@ class TranslationViewModel(
         viewModelScope.launch(ScreenErrors) {
             val engines = service.engines.map { EngineOption(it.id, it.displayName, it.isOffline, it.isConfigured()) }
             val downloaded = runCatching { service.mlKit.downloadedModels() + "en" }.getOrDefault(setOf("en"))
-            _state.update { it.copy(engines = engines, downloadedModels = downloaded, to = it.to.ifBlank { service.targetLanguage() }) }
+            val savedContext = settings.translationContext.get()
+            _state.update {
+                it.copy(
+                    engines = engines,
+                    downloadedModels = downloaded,
+                    to = it.to.ifBlank { service.targetLanguage() },
+                    contextNote = savedContext,
+                )
+            }
         }
     }
 
@@ -72,6 +86,38 @@ class TranslationViewModel(
         _state.update { it.copy(source = text) }
         translate()
     }
+
+    fun setContextNote(note: String) {
+        val clean = note.trim()
+        _state.update { it.copy(contextNote = clean) }
+        viewModelScope.launch(ScreenErrors) { settings.translationContext.set(clean) }
+        translate(bypassCache = true)
+    }
+
+    /** Teaches the translator a custom glossary term (book-scoped when inside a book) and re-translates immediately. */
+    fun teachTerm(term: String, translation: String, kind: GlossaryKind = GlossaryKind.TERM) {
+        val cleanTerm = term.trim()
+        val cleanTr = translation.trim()
+        if (cleanTerm.isEmpty() || cleanTr.isEmpty()) return
+        val bookId = _state.value.bookId
+        viewModelScope.launch(ScreenErrors) {
+            val now = System.currentTimeMillis()
+            val entry = GlossaryIndex.sanitizeEditorEntry(
+                GlossaryEntry(
+                    bookId = bookId,
+                    term = cleanTerm,
+                    kind = kind,
+                    translation = cleanTr,
+                    createdAt = now,
+                    updatedAt = now,
+                ),
+            )
+            glossary.save(entry)
+            translate(bypassCache = true)
+        }
+    }
+
+    fun retranslateFresh() = translate(bypassCache = true)
 
     fun setEngine(id: String?) {
         _state.update { it.copy(engineId = id) }
@@ -141,7 +187,7 @@ class TranslationViewModel(
         }
     }
 
-    private fun translate() {
+    private fun translate(bypassCache: Boolean = false) {
         val s = _state.value
         job?.cancel()
         if (s.source.isBlank()) {
@@ -154,6 +200,7 @@ class TranslationViewModel(
                     modelDownloadError = null,
                     missingModels = emptyList(),
                     sameLanguage = false,
+                    latencyMs = null,
                 )
             }
             return
@@ -172,6 +219,7 @@ class TranslationViewModel(
                 )
             }
             try {
+                val startedAt = System.currentTimeMillis()
                 val to = s.to.ifBlank { service.targetLanguage() }
                 val effectiveFrom = s.from ?: runCatching { service.detect(s.source) }.getOrNull()
                 if (effectiveFrom != null && effectiveFrom.equals(to, ignoreCase = true)) {
@@ -181,15 +229,36 @@ class TranslationViewModel(
                             refreshing = false,
                             to = to,
                             sameLanguage = true,
+                            latencyMs = null,
                         )
                     }
                     return@launch
                 }
-                val shield = TextShield(glossary.shieldRules(s.bookId), s.retainHonorifics)
+                val rules = glossary.shieldRules(s.bookId)
+                val shield = TextShield(rules, s.retainHonorifics)
+                val ctx = listOfNotNull(s.contextNote.ifBlank { settings.translationContext.get().ifBlank { null } })
                 ensureActive()
-                val translated = service.translate(s.source, s.from, to, s.engineId, shield)
+                val translated = service.translate(
+                    text = s.source,
+                    from = effectiveFrom ?: s.from,
+                    to = to,
+                    engineId = s.engineId,
+                    shield = shield,
+                    context = ctx,
+                    bypassCache = bypassCache,
+                )
+                val elapsed = (System.currentTimeMillis() - startedAt).coerceAtLeast(1L)
                 ensureActive()
-                _state.update { it.copy(result = UiState.Data(translated), refreshing = false, to = to, sameLanguage = false) }
+                _state.update {
+                    it.copy(
+                        result = UiState.Data(translated),
+                        refreshing = false,
+                        to = to,
+                        sameLanguage = false,
+                        latencyMs = elapsed,
+                        glossaryCount = rules.size,
+                    )
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

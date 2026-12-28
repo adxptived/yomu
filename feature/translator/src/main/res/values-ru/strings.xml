@@ -54,6 +54,16 @@
     <string name="tr_show_more">Показать полностью</string>
     <string name="tr_show_less">Свернуть</string>
     <string name="tr_add_glossary">В глоссарий</string>
+    <string name="tr_context_active">Контекст</string>
+    <string name="tr_glossary_count">Терминов: %1$d</string>
+    <string name="tr_context_title">Контекст и стиль перевода</string>
+    <string name="tr_context_hint">Жанр, тон, пол персонажей или заметки по стилю…</string>
+    <string name="tr_context_clear">Очистить</string>
+    <string name="tr_teach_term_hint">Оригинальный термин или имя</string>
+    <string name="tr_teach_translation_hint">Желаемый перевод</string>
+    <string name="tr_retranslate">Перевести заново</string>
+    <string name="tr_context_chip">Контекст</string>
+    <string name="tr_teach_chip">Обучить</string>
     <string name="tr_offline_ready">Офлайн</string>
     <string name="packs_search">Поиск языка</string>
     <string name="packs_recommended">Рекомендуемые</string>

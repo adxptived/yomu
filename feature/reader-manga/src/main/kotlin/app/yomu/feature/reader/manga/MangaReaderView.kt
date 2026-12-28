@@ -822,45 +822,12 @@ private fun PageImage(
                     // The replacement (coordinateSystem.contentBounds) is still experimental in telephoto 0.17.
                     @Suppress("DEPRECATION")
                     val bounds = zoomState.zoomableState.transformedContentBounds
-                    val density = LocalDensity.current
-                    if (bounds.width > 0f) {
-                        Box(Modifier.fillMaxSize()) {
-                            blocks.forEach { b ->
-                                val rawW = (b.right - b.left) * bounds.width
-                                val rawH = (b.bottom - b.top) * bounds.height
-                                // Softly widen narrow vertical Japanese bubbles so horizontal translations remain legible.
-                                val expandX = if (rawH > rawW * 1.4f) (rawW * 0.28f).coerceAtMost(bounds.width * 0.08f) else 0f
-                                val x = (bounds.left + b.left * bounds.width - expandX / 2f).coerceIn(bounds.left, (bounds.right - rawW).coerceAtLeast(bounds.left))
-                                val y = bounds.top + b.top * bounds.height
-                                val w = (rawW + expandX).coerceAtMost(bounds.right - x)
-                                val h = rawH
-                                val label = b.translated ?: b.original
-                                val fontSp = fitFont(label, w, h, density.density)
-                                val bg = if (b.darkBackground) Color(0xF017171B) else Color(0xF5FFFFFF)
-                                val fg = if (b.darkBackground) Color(0xFFF4F4F6) else Color(0xFF141418)
-                                with(density) {
-                                    Surface(
-                                        color = bg,
-                                        shape = RoundedCornerShape(8.dp),
-                                        modifier = Modifier
-                                            .offset(x.toDp(), y.toDp())
-                                            .size(w.toDp().coerceAtLeast(28.dp), h.toDp().coerceAtLeast(18.dp))
-                                            .clickable { listener.onBlockTap(index, b) },
-                                    ) {
-                                        Box(Modifier.fillMaxSize().padding(horizontal = 3.dp, vertical = 2.dp), contentAlignment = Alignment.Center) {
-                                            Text(
-                                                label,
-                                                color = fg,
-                                                fontSize = fontSp.sp,
-                                                lineHeight = (fontSp * 1.12f).sp,
-                                                textAlign = TextAlign.Center,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                    if (bounds.width > 0f && bounds.height > 0f) {
+                        MangaTranslationOverlays(
+                            blocks = blocks,
+                            bounds = bounds,
+                            onBlockTap = { b -> listener.onBlockTap(index, b) },
+                        )
                     }
                 }
                 }
@@ -869,15 +836,103 @@ private fun PageImage(
     }
 }
 
-/** Estimates a legible font size in sp that fits [text] into a box of [w]x[h] px, accounting for aspect ratio. */
+/** Draws translated speech-bubble overlays mapped onto [bounds] (in local px) for both paged and webtoon modes. */
+@Composable
+private fun MangaTranslationOverlays(
+    blocks: List<OverlayBlock>,
+    bounds: androidx.compose.ui.geometry.Rect,
+    onBlockTap: (OverlayBlock) -> Unit,
+) {
+    val density = LocalDensity.current
+    val gapPx = with(density) { 2.dp.toPx() }
+    val rects = remember(blocks, bounds, gapPx) {
+        val raw = blocks.map { b ->
+            val rawW = (b.right - b.left) * bounds.width
+            val rawH = (b.bottom - b.top) * bounds.height
+            val padX = (rawW * 0.06f).coerceAtMost(bounds.width * 0.025f)
+            val padY = (rawH * 0.08f).coerceAtMost(bounds.height * 0.02f)
+            val l = (bounds.left + b.left * bounds.width - padX / 2f).coerceIn(bounds.left, bounds.right)
+            val t = (bounds.top + b.top * bounds.height - padY / 2f).coerceIn(bounds.top, bounds.bottom)
+            val r = (bounds.left + b.right * bounds.width + padX / 2f).coerceIn(l, bounds.right)
+            val bt = (bounds.top + b.bottom * bounds.height + padY / 2f).coerceIn(t, bounds.bottom)
+            floatArrayOf(l, t, r, bt)
+        }
+        // Guarantee no two bubble boxes ever overlap and cut off each other's translated text.
+        for (i in raw.indices) {
+            for (j in i + 1 until raw.size) {
+                val a = raw[i]
+                val b = raw[j]
+                val ox = minOf(a[2], b[2]) - maxOf(a[0], b[0])
+                val oy = minOf(a[3], b[3]) - maxOf(a[1], b[1])
+                if (ox > 0f && oy > 0f) {
+                    val acx = (a[0] + a[2]) / 2f
+                    val bcx = (b[0] + b[2]) / 2f
+                    val acy = (a[1] + a[3]) / 2f
+                    val bcy = (b[1] + b[3]) / 2f
+                    if (ox <= oy) {
+                        val left = if (acx <= bcx) a else b
+                        val right = if (acx <= bcx) b else a
+                        val mid = (left[2] + right[0]) / 2f
+                        left[2] = (mid - gapPx / 2f).coerceAtLeast(left[0] + 12f)
+                        right[0] = (mid + gapPx / 2f).coerceAtMost(right[2] - 12f)
+                    } else {
+                        val top = if (acy <= bcy) a else b
+                        val bottom = if (acy <= bcy) b else a
+                        val mid = (top[3] + bottom[1]) / 2f
+                        top[3] = (mid - gapPx / 2f).coerceAtLeast(top[1] + 12f)
+                        bottom[1] = (mid + gapPx / 2f).coerceAtMost(bottom[3] - 12f)
+                    }
+                }
+            }
+        }
+        raw
+    }
+    Box(Modifier.fillMaxSize()) {
+        blocks.forEachIndexed { idx, b ->
+            val rect = rects[idx]
+            val x = rect[0]
+            val y = rect[1]
+            val w = (rect[2] - rect[0]).coerceAtLeast(24f)
+            val h = (rect[3] - rect[1]).coerceAtLeast(18f)
+            val label = b.translated ?: b.original
+            val fontSp = fitFont(label, w, h, density.density)
+            val bg = if (b.darkBackground) Color(0xFF151519) else Color(0xFFFFFFFF)
+            val fg = if (b.darkBackground) Color(0xFFF5F5F7) else Color(0xFF141418)
+            with(density) {
+                Surface(
+                    color = bg,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .offset(x.toDp(), y.toDp())
+                        .size(w.toDp(), h.toDp())
+                        .clickable { onBlockTap(b) },
+                ) {
+                    Box(Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 2.dp), contentAlignment = Alignment.Center) {
+                        Text(
+                            label,
+                            color = fg,
+                            fontSize = fontSp.sp,
+                            lineHeight = (fontSp * 1.10f).sp,
+                            textAlign = TextAlign.Center,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Estimates a legible font size in sp that fits [text] into a box of [w]x[h] px, accounting for aspect ratio and wrapping. */
 private fun fitFont(text: String, w: Float, h: Float, density: Float): Float {
-    val wDp = (w / density).coerceAtLeast(24f)
-    val hDp = (h / density).coerceAtLeast(16f)
+    val wDp = ((w / density) - 10f).coerceAtLeast(24f)
+    val hDp = ((h / density) - 6f).coerceAtLeast(16f)
     val chars = text.length.coerceAtLeast(1)
     val longestWord = text.split(' ', '\n').maxOfOrNull { it.length }?.coerceAtLeast(1) ?: 1
-    val areaBased = kotlin.math.sqrt((wDp * hDp) / (chars * 0.72f))
-    val wordWidthCap = (wDp / (longestWord * 0.62f)).coerceAtLeast(7.5f)
-    return minOf(areaBased, wordWidthCap).coerceIn(7.5f, 17f)
+    // Conservative character-area estimate (width ~0.62*sp, lineHeight ~1.12*sp -> 0.70*sp^2 per char + 25% wrap slack)
+    val areaBased = kotlin.math.sqrt((wDp * hDp) / (chars * 0.92f))
+    val wordWidthCap = (wDp / (longestWord * if (text.length >= 4 && text == text.uppercase()) 0.76f else 0.64f)).coerceAtLeast(6.5f)
+    return minOf(areaBased, wordWidthCap).coerceIn(6.5f, 16f)
 }
 
 /** Real pixel size of a page, read from its header without decoding the bitmap (accounting for EXIF rotation). */
@@ -1107,16 +1162,22 @@ private fun Webtoon(controller: MangaController, listener: MangaListener, hasPre
     LaunchedEffect(state) {
         var lastSlot = -1
         snapshotFlow {
+            val visibleItems = state.layoutInfo.visibleItemsInfo
             val atEnd = state.canScrollBackward && !state.canScrollForward &&
-                state.layoutInfo.visibleItemsInfo.lastOrNull()?.index == layoutNow.total - 1
-            readingSlot() to atEnd
-        }.collect { (i, atEnd) ->
+                visibleItems.lastOrNull()?.index == layoutNow.total - 1
+            val visiblePages = visibleItems.mapNotNull { layoutNow.pageOf(it.index) }
+            val range = if (visiblePages.isNotEmpty()) visiblePages.min()..visiblePages.max() else null
+            Triple(readingSlot(), atEnd, range)
+        }.collect { (i, atEnd, range) ->
             val slot = i.coerceIn(0, (layoutNow.total - 1).coerceAtLeast(0))
+            if (range != null && controller.visibleRange != range) {
+                controller.visibleRange = range
+            }
             // A chapter boundary keeps the position on the page before it.
             if (lastSlot != slot && layoutNow.breakOf(slot) == null) {
                 layoutNow.pageOf(slot)?.let { p ->
                     controller.page = p
-                    controller.visibleRange = p..p
+                    if (range == null) controller.visibleRange = p..p
                     listener.onPageChanged(p)
                 }
             }
@@ -1417,32 +1478,43 @@ private fun Webtoon(controller: MangaController, listener: MangaListener, hasPre
                                 if (loaded) coordinates?.let { images[index] = it }
                                 onDispose { images.remove(index) }
                             }
-                            if (needsTiling && pageSize != null) {
-                                TiledWebtoonImage(
-                                    context = context,
-                                    file = f,
-                                    pageSize = pageSize,
-                                    widthPx = widthPx,
-                                    maxTileHeight = minOf(maxDim, (MangaFit.MAX_DECODE_PIXELS / pageSize.width.coerceAtLeast(1)).coerceAtLeast(2048)),
-                                    colorFilter = filter,
-                                    modifier = pageModifier.onGloballyPositioned { coordinates = it },
-                                    onLoaded = { loaded = true },
-                                    onError = { error = it },
-                                )
-                            } else {
-                                val model = remember(context, f, pageSize, widthPx, s.cropBorders) {
-                                    val target = pageSize?.let { stripDecodeSize(it, widthPx) } ?: ImageSize(widthPx.coerceIn(1, 2048), 4096)
-                                    request(context, f, s.cropBorders, target = target)
+                            Box(pageModifier.onGloballyPositioned { coordinates = it }) {
+                                if (needsTiling && pageSize != null) {
+                                    TiledWebtoonImage(
+                                        context = context,
+                                        file = f,
+                                        pageSize = pageSize,
+                                        widthPx = widthPx,
+                                        maxTileHeight = minOf(maxDim, (MangaFit.MAX_DECODE_PIXELS / pageSize.width.coerceAtLeast(1)).coerceAtLeast(2048)),
+                                        colorFilter = filter,
+                                        modifier = Modifier.fillMaxSize(),
+                                        onLoaded = { loaded = true },
+                                        onError = { error = it },
+                                    )
+                                } else {
+                                    val model = remember(context, f, pageSize, widthPx, s.cropBorders) {
+                                        val target = pageSize?.let { stripDecodeSize(it, widthPx) } ?: ImageSize(widthPx.coerceIn(1, 2048), 4096)
+                                        request(context, f, s.cropBorders, target = target)
+                                    }
+                                    AsyncImage(
+                                        model = model,
+                                        contentDescription = null,
+                                        contentScale = if (pageSize == null) ContentScale.FillWidth else ContentScale.Fit,
+                                        colorFilter = filter,
+                                        modifier = Modifier.fillMaxSize(),
+                                        onSuccess = { loaded = true },
+                                        onError = { error = it.result.throwable },
+                                    )
                                 }
-                                AsyncImage(
-                                    model = model,
-                                    contentDescription = null,
-                                    contentScale = if (pageSize == null) ContentScale.FillWidth else ContentScale.Fit,
-                                    colorFilter = filter,
-                                    modifier = pageModifier.onGloballyPositioned { coordinates = it },
-                                    onSuccess = { loaded = true },
-                                    onError = { error = it.result.throwable },
-                                )
+                                val blocks = controller.overlays[index]
+                                val boxSizePx = coordinates?.size
+                                if (controller.overlayVisible && !blocks.isNullOrEmpty() && boxSizePx != null && boxSizePx.width > 0 && boxSizePx.height > 0) {
+                                    MangaTranslationOverlays(
+                                        blocks = blocks,
+                                        bounds = androidx.compose.ui.geometry.Rect(0f, 0f, boxSizePx.width.toFloat(), boxSizePx.height.toFloat()),
+                                        onBlockTap = { b -> listener.onBlockTap(index, b) },
+                                    )
+                                }
                             }
                         }
                     }

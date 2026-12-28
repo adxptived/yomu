@@ -10,6 +10,7 @@ import androidx.compose.material.icons.automirrored.outlined.WrapText
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.Animation
 import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.AutoDelete
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Autorenew
@@ -213,6 +214,7 @@ internal fun settingIcon(title: Int): ImageVector? = when (title) {
     R.string.set_pdf_autocrop -> Icons.Outlined.Crop
     R.string.set_pdf_write_annotations -> Icons.Outlined.EditNote
     R.string.set_ocr_language -> Icons.Outlined.DocumentScanner
+    R.string.set_translation_context -> Icons.Outlined.AutoAwesome
     // Translation, dictionaries, vocabulary
     R.string.set_translation_mode -> Icons.Outlined.Translate
     R.string.set_engine -> Icons.Outlined.Cloud

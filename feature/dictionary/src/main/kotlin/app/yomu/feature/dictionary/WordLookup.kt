@@ -1,35 +1,61 @@
 package app.yomu.feature.dictionary
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.os.Build
+import android.os.PersistableBundle
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.BorderColor
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import app.yomu.core.ui.components.GlassTextField
+import app.yomu.core.ui.components.LocalIncognito
 import app.yomu.core.ui.components.YomuTextButton
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -47,6 +73,7 @@ import app.yomu.core.common.UiState
 import app.yomu.core.common.runCatchingApp
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.datastore.SettingsJson
+import app.yomu.core.ui.R as UiR
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.BookmarkAnimatedIcon
 import app.yomu.core.ui.components.GlassIconButton
@@ -58,6 +85,9 @@ import app.yomu.data.glossary.GlossaryRepository
 import app.yomu.data.repository.BookRepositoryImpl
 import app.yomu.data.repository.WordRepositoryImpl
 import app.yomu.data.translation.TranslationService
+import app.yomu.domain.glossary.GlossaryEntry
+import app.yomu.domain.glossary.GlossaryIndex
+import app.yomu.domain.glossary.GlossaryKind
 import app.yomu.domain.model.BookReaderSettings
 import app.yomu.domain.model.DictEntry
 import app.yomu.domain.model.Locator
@@ -90,6 +120,11 @@ data class WordLookupUi(
     val request: LookupRequest? = null,
     val result: UiState<LookupResult> = UiState.Loading,
     val translation: String? = null,
+    val translating: Boolean = false,
+    val translationFrom: String? = null,
+    val translationTo: String? = null,
+    val translationEngine: String? = null,
+    val glossaryEntry: GlossaryEntry? = null,
     val savedId: Long? = null,
     val pendingConsent: CloudConsentRequest? = null,
 )
@@ -119,7 +154,7 @@ class WordLookupViewModel(
 
     fun lookup(request: LookupRequest) {
         job?.cancel()
-        _state.value = WordLookupUi(request = request)
+        _state.value = WordLookupUi(request = request, translating = true)
         job = viewModelScope.launch(ScreenErrors) {
             // Incognito: no online calls or dictionary history, but on-device ML Kit stays available offline.
             val online = !settings.incognito.get()
@@ -132,7 +167,7 @@ class WordLookupViewModel(
                         null,
                         engineId = if (online) null else "mlkit",
                         shield = shield,
-                    ).translated
+                    )
                 } catch (required: CloudConsentRequired) {
                     if (online) _state.update { it.copy(pendingConsent = required.request) }
                     null
@@ -142,15 +177,75 @@ class WordLookupViewModel(
                     null
                 }
             }
+            val gloss = async {
+                runCatching {
+                    val key = GlossaryIndex.normalize(request.word)
+                    val entries = glossary.all()
+                    entries.firstOrNull { e ->
+                        (e.bookId == request.bookId || e.bookId == null) &&
+                            GlossaryIndex.keys(e).contains(key)
+                    }
+                }.getOrNull()
+            }
             val saved = words.find(request.word, request.lang)
             _state.update { it.copy(savedId = saved?.id) }
             val r = runCatchingApp { dict.lookup(request.word, request.lang, allowOnline = online, record = online) }
             _state.update { s ->
-                s.copy(result = r.fold({ if (it.entries.isEmpty()) UiState.Empty else UiState.Data(it) }, { UiState.Error(AppError.from(it)) }))
+                s.copy(
+                    result = r.fold({ if (it.entries.isEmpty()) UiState.Empty else UiState.Data(it) }, { UiState.Error(AppError.from(it)) }),
+                    glossaryEntry = gloss.await(),
+                )
             }
             val t = tr.await()
-            _state.update { it.copy(translation = t?.takeIf { x -> !x.equals(request.word, ignoreCase = true) }) }
+            val engineName = t?.let { res -> translation.engines.firstOrNull { it.id == res.engineId }?.displayName ?: res.engineId }
+            _state.update {
+                it.copy(
+                    translating = false,
+                    translation = t?.translated?.takeIf { x -> !x.equals(request.word, ignoreCase = true) },
+                    translationFrom = t?.from ?: request.lang,
+                    translationTo = t?.to,
+                    translationEngine = engineName,
+                )
+            }
         }
+    }
+
+    /** Teaches the translator a custom glossary translation for this word (book-scoped when inside a book). */
+    fun saveToGlossary(customTranslation: String, note: String? = null) {
+        val req = _state.value.request ?: return
+        val clean = customTranslation.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch(ScreenErrors) {
+            val existing = _state.value.glossaryEntry
+            val now = System.currentTimeMillis()
+            val entry = GlossaryIndex.sanitizeEditorEntry(
+                GlossaryEntry(
+                    id = existing?.id ?: 0L,
+                    bookId = existing?.bookId ?: req.bookId,
+                    locator = existing?.locator ?: req.locator,
+                    term = existing?.term ?: req.word,
+                    aliases = existing?.aliases.orEmpty(),
+                    kind = existing?.kind ?: GlossaryKind.TERM,
+                    note = note?.trim()?.ifBlank { null } ?: existing?.note,
+                    translation = clean,
+                    createdAt = existing?.createdAt?.takeIf { it > 0 } ?: now,
+                    updatedAt = now,
+                ),
+            )
+            val id = glossary.save(entry)
+            _state.update {
+                it.copy(
+                    glossaryEntry = entry.copy(id = id),
+                    translation = clean,
+                )
+            }
+        }
+    }
+
+    fun speakTranslation() {
+        val s = _state.value
+        val text = s.translation ?: return
+        speaker.speak(text, s.translationTo)
     }
 
     /** Saves the word with context, or removes it when already saved. Returns true when saved. */
@@ -217,7 +312,7 @@ private class NearAnchor(private val anchor: Rect?, private val margin: Int) : P
     }
 }
 
-/** Mini dictionary panel shown next to the tapped word. */
+/** Mini dictionary & quick-translation panel shown next to the highlighted word. */
 @Composable
 fun WordPopup(
     viewModel: WordLookupViewModel,
@@ -225,11 +320,18 @@ fun WordPopup(
     onDismiss: () -> Unit,
     onTranslate: (String) -> Unit,
     onOpenDictionary: (String) -> Unit,
+    onHighlight: (() -> Unit)? = null,
+    onSearchWeb: ((String) -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val req = state.request ?: return
     val haptic = rememberHaptic()
+    val incognito = LocalIncognito.current
     val provider = remember(anchor) { NearAnchor(anchor, 24) }
+    var showTeach by remember(req.word) { mutableStateOf(false) }
+    var teachDraft by remember(req.word, state.translation, state.glossaryEntry?.translation) {
+        mutableStateOf(state.glossaryEntry?.translation ?: state.translation.orEmpty())
+    }
     state.pendingConsent?.let { consent ->
         CloudTranslationConsentDialog(
             request = consent,
@@ -238,55 +340,304 @@ fun WordPopup(
         )
     }
     GlassPopupWindow(popupPositionProvider = provider, onDismissRequest = onDismiss, properties = PopupProperties(focusable = true)) {
+        val colors = MaterialTheme.colorScheme
         Surface(
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
+            shape = RoundedCornerShape(24.dp),
+            color = colors.surfaceContainerHigh,
+            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.28f)),
             tonalElevation = 0.dp,
-            shadowElevation = 0.dp,
-            modifier = Modifier.widthIn(min = 260.dp, max = 380.dp).heightIn(max = 340.dp),
+            shadowElevation = 6.dp,
+            modifier = Modifier
+                .padding(horizontal = Dimens.m)
+                .widthIn(min = 280.dp, max = 384.dp)
+                .heightIn(max = 390.dp),
         ) {
-            Column(Modifier.padding(start = Dimens.l, end = Dimens.xs, top = Dimens.xs, bottom = Dimens.s)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.padding(top = Dimens.m, bottom = Dimens.xs)) {
+                // 1. Clean header: word + phonetic/POS on the left, calm icon actions on the right
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 18.dp, end = Dimens.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     val matched = (state.result as? UiState.Data)?.value?.matched
+                    val first = (state.result as? UiState.Data)?.value?.entries?.firstOrNull()
                     Column(Modifier.weight(1f)) {
-                        Text(matched ?: req.word, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        val first = (state.result as? UiState.Data)?.value?.entries?.firstOrNull()
+                        Text(
+                            matched ?: req.word,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                         val sub = listOfNotNull(first?.reading, first?.ipa?.let { "/$it/" }, first?.partOfSpeech).joinToString(" · ")
-                        if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        if (sub.isNotBlank()) {
+                            Text(
+                                sub,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
-                    GlassIconButton(onClick = viewModel::speak) { Icon(Icons.AutoMirrored.Filled.VolumeUp, stringResource(R.string.dict_speak)) }
-                    GlassIconButton(onClick = { haptic.perform(); viewModel.toggleSave() }) {
+                    IconButton(onClick = viewModel::speak) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.VolumeUp,
+                            stringResource(R.string.dict_speak),
+                            Modifier.size(20.dp),
+                            tint = colors.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(onClick = { haptic.perform(); viewModel.toggleSave() }) {
                         BookmarkAnimatedIcon(
                             bookmarked = state.savedId != null,
                             contentDescription = stringResource(if (state.savedId != null) R.string.dict_unsave else R.string.dict_save),
-                            tint = if (state.savedId != null) MaterialTheme.colorScheme.primary else androidx.compose.material3.LocalContentColor.current,
+                            tint = if (state.savedId != null) colors.primary else colors.onSurfaceVariant,
                         )
                     }
-                    GlassIconButton(onClick = onDismiss) { Icon(ActionIcons.Close, stringResource(app.yomu.core.ui.R.string.close)) }
+                    IconButton(onClick = onDismiss) {
+                        Icon(
+                            ActionIcons.Close,
+                            stringResource(UiR.string.close),
+                            Modifier.size(20.dp),
+                            tint = colors.onSurfaceVariant,
+                        )
+                    }
                 }
-                state.translation?.let {
-                    Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(end = Dimens.m, bottom = Dimens.xs))
+
+                // 2. Hero translation directly in typography (no heavy nested purple card)
+                if (state.translating || state.translation != null) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(start = 18.dp, end = 18.dp, top = Dimens.xs, bottom = Dimens.s),
+                    ) {
+                        if (state.translating && state.translation == null) {
+                            SkeletonBox(Modifier.fillMaxWidth(0.55f).height(18.dp))
+                        } else {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                SelectionContainer(Modifier.weight(1f)) {
+                                    Text(
+                                        state.translation.orEmpty(),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.primary,
+                                    )
+                                }
+                                IconButton(
+                                    onClick = viewModel::speakTranslation,
+                                    modifier = Modifier.size(32.dp),
+                                ) {
+                                    Icon(
+                                        Icons.AutoMirrored.Filled.VolumeUp,
+                                        stringResource(R.string.dict_speak),
+                                        Modifier.size(18.dp),
+                                        tint = colors.primary.copy(alpha = 0.85f),
+                                    )
+                                }
+                            }
+                            val meta = buildList {
+                                val from = state.translationFrom?.uppercase()
+                                val to = state.translationTo?.uppercase()
+                                if (from != null && to != null) add("$from → $to")
+                                state.translationEngine?.let { add(it) }
+                                if (state.glossaryEntry != null) add(stringResource(R.string.dict_tab_glossary))
+                            }.joinToString(" · ")
+                            if (meta.isNotBlank()) {
+                                Text(
+                                    meta,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
                 }
-                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(end = Dimens.m)) {
+
+                // 3. Optional inline Teach term row (compact, no bulky capsule button)
+                if (showTeach) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(start = 18.dp, end = Dimens.s, bottom = Dimens.s),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+                    ) {
+                        GlassTextField(
+                            value = teachDraft,
+                            onValueChange = { teachDraft = it },
+                            placeholder = { Text(stringResource(R.string.dict_teach_hint)) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(
+                            enabled = teachDraft.isNotBlank(),
+                            onClick = {
+                                haptic.perform()
+                                viewModel.saveToGlossary(teachDraft)
+                                showTeach = false
+                            },
+                        ) {
+                            Icon(
+                                ActionIcons.Check,
+                                stringResource(UiR.string.save),
+                                tint = if (teachDraft.isNotBlank()) colors.primary else colors.onSurfaceVariant.copy(alpha = 0.4f),
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(
+                    color = colors.outlineVariant.copy(alpha = 0.25f),
+                    modifier = Modifier.padding(horizontal = 18.dp),
+                )
+
+                // 4. Scrollable dictionary definitions (clean and uncluttered)
+                Column(
+                    Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 18.dp, vertical = Dimens.s),
+                ) {
                     when (val r = state.result) {
                         UiState.Loading -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             SkeletonBox(Modifier.fillMaxWidth(0.9f).height(14.dp))
                             SkeletonBox(Modifier.fillMaxWidth(0.6f).height(14.dp))
                         }
-                        UiState.Empty -> Text(stringResource(R.string.dict_not_found), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        is UiState.Error -> Text(app.yomu.core.ui.components.errorMessage(r.error), color = MaterialTheme.colorScheme.error)
+                        UiState.Empty -> {
+                            req.sentence?.takeIf { it.isNotBlank() && it.length > req.word.length + 4 }?.let { sentence ->
+                                val accentColor = colors.primary
+                                val highlighted = remember(sentence, req.word, accentColor) {
+                                    buildAnnotatedString {
+                                        val idx = sentence.indexOf(req.word, ignoreCase = true)
+                                        if (idx >= 0) {
+                                            append(sentence.substring(0, idx))
+                                            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = accentColor)) {
+                                                append(sentence.substring(idx, idx + req.word.length))
+                                            }
+                                            append(sentence.substring(idx + req.word.length))
+                                        } else {
+                                            append(sentence)
+                                        }
+                                    }
+                                }
+                                Text(
+                                    highlighted,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontStyle = FontStyle.Italic,
+                                    color = colors.onSurfaceVariant,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            } ?: if (state.translation == null && !state.translating) {
+                                Text(stringResource(R.string.dict_not_found), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                            } else Unit
+                        }
+                        is UiState.Error -> Text(app.yomu.core.ui.components.errorMessage(r.error), color = colors.error)
                         is UiState.Data -> r.value.entries.take(3).forEach { EntryBlock(it, compact = true) }
                     }
                 }
-                Row {
-                    YomuTextButton(onClick = { onTranslate(req.sentence?.takeIf { it.length < 600 } ?: req.word) }) {
-                        Icon(Icons.Default.Translate, null)
-                        Text(stringResource(if (req.sentence != null) R.string.dict_translate_sentence else R.string.dict_translate), Modifier.padding(start = 6.dp))
+
+                HorizontalDivider(
+                    color = colors.outlineVariant.copy(alpha = 0.25f),
+                    modifier = Modifier.padding(horizontal = 18.dp),
+                )
+
+                // 5. Single clean footer bar: primary "Translate" text button + uniform quick-action icons
+                val context = LocalContext.current
+                var copied by remember(req.word, state.translation) { mutableStateOf(false) }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = Dimens.s, end = Dimens.s, top = Dimens.xxs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    YomuTextButton(
+                        onClick = { onTranslate(req.sentence?.takeIf { it.length < 600 } ?: req.word) },
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = Dimens.xs),
+                    ) {
+                        Icon(Icons.Default.Translate, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            stringResource(R.string.dict_translate),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
-                    Spacer(Modifier.weight(1f))
-                    YomuTextButton(onClick = { onOpenDictionary(req.word) }) {
-                        Text(stringResource(R.string.dict_more))
-                        Icon(Icons.AutoMirrored.Filled.OpenInNew, null, Modifier.padding(start = 4.dp))
+                    IconButton(
+                        onClick = {
+                            val clipText = state.translation?.let { "${req.word} — $it" } ?: req.word
+                            val cm = context.getSystemService(ClipboardManager::class.java)
+                            val clip = ClipData.newPlainText(req.word, clipText).apply {
+                                if (incognito && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+                                }
+                            }
+                            cm?.setPrimaryClip(clip)
+                            haptic.perform()
+                            copied = true
+                        },
+                        modifier = Modifier.size(38.dp),
+                    ) {
+                        Icon(
+                            if (copied) Icons.Default.Check else Icons.Default.ContentCopy,
+                            stringResource(UiR.string.copy),
+                            Modifier.size(18.dp),
+                            tint = if (copied) colors.primary else colors.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(
+                        onClick = { showTeach = !showTeach },
+                        modifier = Modifier.size(38.dp),
+                    ) {
+                        Icon(
+                            Icons.Default.School,
+                            stringResource(R.string.dict_teach_term),
+                            Modifier.size(18.dp),
+                            tint = if (showTeach || state.glossaryEntry != null) colors.primary else colors.onSurfaceVariant,
+                        )
+                    }
+                    if (onHighlight != null) {
+                        IconButton(
+                            onClick = { haptic.perform(); onHighlight() },
+                            modifier = Modifier.size(38.dp),
+                        ) {
+                            Icon(
+                                Icons.Default.BorderColor,
+                                stringResource(R.string.dict_highlight),
+                                Modifier.size(18.dp),
+                                tint = colors.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    if (onSearchWeb != null) {
+                        IconButton(
+                            onClick = { onSearchWeb(req.word) },
+                            modifier = Modifier.size(38.dp),
+                        ) {
+                            Icon(
+                                Icons.Default.Search,
+                                stringResource(R.string.dict_web_search),
+                                Modifier.size(18.dp),
+                                tint = colors.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = { onOpenDictionary(req.word) },
+                        modifier = Modifier.size(38.dp),
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.OpenInNew,
+                            stringResource(R.string.dict_more),
+                            Modifier.size(18.dp),
+                            tint = colors.onSurfaceVariant,
+                        )
                     }
                 }
             }

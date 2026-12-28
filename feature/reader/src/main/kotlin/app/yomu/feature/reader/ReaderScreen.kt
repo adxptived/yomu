@@ -54,7 +54,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.ui.text.font.FontWeight
+import app.yomu.core.ui.components.ChipItem
+import app.yomu.core.ui.components.FilterChipsRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -322,13 +327,14 @@ fun ReaderScreen(
     val autoScroll by viewModel.autoScroll.collectAsStateWithLifecycle()
     val bilingual by viewModel.bilingualProgress.collectAsStateWithLifecycle()
     val ocrRunning by viewModel.ocrRunning.collectAsStateWithLifecycle()
+    val mangaTranslateProgress by viewModel.mangaTranslateProgress.collectAsStateWithLifecycle()
     val mangaAutoTranslate by viewModel.mangaAutoTranslate.collectAsStateWithLifecycle()
     val ocrLanguage by viewModel.ocrLanguage.collectAsStateWithLifecycle()
-    LaunchedEffect(mangaAutoTranslate, position.chapter, position.bookPage) {
+    val mangaVisibleRange = ((content as? UiState.Data)?.value as? ReaderContent.Manga)?.controller?.visibleRange
+    LaunchedEffect(mangaAutoTranslate, position.chapter, position.bookPage, mangaVisibleRange) {
         val manga = (content as? UiState.Data)?.value as? ReaderContent.Manga
         if (mangaAutoTranslate && manga != null) {
-            val ctrl = manga.controller
-            viewModel.translateMangaPage(ctrl.localPage, ctrl.chapter?.id ?: 0L, toggleIfCached = false)
+            viewModel.translateMangaVisibleAndAhead()
         }
     }
     val webSearch by viewModel.settings.webSearch.flow.collectAsStateWithLifecycle(WebSearchEngine.GOOGLE)
@@ -368,6 +374,7 @@ fun ReaderScreen(
     var bottomSliderBounds by remember { mutableStateOf<Rect?>(null) }
     var sideSliderBounds by remember { mutableStateOf<Rect?>(null) }
     var quickPanel by rememberSaveable { mutableStateOf(false) }
+    var showTranslationSettings by rememberSaveable { mutableStateOf(false) }
     var tapZonesDone by rememberSaveable { mutableStateOf(false) }
     // Opening the diagram from the menu bypasses the one-time hint.
     var tapZonesForced by rememberSaveable { mutableStateOf(false) }
@@ -434,6 +441,10 @@ fun ReaderScreen(
             if (data is ReaderContent.Manga) {
                 MoreAction(
                     Icons.Default.Translate,
+                    stringResource(R.string.reader_manga_translate_chapter),
+                ) { dismiss(); viewModel.translateMangaChapter() }
+                MoreAction(
+                    Icons.Default.Translate,
                     stringResource(if (mangaAutoTranslate) R.string.reader_manga_auto_translate_on else R.string.reader_manga_auto_translate),
                 ) { dismiss(); viewModel.toggleMangaAutoTranslate() }
                 MoreAction(
@@ -465,6 +476,7 @@ fun ReaderScreen(
                 dismiss(); onOpenDictionary("")
             }
             MoreAction(Icons.Outlined.Language, stringResource(R.string.reader_language_packs)) { dismiss(); onOpenPacks() }
+            MoreAction(Icons.Outlined.Tune, stringResource(R.string.reader_translation_settings)) { dismiss(); showTranslationSettings = true }
             if (viewModel.isOnline) {
                 MoreAction(Icons.Outlined.Language, stringResource(R.string.reader_open_browser)) {
                     dismiss(); viewModel.openCurrentChapterInBrowser()
@@ -724,9 +736,8 @@ fun ReaderScreen(
                 lookup = LookupRequest(sel.text, sel.sentence.ifBlank { null }, bookLang, viewModel.bookId.takeIf { it > 0 }, title,
                     Locator(chapter = sel.chapter, offset = sel.start, endOffset = sel.end, text = sel.text))
                 lookupAnchor = sel.anchor
-                viewModel.clearSelection()
             }
-            SelectionAction.TRANSLATE -> { viewModel.translateText.value = sel.text; viewModel.clearSelection() }
+            SelectionAction.TRANSLATE -> { viewModel.translateText.value = sel.text }
             SelectionAction.SAVE_WORD -> viewModel.saveSelectionAsWord()
             SelectionAction.COPY -> {
                 copyText(context, sel.text, sensitive = incognito)
@@ -1326,13 +1337,46 @@ fun ReaderScreen(
                             GlassIconButton(onClick = viewModel::stopAutoScroll) { Icon(Icons.Default.Stop, stringResource(R.string.reader_autoscroll_stop)) }
                         }
                     }
-                    if (ocrRunning) {
-                        MiniPill(
-                            Modifier.align(Alignment.CenterHorizontally),
-                            backdrop = backdrop,
-                            surfaceModifier = Modifier.paperPanel(paperPreview, CircleShape),
+                    AnimatedVisibility(
+                        visible = ocrRunning || mangaTranslateProgress != null,
+                        enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(180, easing = GlassEase)),
+                        exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(150, easing = GlassEase)),
+                        modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .padding(bottom = if (!chrome && data is ReaderContent.Manga) 44.dp else 0.dp),
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            tonalElevation = 0.dp,
+                            shadowElevation = 2.dp,
+                            modifier = Modifier.padding(Dimens.s),
                         ) {
-                            Text(stringResource(R.string.reader_ocr_running), Modifier.padding(horizontal = 16.dp, vertical = 12.dp), style = MaterialTheme.typography.labelLarge)
+                            Row(
+                                Modifier.padding(
+                                    start = 16.dp,
+                                    end = if (mangaTranslateProgress != null) 6.dp else 16.dp,
+                                    top = 8.dp,
+                                    bottom = 8.dp,
+                                ),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                ExpressiveLoadingIndicator(Modifier.size(16.dp))
+                                val prog = mangaTranslateProgress
+                                Text(
+                                    if (prog != null) stringResource(R.string.reader_manga_translating_chapter, prog.first, prog.second)
+                                    else stringResource(R.string.reader_ocr_running),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                if (prog != null) {
+                                    GlassIconButton(onClick = viewModel::cancelMangaChapterTranslation) {
+                                        Icon(ActionIcons.Close, stringResource(CoreR.string.close), Modifier.size(18.dp))
+                                    }
+                                }
+                            }
                         }
                     }
                     resumeFrom?.let { page ->
@@ -1545,7 +1589,7 @@ fun ReaderScreen(
         // ---------------------------------------------------------------- overlays
         val sel = selection
         var radialSelectionOverride by remember(sel?.text) { mutableStateOf(false) }
-        if (sel != null && noteFor == null) {
+        if (sel != null && noteFor == null && lookup == null && translateText == null) {
             val currentColor = sel.highlightId?.let { id -> highlights.firstOrNull { it.id == id }?.color }
             ReaderControlsTheme(onPaper = common.barsFollowPage, light = readingLight) {
                 SelectionMenu(
@@ -1623,9 +1667,20 @@ fun ReaderScreen(
         WordPopup(
             viewModel = wordVm,
             anchor = lookupAnchor,
-            onDismiss = { lookup = null },
+            onDismiss = { lookup = null; viewModel.clearSelection() },
             onTranslate = { lookup = null; viewModel.translateText.value = it },
-            onOpenDictionary = { lookup = null; onOpenDictionary(it) },
+            onOpenDictionary = { lookup = null; viewModel.clearSelection(); onOpenDictionary(it) },
+            onHighlight = if (selection != null && viewModel.bookId > 0) {
+                {
+                    viewModel.highlight(HighlightColor.YELLOW, HighlightStyle.HIGHLIGHT)
+                    lookup = null
+                }
+            } else null,
+            onSearchWeb = { query ->
+                lookup = null
+                viewModel.clearSelection()
+                Share.openUrl(context, webSearchUrl(query))
+            },
         )
     }
 
@@ -1637,10 +1692,92 @@ fun ReaderScreen(
             sourceLang = bookLang,
             bookId = viewModel.bookId.takeIf { it > 0 },
             retainHonorifics = retainHonorifics,
-            onDismiss = { viewModel.translateText.value = null },
+            onDismiss = { viewModel.translateText.value = null; viewModel.clearSelection() },
             onSaveWord = { term, translated, lang -> viewModel.saveWord(term, translated, lang) },
             onOpenPacks = onOpenPacks,
         )
+    }
+
+    if (showTranslationSettings) {
+        val trMode by viewModel.translationMode.collectAsStateWithLifecycle()
+        val trEngine by viewModel.onlineEngine.collectAsStateWithLifecycle()
+        val trTarget by viewModel.targetLanguage.collectAsStateWithLifecycle()
+        val trCtx by viewModel.translationContext.collectAsStateWithLifecycle()
+        var draftMode by remember(trMode) { mutableStateOf(trMode) }
+        var draftEngine by remember(trEngine) { mutableStateOf(trEngine) }
+        var draftTarget by remember(trTarget) { mutableStateOf(trTarget) }
+        var draftOcr by remember(ocrLanguage) { mutableStateOf(ocrLanguage) }
+        var draftCtx by remember(trCtx) { mutableStateOf(trCtx) }
+        YomuSheet(onDismiss = { showTranslationSettings = false }) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = Dimens.l, vertical = Dimens.s),
+                verticalArrangement = Arrangement.spacedBy(Dimens.m),
+            ) {
+                Text(
+                    stringResource(R.string.reader_translation_settings),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(stringResource(R.string.reader_tr_engine), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FilterChipsRow(
+                    listOf(
+                        ChipItem("Google", draftEngine == "google" && draftMode != app.yomu.domain.translation.TranslationMode.OFFLINE_ONLY, { draftEngine = "google"; draftMode = app.yomu.domain.translation.TranslationMode.ONLINE_ONLY }),
+                        ChipItem("DeepL", draftEngine == "deepl" && draftMode != app.yomu.domain.translation.TranslationMode.OFFLINE_ONLY, { draftEngine = "deepl"; draftMode = app.yomu.domain.translation.TranslationMode.ONLINE_ONLY }),
+                        ChipItem("LLM / AI", draftEngine == "llm" && draftMode != app.yomu.domain.translation.TranslationMode.OFFLINE_ONLY, { draftEngine = "llm"; draftMode = app.yomu.domain.translation.TranslationMode.ONLINE_ONLY }),
+                        ChipItem("ML Kit", draftMode == app.yomu.domain.translation.TranslationMode.OFFLINE_ONLY, { draftMode = app.yomu.domain.translation.TranslationMode.OFFLINE_ONLY }),
+                        ChipItem("Libre", draftEngine == "libre" && draftMode != app.yomu.domain.translation.TranslationMode.OFFLINE_ONLY, { draftEngine = "libre"; draftMode = app.yomu.domain.translation.TranslationMode.ONLINE_ONLY }),
+                    ),
+                    contentPadding = PaddingValues(0.dp),
+                )
+                Text(stringResource(R.string.reader_tr_target_lang), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FilterChipsRow(
+                    listOf("ru" to "Русский", "en" to "English", "uk" to "Українська", "de" to "Deutsch", "fr" to "Français", "es" to "Español", "ja" to "日本語").map { (code, name) ->
+                        ChipItem(name, draftTarget.equals(code, ignoreCase = true), { draftTarget = code })
+                    },
+                    contentPadding = PaddingValues(0.dp),
+                )
+                if (data is ReaderContent.Manga) {
+                    Text(stringResource(R.string.reader_manga_ocr_lang, draftOcr.uppercase()), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FilterChipsRow(
+                        listOf("ja" to "日本語", "zh" to "中文", "ko" to "한국어", "latin" to "Latin").map { (code, name) ->
+                            ChipItem(name, draftOcr == code, { draftOcr = code })
+                        },
+                        contentPadding = PaddingValues(0.dp),
+                    )
+                }
+                Text(stringResource(R.string.reader_tr_context_label), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                app.yomu.core.ui.components.GlassTextField(
+                    value = draftCtx,
+                    onValueChange = { draftCtx = it },
+                    placeholder = { Text(stringResource(R.string.reader_tr_context_hint)) },
+                    singleLine = false,
+                    minLines = 2,
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                app.yomu.core.ui.components.GlassButton(
+                    accent = true,
+                    onClick = {
+                        viewModel.updateTranslationSettings(
+                            mode = draftMode,
+                            engine = draftEngine,
+                            targetLang = draftTarget,
+                            ocrLang = draftOcr,
+                            contextNote = draftCtx,
+                            retranslateVisible = data is ReaderContent.Manga,
+                        )
+                        showTranslationSettings = false
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(if (data is ReaderContent.Manga) R.string.reader_tr_apply_retranslate else CoreR.string.save))
+                }
+                Spacer(Modifier.height(Dimens.m))
+            }
+        }
     }
 
     pendingConsent?.let { request ->

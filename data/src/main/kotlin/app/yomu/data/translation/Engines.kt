@@ -91,6 +91,7 @@ class MlKitEngine(private val context: Context) : TranslationEngine {
     override val isOffline = true
     private val modelDownloads = ModelDownloads()
     private val modelManager by lazy { RemoteModelManager.getInstance() }
+    private val languageIdentifier by lazy { LanguageIdentification.getClient() }
     @Volatile
     private var cachedModels: Pair<Long, Set<String>>? = null
 
@@ -159,8 +160,7 @@ class MlKitEngine(private val context: Context) : TranslationEngine {
     }
 
     override suspend fun detectLanguage(text: String): String? = try {
-        val identifier = LanguageIdentification.getClient()
-        sdkTask(identifier::close) { identifier.identifyLanguage(text.take(500)) }.awaitTask().takeIf { it != "und" }
+        languageIdentifier.identifyLanguage(text.take(500)).awaitTask().takeIf { it != "und" }
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {

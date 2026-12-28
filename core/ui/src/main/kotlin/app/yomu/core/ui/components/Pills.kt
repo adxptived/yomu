@@ -222,7 +222,15 @@ fun GlassPill(
 
 /** A rounded toolbar button with an icon and a label (Filter · Sort); [badge] > 0 shows a small counter. */
 @Composable
-fun ToolbarPill(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, badge: Int = 0, leading: (@Composable () -> Unit)? = null) {
+fun ToolbarPill(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    badge: Int = 0,
+    leading: (@Composable () -> Unit)? = null,
+    ellipsize: Boolean = true,
+) {
     val active = badge > 0
     GlassPill(
         onClick = onClick,
@@ -241,7 +249,14 @@ fun ToolbarPill(icon: ImageVector, label: String, onClick: () -> Unit, modifier:
             Box(iconMotion, contentAlignment = Alignment.Center) {
                 if (leading != null) leading() else Icon(icon, null, Modifier.size(18.dp))
             }
-            Text(label, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                label,
+                if (ellipsize) Modifier.weight(1f, fill = false) else Modifier,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
             if (active) {
                 val ink = LocalContentColor.current
                 Box(

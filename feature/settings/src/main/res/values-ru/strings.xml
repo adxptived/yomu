@@ -198,6 +198,7 @@
     <string name="set_pdf_write_annotations_sum">Их увидят и другие PDF-приложения. Yomu изменяет файлы, в том числе связанные, если может в них писать</string>
     <string name="set_ocr">Распознавание текста (OCR)</string>
     <string name="set_ocr_language">Язык текста в манге</string>
+    <string name="set_translation_context">Контекст и стиль перевода</string>
     <string name="set_ocr_latin">Латиница</string>
 
     <string name="set_selection">Выделение текста</string>
@@ -1075,7 +1076,7 @@
     <string name="set_recommendations">Рекомендации</string>
     <string name="set_recommendations_sum">Жанры, влияние оценок, скрытые книги и сброс</string>
     <string name="set_rec_enabled">Персональные рекомендации</string>
-    <string name="set_rec_enabled_sum">Подборка и «Поток» на вкладке «Рекомендации» в Каталоге</string>
+    <string name="set_rec_enabled_sum">Подборка и «Поток» на вкладке «Для вас» в Каталоге</string>
     <string name="set_rec_genres">Жанры и теги</string>
     <string name="set_rec_genres_summary">+%1$d · −%2$d</string>
     <string name="set_rec_genres_apply">Применить · +%1$d · −%2$d</string>

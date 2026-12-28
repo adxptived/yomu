@@ -256,6 +256,7 @@ private fun UpdateItem(updates: AppUpdates, version: String, timeFormat: String)
 fun UpdateDialog(release: ReleaseInfo, updates: AppUpdates) {
     val uri = LocalUriHandler.current
     val context = LocalContext.current
+    val updateState by updates.state.collectAsStateWithLifecycle()
     val notes = remember(release.notes) { ReleaseNotes.blocks(release.notes) }
     val mustAllow = remember {
         Build.VERSION.SDK_INT >= 26 && runCatching { !context.packageManager.canRequestPackageInstalls() }.getOrDefault(false)
@@ -400,6 +401,18 @@ fun UpdateDialog(release: ReleaseInfo, updates: AppUpdates) {
                                 Icon(
                                     Icons.AutoMirrored.Outlined.OpenInNew,
                                     contentDescription = stringResource(R.string.set_update_page),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        } else if (updateState is UpdateState.Checking) {
+                            ExpressiveLoadingIndicator(Modifier.size(20.dp))
+                        } else {
+                            GlassIconButton(
+                                onClick = updates::refreshMetadata,
+                            ) {
+                                Icon(
+                                    Icons.Outlined.RestartAlt,
+                                    contentDescription = stringResource(CoreR.string.retry),
                                     modifier = Modifier.size(18.dp),
                                 )
                             }

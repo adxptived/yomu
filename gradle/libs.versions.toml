@@ -33,8 +33,7 @@ jsoup = "1.23.2"
 timber = "5.0.1"
 mlkitTranslate = "17.0.3"
 mlkitLangId = "17.0.6"
-mlkitOcrLatin = "19.0.1"
-mlkitOcrCjk = "16.0.2"
+mlkitOcr = "16.0.1"
 pdfium = "1.0.35"
 junrar = "7.6.1"
 commonsCompress = "1.28.0"
@@ -146,10 +145,10 @@ timber = { module = "com.jakewharton.timber:timber", version.ref = "timber" }
 
 mlkit-translate = { module = "com.google.mlkit:translate", version.ref = "mlkitTranslate" }
 mlkit-language-id = { module = "com.google.mlkit:language-id", version.ref = "mlkitLangId" }
-mlkit-ocr-latin = { module = "com.google.android.gms:play-services-mlkit-text-recognition", version.ref = "mlkitOcrLatin" }
-mlkit-ocr-japanese = { module = "com.google.android.gms:play-services-mlkit-text-recognition-japanese", version.ref = "mlkitOcrCjk" }
-mlkit-ocr-chinese = { module = "com.google.android.gms:play-services-mlkit-text-recognition-chinese", version.ref = "mlkitOcrCjk" }
-mlkit-ocr-korean = { module = "com.google.android.gms:play-services-mlkit-text-recognition-korean", version.ref = "mlkitOcrCjk" }
+mlkit-ocr-latin = { module = "com.google.mlkit:text-recognition", version.ref = "mlkitOcr" }
+mlkit-ocr-japanese = { module = "com.google.mlkit:text-recognition-japanese", version.ref = "mlkitOcr" }
+mlkit-ocr-chinese = { module = "com.google.mlkit:text-recognition-chinese", version.ref = "mlkitOcr" }
+mlkit-ocr-korean = { module = "com.google.mlkit:text-recognition-korean", version.ref = "mlkitOcr" }
 
 pdfium = { module = "io.legere:pdfiumandroid", version.ref = "pdfium" }
 junrar = { module = "com.github.junrar:junrar", version.ref = "junrar" }

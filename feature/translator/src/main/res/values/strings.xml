@@ -50,6 +50,16 @@
     <string name="tr_show_more">Show more</string>
     <string name="tr_show_less">Show less</string>
     <string name="tr_add_glossary">Add to glossary</string>
+    <string name="tr_context_active">Context</string>
+    <string name="tr_glossary_count">%1$d terms</string>
+    <string name="tr_context_title">Translation context &amp; style</string>
+    <string name="tr_context_hint">Genre, tone, character gender or style notes…</string>
+    <string name="tr_context_clear">Clear</string>
+    <string name="tr_teach_term_hint">Original term or name</string>
+    <string name="tr_teach_translation_hint">Preferred translation</string>
+    <string name="tr_retranslate">Retranslate</string>
+    <string name="tr_context_chip">Context</string>
+    <string name="tr_teach_chip">Teach</string>
     <string name="tr_offline_ready">Offline</string>
     <string name="packs_search">Search languages</string>
     <string name="packs_recommended">Recommended</string>

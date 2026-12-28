@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -33,6 +32,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -105,11 +107,50 @@ internal fun languagesSummary(langs: Set<String>): String = when {
     else -> pluralStringResource(R.plurals.source_filter_languages, langs.size, langs.size)
 }
 
+/** Keep labels intact and share spare width within each line, including a lone last action. */
+@Composable
+private fun SourceActionRows(modifier: Modifier, content: @Composable () -> Unit) {
+    val spacing = Dimens.s
+    Layout(content = content, modifier = modifier) { actions, constraints ->
+        val gap = spacing.roundToPx()
+        val width = constraints.maxWidth
+        val widths = actions.map { it.maxIntrinsicWidth(Constraints.Infinity).coerceAtMost(width) }
+        val rows = mutableListOf<List<Placeable>>()
+        var start = 0
+        while (start < actions.size) {
+            var end = start + 1
+            var used = widths[start]
+            while (end < actions.size && used + gap + widths[end] <= width) {
+                used += gap + widths[end++]
+            }
+            var spare = width - used
+            rows += (start until end).map { index ->
+                val extra = spare / (end - index)
+                spare -= extra
+                actions[index].measure(Constraints.fixedWidth(widths[index] + extra))
+            }
+            start = end
+        }
+        val heights = rows.map { row -> row.maxOf { it.height } }
+        val rowGap = gap / 2
+        layout(width, heights.sum() + rowGap * (rows.size - 1).coerceAtLeast(0)) {
+            var y = 0
+            rows.forEachIndexed { index, row ->
+                var x = 0
+                row.forEach { action ->
+                    action.placeRelative(x, y + (heights[index] - action.height) / 2)
+                    x += action.width + gap
+                }
+                y += heights[index] + rowGap
+            }
+        }
+    }
+}
+
 /**
  * The bar over the source list: Filters (with the number of active filters), Languages, then every
  * active filter as a chip that removes it. The count excludes results unrelated to the current search.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SourceFilterBar(
     filter: SourceListFilter,
@@ -130,12 +171,9 @@ internal fun SourceFilterBar(
         Row(
             Modifier.fillMaxWidth().padding(start = Dimens.l, end = if (layoutAction == null) Dimens.l else Dimens.m),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
         ) {
-            FlowRow(
-                Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
-                verticalArrangement = Arrangement.spacedBy(Dimens.xs),
-            ) {
+            SourceActionRows(Modifier.weight(1f)) {
                 quickAction?.invoke()
                 if (!compact) ToolbarPill(
                     icon = Icons.Filled.FilterList,
@@ -144,7 +182,12 @@ internal fun SourceFilterBar(
                     badge = filter.activeCount,
                     leading = { FilterAdjustIcon(active = filter.activeCount > 0, modifier = Modifier.size(18.dp)) },
                 )
-                ToolbarPill(Icons.Filled.Translate, languagesSummary(langs), onClick = onOpenLanguages, badge = if (allLanguages || langs.size == 1) 0 else langs.size)
+                ToolbarPill(
+                    Icons.Filled.Translate,
+                    languagesSummary(langs),
+                    onClick = onOpenLanguages,
+                    badge = if (allLanguages || langs.size == 1) 0 else langs.size,
+                )
                 if (compact && (listing.excludedCount > 0 || listing.showingExcluded)) {
                     ToolbarPill(
                         icon = if (listing.showingExcluded) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,

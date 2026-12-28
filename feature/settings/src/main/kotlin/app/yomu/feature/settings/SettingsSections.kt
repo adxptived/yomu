@@ -1163,6 +1163,7 @@ internal fun ColumnScope.TranslationSection(vm: SettingsViewModel, links: Settin
         ChoicePref(vm, s.ocrLanguage, R.string.set_ocr_language, listOf(
             "ja" to "日本語", "zh" to "中文", "ko" to "한국어", "latin" to stringResource(R.string.set_ocr_latin),
         ))
+        TextPref(vm, s.translationContext, R.string.set_translation_context, multiline = true)
     }
     when (engine) {
         "deepl" -> SettingsCard {
