@@ -97,6 +97,7 @@ import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.yomu.core.ui.R
 import app.yomu.core.ui.theme.Dimens
 import dev.chrisbanes.haze.HazeState
@@ -439,18 +440,41 @@ private fun NavBarItems(
                 }
                 if (!iconsOnly) {
                     val emphasis = animateMotionFloat(if (chosen) 1f else 0f, "dock-label")
+                    val maxFont = labelStyle.fontSize
+                    val minFont = if (showLabels) 9.sp else 8.5.sp
+                    var fontSize by remember(item.label, labelStyle) { mutableStateOf(maxFont) }
+                    var tightSpacing by remember(item.label, labelStyle) { mutableStateOf(false) }
                     Text(
                         item.label,
-                        style = labelStyle,
+                        style = labelStyle.copy(
+                            fontSize = fontSize,
+                            letterSpacing = if (tightSpacing) 0.sp else labelStyle.letterSpacing,
+                        ),
                         color = selectedInk,
                         maxLines = if (showLabels) 2 else 1,
+                        softWrap = showLabels,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.clearAndSetSemantics {}.graphicsLayer {
-                            val t = emphasis.value
-                            alpha = .63f + .37f * t
-                            translationY = -1.5.dp.toPx() * 4f * t * (1f - t)
+                        onTextLayout = { result ->
+                            val overflows = result.didOverflowWidth ||
+                                result.hasVisualOverflow ||
+                                (result.lineCount > 0 && result.isLineEllipsized(result.lineCount - 1))
+                            if (overflows) {
+                                if (!tightSpacing && labelStyle.letterSpacing > 0.sp) {
+                                    tightSpacing = true
+                                } else if (fontSize > minFont) {
+                                    fontSize = (fontSize.value - 0.5f).coerceAtLeast(minFont.value).sp
+                                }
+                            }
                         },
+                        modifier = Modifier
+                            .padding(horizontal = 1.dp)
+                            .clearAndSetSemantics {}
+                            .graphicsLayer {
+                                val t = emphasis.value
+                                alpha = .63f + .37f * t
+                                translationY = -1.5.dp.toPx() * 4f * t * (1f - t)
+                            },
                     )
                 }
             }
