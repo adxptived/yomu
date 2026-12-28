@@ -552,7 +552,7 @@
     <string name="rs_font_current">Fuente: %1$s</string>
     <string name="rs_font_pick_title">Fuente del libro</string>
     <string name="rs_font_search">Buscar una fuente</string>
-    <string name="rs_font_sample">Aa Бб 123</string>
+    <string name="rs_font_sample">Aa Ññ 123</string>
     <string name="rs_font_imported">Fuente «%1$s» añadida</string>
     <string name="rs_font_import_failed">No se pudo añadir la fuente: el archivo no parece ser una fuente</string>
     <string name="rs_font_delete">Eliminar fuente %1$s</string>

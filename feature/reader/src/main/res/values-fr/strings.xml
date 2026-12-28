@@ -552,7 +552,7 @@
     <string name="rs_font_current">Police : %1$s</string>
     <string name="rs_font_pick_title">Police du livre</string>
     <string name="rs_font_search">Rechercher une police</string>
-    <string name="rs_font_sample">Aa Бб 123</string>
+    <string name="rs_font_sample">Aa Éé 123</string>
     <string name="rs_font_imported">Police « %1$s » ajoutée</string>
     <string name="rs_font_import_failed">Impossible d\'ajouter la police : le fichier ne semble pas être une police valide</string>
     <string name="rs_font_delete">Supprimer la police %1$s</string>

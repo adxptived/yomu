@@ -103,7 +103,7 @@
     <string name="sources_guide_auto_title">Am schnellsten: beliebigen Link einfügen</string>
     <string name="sources_guide_auto_body">Behalte in Quellen „Automatisch“ ausgewählt und füge eine beliebige URL ein. Yomu erkennt automatisch OPDS-Kataloge, RSS-Podcasts, Audiobookshelf-Server, Katalogpakete, Manga-Repos und Novel-Plugin-Repos.</string>
     <string name="sources_guide_group_books_audio">Bücher &amp; Audio</string>
-    <string name="sources_guide_group_manga_novels">Manga &amp; Novels</string>
+    <string name="sources_guide_group_manga_novels">Manga &amp; Romane</string>
     <string name="sources_guide_local_title">Lokale Dateien, Ordner &amp; Teilen</string>
     <string name="sources_guide_local_body">Tippe auf das Ordnersymbol neben Quellenlink (oder Importieren in der Bibliothek), um einen Ordner oder Dateien zu wählen. Du kannst Bücher und Audiodateien auch aus anderen Apps per Teilen → Yomu senden.</string>
     <string name="sources_guide_local_example">EPUB · FB2 · PDF · DJVU · CBZ · MP3 · M4B · FLAC · WAV</string>

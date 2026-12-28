@@ -208,7 +208,7 @@
     <string name="rec_guide_local_badge">100% sur votre appareil</string>
     <string name="rec_guide_local_body">Yomu crée votre profil de goûts localement. Votre historique de lecture, vos notes et vos préférences ne quittent jamais votre appareil.</string>
     <string name="rec_guide_section_signals">Ce qui façonne vos suggestions</string>
-    <string name="rec_guide_signal_genres_title">Genres &amp; tags (+ / −)</string>
+    <string name="rec_guide_signal_genres_title">Genres et tags (+ / −)</string>
     <string name="rec_guide_signal_genres_body">Les genres aimés mènent votre flux. Les tags exclus sont strictement masqués avant tout calcul de score.</string>
     <string name="rec_guide_signal_ratings_title">Notes, tiers &amp; « Plus comme ça »</string>
     <string name="rec_guide_signal_ratings_body">Les bonnes notes, les meilleurs tiers et les titres aimés apprennent vos goûts à Yomu ; les notes basses et les abandons éloignent les suggestions similaires.</string>

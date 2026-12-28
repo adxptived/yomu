@@ -1082,9 +1082,9 @@
     <string name="rec_close">Fermer</string>
     <string name="rec_undo">Annuler</string>
     <string name="rec_configure">Configurer</string>
-    <string name="rec_genres_tags">Genres &amp; tags</string>
+    <string name="rec_genres_tags">Genres et tags</string>
     <string name="rec_genres_short">Genres</string>
-    <string name="rec_genres_tags_excluded_badge">Genres &amp; tags · −%1$d</string>
+    <string name="rec_genres_tags_excluded_badge">Genres et tags · −%1$d</string>
     <string name="rec_genres_search_hint">Trouver un genre ou un tag</string>
     <string name="rec_genres_tab_liked">Aimés</string>
     <string name="rec_genres_tab_excluded">Exclus</string>
