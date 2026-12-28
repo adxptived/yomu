@@ -33,4 +33,22 @@ class SettingsSearchTest {
         )
         assertEquals(listOf("Crop margins automatically"), filterSettings(withAliases, "поля pdf").map { it.title })
     }
+
+    @Test fun aliasesSupportGermanFrenchAndSpanishQueries() {
+        val backup = SettingsSearchEntry(
+            SettingsSection.BACKUP, "Backup", "Backup", null, anchor = "Backup",
+            keywords = SEARCH_ALIASES.getValue("set_backup"),
+        )
+        val tts = SettingsSearchEntry(
+            SettingsSection.READER, "Reader", "Read aloud", null, anchor = "Read aloud",
+            keywords = SEARCH_ALIASES.getValue("set_tts"),
+        )
+        val entries = listOf(backup, tts)
+        assertEquals(listOf("Backup"), filterSettings(entries, "sicherung").map { it.title })
+        assertEquals(listOf("Backup"), filterSettings(entries, "sauvegarde").map { it.title })
+        assertEquals(listOf("Backup"), filterSettings(entries, "respaldo").map { it.title })
+        assertEquals(listOf("Read aloud"), filterSettings(entries, "vorlesen").map { it.title })
+        assertEquals(listOf("Read aloud"), filterSettings(entries, "synthèse vocale").map { it.title })
+        assertEquals(listOf("Read aloud"), filterSettings(entries, "leer en voz alta").map { it.title })
+    }
 }
