@@ -47,6 +47,10 @@ jobs:
       - name: EPUB navigation and text anchors
         run: node --test feature/reader-epub/src/test/js/*.test.cjs
 
+      - name: Verify localizations and Fastlane metadata
+        if: matrix.java == 21
+        run: python3 tools/check_l10n.py
+
       - name: Unit and Robolectric tests (records review screenshots)
         run: ./gradlew testDebugUnitTest :domain:test :sources:opds:test :sources:mangadex:test :sources:novels:test -Proborazzi.test.record=true --no-parallel
 

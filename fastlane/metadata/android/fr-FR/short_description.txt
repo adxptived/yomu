@@ -1,0 +1,1 @@
+Lecteur open-source de livres, manga, romans et livres audio avec dictionnaires

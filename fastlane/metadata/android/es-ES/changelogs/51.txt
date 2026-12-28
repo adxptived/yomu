@@ -1,0 +1,4 @@
+- Nueva pestaña Para ti en el Catálogo con recomendaciones privadas en el dispositivo.
+- Traducción renovada, traducción automática de manga y OCR Vision, además de Palabras mejorado, exportación a Anki y repaso en 4 niveles.
+- Lectura y edición de Markdown con vista previa y exportación, más soporte para RTF, ODT y CBT.
+- Modo Ahorro de datos, reproductor de audiolibros rediseñado, inicio y desplazamiento más rápidos, y descargas más fiables.

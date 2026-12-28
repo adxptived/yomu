@@ -1,0 +1,4 @@
+- Nouvel onglet Pour vous dans le Catalogue avec des recommandations locales et privées.
+- Traduction repensée, traduction auto des manga et OCR Vision, plus onglet Mots amélioré, export Anki et révision à 4 niveaux.
+- Lecture et édition Markdown avec aperçu et export, plus prise en charge de RTF, ODT et CBT.
+- Économiseur de données, lecteur de livres audio repensé, démarrage et défilement plus fluides, et téléchargements plus fiables.

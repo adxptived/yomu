@@ -1,0 +1,4 @@
+- Neuer Tab „Für dich“ im Katalog mit privaten On-Device-Empfehlungen und Filtern.
+- Überarbeitete Übersetzung, automatische Manga-Übersetzung & Vision-OCR sowie verbesserter Wörter-Tab, Anki-Export und 4-stufige Wiederholung.
+- Markdown lesen und bearbeiten mit Vorschau und Export sowie neue Unterstützung für RTF, ODT und CBT.
+- Datensparmodus, neu gestalteter Hörbuch-Player, schnellerer Start und flüssigeres Scrollen sowie zuverlässigere Downloads.

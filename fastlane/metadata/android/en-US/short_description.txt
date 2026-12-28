@@ -1,1 +1,1 @@
-Open-source reader for books, manga, novels & audiobooks with offline dictionaries
+Open-source reader for books, manga, novels, audiobooks & offline dictionaries

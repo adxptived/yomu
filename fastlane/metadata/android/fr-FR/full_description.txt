@@ -1,0 +1,25 @@
+<p><b>Yomu</b> (読む, « lire ») est un lecteur Android gratuit et open-source pour livres, PDF, BD, manga, light novels et livres audio — conçu avec Jetpack Compose et un design Material 3 translucide (Yomu Glass). Sans compte, sans publicité, sans télémétrie.</p>
+
+<p><b>Livres, Manga, Romans &amp; Livres audio</b></p>
+<ul>
+<li>EPUB, PDF (rognage des marges, réagencement multi-colonnes, surlignages enregistrés dans le fichier), FB2, MOBI/AZW3, DOCX (avec mode page A4), TXT, HTML, CBZ/CBR/CB7 et dossiers d'images</li>
+<li>Étagères intelligentes, notes personnalisées et tier lists, roue d'actions par appui long, profil E-ink et 5 widgets d'écran d'accueil</li>
+<li>Livres audio &amp; podcasts : lecteur guidé par la couverture, synchronisation bidirectionnelle avec <b>Audiobookshelf</b>, RSS/podcasts, audio/vidéo YouTube, ReplayGain, retour arrière adaptatif et téléchargements hors ligne</li>
+</ul>
+
+<p><b>Dictionnaires, Traduction &amp; OCR Manga</b></p>
+<ul>
+<li>Recherche hors ligne instantanée avec les dictionnaires StarDict, DSL, JMdict et Wiktionary</li>
+<li>Traduisez des mots, des pages ou des livres entiers (et créez des EPUB bilingues) via ML Kit sur l'appareil, Google, DeepL, LibreTranslate ou tout LLM compatible OpenAI</li>
+<li>OCR et mise en page des bulles de manga, cartes de révision espacée SM-2, export Anki/CSV et notes Markdown (Obsidian &amp; Readwise)</li>
+</ul>
+
+<p><b>Sources, Téléchargements hors ligne, Suivi &amp; Synchronisation</b></p>
+<ul>
+<li>Sources intégrées (MangaDex, MANGA Plus, Webtoons, GlobalComix, AComics, RanobeLib, NovelBin, Gutenberg, Standard Ebooks, LibriVox, YouTube), dépôts d'extensions <b>Mihon/Tachiyomi</b>, plugins JS <b>LNReader</b>, OPDS (Calibre/Kavita/Komga) et packs de catalogue JSON</li>
+<li>Téléchargements hors ligne avec file d'attente en arrière-plan, téléchargement automatique des nouveaux chapitres, préchargement pendant la lecture, empaquetage CBZ, mode Wi-Fi uniquement et suppression automatique après lecture</li>
+<li>Recherche globale, migration de titres entre sources en conservant la progression, import direct de sauvegardes <b>Mihon (.tachibk) &amp; Kotatsu</b>, et suivi automatique avec <b>AniList, MyAnimeList, Shikimori, Kitsu et MangaUpdates</b></li>
+<li>Synchronisation multi-appareils via WebDAV, dépôt GitHub privé, Dropbox, OneDrive ou dossier partagé avec résolution des conflits, plus un éditeur EPUB &amp; Manga intégré</li>
+</ul>
+
+<p>Remarque : la traduction hors ligne optionnelle, la détection de langue et l'OCR manga utilisent Google ML Kit (nécessite Google Play Services). Les dictionnaires hors ligne et toutes les autres fonctionnalités fonctionnent sans.</p>
