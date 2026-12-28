@@ -57,8 +57,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
@@ -572,35 +570,16 @@ private fun PdfPage(
     var overlay by remember(controller, index) { mutableStateOf<List<Pair<RectF, Color>>>(emptyList()) }
     var hlRects by remember(controller, index) { mutableStateOf<List<Pair<Highlight, List<RectF>>>>(emptyList()) }
     val settings = controller.settings
-    val imageFilter = remember(settings.night, settings.contrast, settings.grayscale) {
-        if (!settings.night && settings.contrast == 1f && !settings.grayscale) {
-            null
-        } else {
-            ColorFilter.colorMatrix(
-                ColorMatrix().apply {
-                    if (settings.grayscale) setToSaturation(0f)
-                    if (settings.night) {
-                        // GPU night mode: soft dark paper (#121212) and readable off-white text (#DCDCDC) with 0ms CPU overhead.
-                        val invScale = -(220f - 18f) / 255f
-                        timesAssign(
-                            ColorMatrix(
-                                floatArrayOf(
-                                    invScale, 0f, 0f, 0f, 220f,
-                                    0f, invScale, 0f, 0f, 220f,
-                                    0f, 0f, invScale, 0f, 220f,
-                                    0f, 0f, 0f, 1f, 0f,
-                                ),
-                            ),
-                        )
-                    }
-                    val c = settings.contrast
-                    if (c != 1f) {
-                        val t = (1f - c) * 127.5f
-                        timesAssign(ColorMatrix(floatArrayOf(c, 0f, 0f, 0f, t, 0f, c, 0f, 0f, t, 0f, 0f, c, 0f, t, 0f, 0f, 0f, 1f, 0f)))
-                    }
-                },
-            )
-        }
+    val smartNightEffect = remember(settings.night, settings.grayscale) {
+        if (settings.night && !settings.grayscale) createSmartPdfNightRenderEffect() else null
+    }
+    val imageFilter = remember(settings.night, settings.contrast, settings.grayscale, smartNightEffect) {
+        buildPdfColorFilter(
+            night = settings.night,
+            contrast = settings.contrast,
+            grayscale = settings.grayscale,
+            useSmartShader = smartNightEffect != null,
+        )
     }
     val renderKey = settings.renderKey
     LaunchedEffect(controller, index, renderKey.crop) { ratio = controller.ratio(index) }
@@ -773,7 +752,15 @@ private fun PdfPage(
     ) {
         val bmp = bitmap
         if (bmp != null) {
-            Image(bmp, contentDescription = null, contentScale = ContentScale.FillBounds, colorFilter = imageFilter, modifier = Modifier.fillMaxSize())
+            Image(
+                bmp,
+                contentDescription = null,
+                contentScale = ContentScale.FillBounds,
+                colorFilter = imageFilter,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .let { m -> if (smartNightEffect != null) m.graphicsLayer { renderEffect = smartNightEffect } else m },
+            )
         } else {
             Text("${index + 1}", color = Color.Gray, modifier = Modifier.align(Alignment.Center))
         }
