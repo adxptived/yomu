@@ -31,7 +31,6 @@ import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -195,7 +194,7 @@ fun TranslationSheet(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.weight(1f),
                             )
-                            IconButton(
+                            GlassIconButton(
                                 onClick = {
                                     viewModel.speaker.speak(state.source, state.from ?: (state.result as? UiState.Data)?.value?.from)
                                 },
@@ -208,7 +207,7 @@ fun TranslationSheet(
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            IconButton(
+                            GlassIconButton(
                                 onClick = {
                                     if (editingSource) {
                                         editingSource = false

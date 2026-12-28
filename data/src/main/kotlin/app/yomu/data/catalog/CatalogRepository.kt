@@ -265,6 +265,7 @@ class CatalogRepository(
                     durationMs = elapsed,
                     extensionPkg = extPkg,
                 )
+                @Suppress("InstanceOfCheckForException")
                 if (e is AppError) {
                     throw e.withDiagnostic(ctx)
                 }
@@ -1620,11 +1621,13 @@ class OnlinePageSource(
                 if (source is MangaDexSource && page.imageUrl != null) {
                     source.reportAtHome(page.imageUrl!!, success = true, bytes = out.length(), durationMs = android.os.SystemClock.elapsedRealtime() - startMs)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Throwable) {
-                if (e is CancellationException) throw e
                 if (source is MangaDexSource && page.imageUrl != null) {
                     source.reportAtHome(page.imageUrl!!, success = false, bytes = 0L, durationMs = android.os.SystemClock.elapsedRealtime() - startMs)
                 }
+                @Suppress("InstanceOfCheckForException")
                 val isExpiredOrNodeFail = (e is app.yomu.source.HttpStatusException && e.code in setOf(403, 404, 410)) ||
                     (source is MangaDexSource && e is java.io.IOException)
                 val refresher = refreshPages

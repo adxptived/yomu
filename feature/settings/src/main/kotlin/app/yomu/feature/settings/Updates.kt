@@ -130,13 +130,17 @@ object UpdateChecker {
         releasePage: String,
         abis: List<String>,
         timeoutMs: Int = TIMEOUT_MS,
+        downloadBase: String = "${ProjectLinks.RELEASES_URL}/download",
     ): UpdateCheckOutcome =
         withContext(Dispatchers.IO) {
             try {
                 try {
                     latestFromApi(api, abis, timeoutMs)
-                } catch (io: IOException) {
-                    if (io is UpdateCheckAccessException || io is UpdateReleaseFormatException) throw io
+                } catch (access: UpdateCheckAccessException) {
+                    throw access
+                } catch (format: UpdateReleaseFormatException) {
+                    throw format
+                } catch (_: IOException) {
                     // One quick retry for transient mobile/VPN connection hiccups.
                     kotlinx.coroutines.delay(500)
                     latestFromApi(api, abis, timeoutMs)
@@ -144,7 +148,7 @@ object UpdateChecker {
             } catch (error: UpdateCheckAccessException) {
                 if (error.code != HttpURLConnection.HTTP_FORBIDDEN && error.code != 429) throw error
                 val release = try {
-                    latestFromPage(releasePage, abis, timeoutMs)
+                    latestFromPage(releasePage, abis, timeoutMs, downloadBase)
                 } catch (fallbackError: IOException) {
                     error.addSuppressed(fallbackError)
                     null
@@ -179,7 +183,7 @@ object UpdateChecker {
      * When the GitHub REST API is rate-limited (common on shared VPN IPs), we still resolve the device APK and
      * checksum URL directly from the public `SHA256SUMS.txt` asset so in-app download remains available.
      */
-    private fun latestFromPage(url: String, abis: List<String>, timeoutMs: Int): ReleaseInfo? {
+    private fun latestFromPage(url: String, abis: List<String>, timeoutMs: Int, downloadBase: String): ReleaseInfo? {
         val c = connection(url, timeoutMs).apply { instanceFollowRedirects = false }
         val (version, location) = try {
             if (c.responseCode !in 300..399) return null
@@ -192,7 +196,7 @@ object UpdateChecker {
         } finally {
             c.disconnect()
         }
-        val baseDownload = "${ProjectLinks.RELEASES_URL}/download/v$version"
+        val baseDownload = "${downloadBase.trimEnd('/')}/v$version"
         val checksumsUrl = "$baseDownload/$CHECKSUMS"
         val resolvedApk = runCatching {
             val sumsText = fetchChecksumsText(checksumsUrl, timeoutMs) ?: return@runCatching null

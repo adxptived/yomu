@@ -144,19 +144,14 @@ class MlKitEngine(private val context: Context) : TranslationEngine {
                 )
             }.also { it.inFlight++ }
         }
-        return try {
-            val task = entry.client.translate(text)
-            task.addOnCompleteListener({ it.run() }) {
-                synchronized(translatorCache) {
-                    entry.inFlight--
-                    if (entry.evicted && entry.inFlight <= 0) runCatching { entry.client.close() }
-                }
+        val task = entry.client.translate(text)
+        task.addOnCompleteListener({ it.run() }) {
+            synchronized(translatorCache) {
+                entry.inFlight--
+                if (entry.evicted && entry.inFlight <= 0) runCatching { entry.client.close() }
             }
-            task.awaitTask()
-        } catch (t: Throwable) {
-            if (t !is CancellationException) throw t
-            throw t
         }
+        return task.awaitTask()
     }
 
     override suspend fun detectLanguage(text: String): String? = try {

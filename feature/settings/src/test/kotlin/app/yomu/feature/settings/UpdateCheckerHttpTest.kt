@@ -17,7 +17,15 @@ class UpdateCheckerHttpTest {
             withServer { server ->
                 server.enqueue(MockResponse.Builder().code(status).build())
                 server.enqueue(MockResponse.Builder().code(302).setHeader("Location", "${ProjectLinks.RELEASES_URL}/tag/v2.18.0").build())
-                val outcome = runBlocking { UpdateChecker.check(server.url("/api").toString(), server.url("/latest").toString(), listOf("arm64-v8a")) }
+                server.enqueue(MockResponse.Builder().code(404).build())
+                val outcome = runBlocking {
+                    UpdateChecker.check(
+                        server.url("/api").toString(),
+                        server.url("/latest").toString(),
+                        listOf("arm64-v8a"),
+                        downloadBase = server.url("/download").toString(),
+                    )
+                }
                 val release = requireNotNull(outcome.release)
                 assertEquals("2.18.0", release.version)
                 assertEquals("${ProjectLinks.RELEASES_URL}/tag/v2.18.0", release.pageUrl)
@@ -83,7 +91,15 @@ class UpdateCheckerHttpTest {
         withServer { server ->
             server.enqueue(MockResponse.Builder().code(403).setHeader("Retry-After", "7").build())
             server.enqueue(MockResponse.Builder().code(302).setHeader("Location", "${ProjectLinks.RELEASES_URL}/tag/v2.18.0").build())
-            val outcome = runBlocking { UpdateChecker.check(server.url("/api").toString(), server.url("/latest").toString(), listOf("arm64-v8a")) }
+            server.enqueue(MockResponse.Builder().code(404).build())
+            val outcome = runBlocking {
+                UpdateChecker.check(
+                    server.url("/api").toString(),
+                    server.url("/latest").toString(),
+                    listOf("arm64-v8a"),
+                    downloadBase = server.url("/download").toString(),
+                )
+            }
             assertEquals(7_000L, outcome.retryAfterMs)
         }
     }

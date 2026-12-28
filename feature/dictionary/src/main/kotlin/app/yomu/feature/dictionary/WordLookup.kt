@@ -32,7 +32,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -382,7 +381,7 @@ fun WordPopup(
                             )
                         }
                     }
-                    IconButton(onClick = viewModel::speak) {
+                    GlassIconButton(onClick = viewModel::speak) {
                         Icon(
                             Icons.AutoMirrored.Filled.VolumeUp,
                             stringResource(R.string.dict_speak),
@@ -390,14 +389,14 @@ fun WordPopup(
                             tint = colors.onSurfaceVariant,
                         )
                     }
-                    IconButton(onClick = { haptic.perform(); viewModel.toggleSave() }) {
+                    GlassIconButton(onClick = { haptic.perform(); viewModel.toggleSave() }) {
                         BookmarkAnimatedIcon(
                             bookmarked = state.savedId != null,
                             contentDescription = stringResource(if (state.savedId != null) R.string.dict_unsave else R.string.dict_save),
                             tint = if (state.savedId != null) colors.primary else colors.onSurfaceVariant,
                         )
                     }
-                    IconButton(onClick = onDismiss) {
+                    GlassIconButton(onClick = onDismiss) {
                         Icon(
                             ActionIcons.Close,
                             stringResource(UiR.string.close),
@@ -426,7 +425,7 @@ fun WordPopup(
                                         color = colors.primary,
                                     )
                                 }
-                                IconButton(
+                                GlassIconButton(
                                     onClick = viewModel::speakTranslation,
                                     modifier = Modifier.size(32.dp),
                                 ) {
@@ -474,7 +473,7 @@ fun WordPopup(
                             singleLine = true,
                             modifier = Modifier.weight(1f),
                         )
-                        IconButton(
+                        GlassIconButton(
                             enabled = teachDraft.isNotBlank(),
                             onClick = {
                                 haptic.perform()
@@ -569,7 +568,7 @@ fun WordPopup(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    IconButton(
+                    GlassIconButton(
                         onClick = {
                             val clipText = state.translation?.let { "${req.word} — $it" } ?: req.word
                             val cm = context.getSystemService(ClipboardManager::class.java)
@@ -591,7 +590,7 @@ fun WordPopup(
                             tint = if (copied) colors.primary else colors.onSurfaceVariant,
                         )
                     }
-                    IconButton(
+                    GlassIconButton(
                         onClick = { showTeach = !showTeach },
                         modifier = Modifier.size(38.dp),
                     ) {
@@ -603,7 +602,7 @@ fun WordPopup(
                         )
                     }
                     if (onHighlight != null) {
-                        IconButton(
+                        GlassIconButton(
                             onClick = { haptic.perform(); onHighlight() },
                             modifier = Modifier.size(38.dp),
                         ) {
@@ -616,7 +615,7 @@ fun WordPopup(
                         }
                     }
                     if (onSearchWeb != null) {
-                        IconButton(
+                        GlassIconButton(
                             onClick = { onSearchWeb(req.word) },
                             modifier = Modifier.size(38.dp),
                         ) {
@@ -628,7 +627,7 @@ fun WordPopup(
                             )
                         }
                     }
-                    IconButton(
+                    GlassIconButton(
                         onClick = { onOpenDictionary(req.word) },
                         modifier = Modifier.size(38.dp),
                     ) {

@@ -103,13 +103,12 @@ class GutenbergSource(
         }
         return try {
             withTimeout(GUTENDEX_TIMEOUT_MS) { primary() }.also { gutendexFailedAt = 0L }
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            if (opds == null) throw e
+            gutendexFailedAt = System.currentTimeMillis()
+            runCatching { fallback(opds) }.getOrElse { throw e }
         } catch (e: CancellationException) {
-            if (e is kotlinx.coroutines.TimeoutCancellationException && opds != null) {
-                gutendexFailedAt = System.currentTimeMillis()
-                runCatching { fallback(opds) }.getOrElse { throw e }
-            } else {
-                throw e
-            }
+            throw e
         } catch (e: Exception) {
             if (opds == null) throw e
             gutendexFailedAt = System.currentTimeMillis()

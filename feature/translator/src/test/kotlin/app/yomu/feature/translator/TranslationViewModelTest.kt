@@ -31,9 +31,11 @@ class TranslationViewModelTest {
             coEvery { service.targetLanguage() } returns "en"
             coEvery { service.translate("text", null, "en", null, any()) } coAnswers { slow.await() }
             coEvery { service.translate("text", "de", "en", null, any()) } returns expected
+            val settings = mockk<app.yomu.core.datastore.AppSettings>(relaxed = true)
+            coEvery { settings.translationContext.get() } returns ""
             val glossary = mockk<GlossaryRepository>()
             coEvery { glossary.shieldRules(null) } returns emptyList()
-            val vm = TranslationViewModel(service, mockk(), mockk(), glossary)
+            val vm = TranslationViewModel(service, settings, mockk(), glossary)
             vm.start("text")
             assertEquals(UiState.Loading, vm.state.value.result)
             vm.start(" ")
