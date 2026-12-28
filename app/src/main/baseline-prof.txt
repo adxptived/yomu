@@ -27,6 +27,7 @@ HSPLapp/yomu/core/ui/components/CoverKt;->**(**)**
 HSPLapp/yomu/core/ui/components/CoverCache;->**(**)**
 HSPLapp/yomu/core/ui/components/StatesKt;->**(**)**
 HSPLapp/yomu/core/ui/components/NavigationKt;->**(**)**
+HSPLapp/yomu/core/ui/components/NavBarKt;->**(**)**
 HSPLapp/yomu/core/ui/components/GlassKt;->**(**)**
 HSPLapp/yomu/core/ui/theme/ThemeKt;->**(**)**
 
@@ -36,6 +37,7 @@ HSPLapp/yomu/feature/library/LibraryScreenKt;->**(**)**
 HSPLapp/yomu/feature/catalog/CatalogSmartFeedViewModel;->**(**)**
 HSPLapp/yomu/feature/catalog/CatalogSmartFeedScreenKt;->**(**)**
 HSPLapp/yomu/feature/catalog/CatalogHeroCarouselKt;->**(**)**
+HSPLapp/yomu/feature/catalog/DiscoverTabKt;->**(**)**
 HSPLapp/yomu/feature/catalog/TitleViewModel;->**(**)**
 HSPLapp/yomu/feature/catalog/TitleScreenKt;->**(**)**
 HSPLapp/yomu/feature/reader/ReaderViewModel;->**(**)**
@@ -44,8 +46,13 @@ HSPLapp/yomu/feature/reader/manga/MangaReaderViewKt;->**(**)**
 HSPLapp/yomu/feature/reader/manga/MangaController;->**(**)**
 HSPLapp/yomu/feature/reader/epub/EpubController;->**(**)**
 HSPLapp/yomu/feature/reader/pdf/PdfController;->**(**)**
+HSPLapp/yomu/feature/reader/pdf/PdfReaderViewKt;->**(**)**
+HSPLapp/yomu/feature/reader/pdf/PdfNightFilterKt;->**(**)**
+HSPLapp/yomu/feature/translator/TranslationSheetKt;->**(**)**
+HSPLapp/yomu/feature/dictionary/WordLookupKt;->**(**)**
 HSPLapp/yomu/profile/ProfileViewModel;->**(**)**
 HSPLapp/yomu/profile/ProfileScreenKt;->**(**)**
+HSPLapp/yomu/profile/ActivityBentoCardsKt;->**(**)**
 
 # Data repositories & sources
 HSPLapp/yomu/data/catalog/CatalogRepository;->**(**)**
