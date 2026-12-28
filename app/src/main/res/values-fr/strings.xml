@@ -318,7 +318,7 @@
     <string name="profile_name">Nom</string>
     <string name="profile_avatar">Avatar</string>
     <string name="profile_since">Lit avec Yomu depuis %1$s</string>
-    <string name="profile_header_streak">Série de %1$d jours</string>
+    <string name="profile_header_streak">%1$d j</string>
     <string name="profile_no_reading">Ouvrez un livre : votre temps, vos séries et vos jalons apparaîtront ici.</string>
     <string name="profile_total_time">Temps de lecture total</string>
     <string name="profile_open_stats">Statistiques</string>
@@ -441,7 +441,7 @@
     <string name="profile_tab_tracking">Suivi</string>
     <string name="profile_tracking_entry">Comptes et titres suivis</string>
     <string name="profile_downloads_entry">Ouvrir la file de téléchargement</string>
-    <string name="profile_notes">Toutes les annotations</string>
+    <string name="profile_notes">Annotations</string>
     <string name="profile_notes_entry">Surlignages, notes et citations de tous les livres en une liste</string>
     <string name="profile_tab_downloads">Téléchargements</string>
     <string name="profile_track_refresh">Actualiser depuis les services</string>

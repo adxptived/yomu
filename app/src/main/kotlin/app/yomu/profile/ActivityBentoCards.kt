@@ -92,6 +92,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.R
 import app.yomu.core.common.ErrorLog
@@ -1001,10 +1002,8 @@ internal fun DownloadsBentoCard(
                 } else {
                     ActivityGlassIcon(ActionIcons.Download, tint = iconTint)
                 }
-                Text(
-                    stringResource(R.string.profile_tab_downloads),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
+                BentoCardTitle(
+                    text = stringResource(R.string.profile_tab_downloads),
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -1074,12 +1073,9 @@ private fun NotesBentoCard(count: Int, onOpen: () -> Unit, modifier: Modifier = 
                 horizontalArrangement = Arrangement.spacedBy(Dimens.s),
             ) {
                 ActivityGlassIcon(Icons.Outlined.EditNote, tint = colors.primary)
-                Text(
-                    stringResource(R.string.profile_notes),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                BentoCardTitle(
+                    text = stringResource(R.string.profile_notes),
+                    modifier = Modifier.weight(1f),
                 )
             }
             Column(Modifier.padding(top = Dimens.m)) {
@@ -1291,4 +1287,31 @@ private fun ActionDockPill(icon: ImageVector, label: String, enabled: Boolean, o
             Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
+}
+
+@Composable
+private fun BentoCardTitle(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    val baseStyle = MaterialTheme.typography.titleSmall
+    val minSize = 10.5.sp
+    var fontSize by remember(text, baseStyle) { androidx.compose.runtime.mutableStateOf(baseStyle.fontSize) }
+    Text(
+        text = text,
+        style = baseStyle.copy(fontSize = fontSize),
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+        onTextLayout = { result ->
+            val overflows = result.didOverflowWidth ||
+                result.hasVisualOverflow ||
+                (result.lineCount > 0 && result.isLineEllipsized(result.lineCount - 1))
+            if (overflows && fontSize > minSize) {
+                fontSize = (fontSize.value - 0.5f).coerceAtLeast(minSize.value).sp
+            }
+        },
+        modifier = modifier,
+    )
 }
