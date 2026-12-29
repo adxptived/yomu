@@ -17,7 +17,7 @@ header { position:relative; z-index:2 }
 header .wrap,nav,footer,.brand,.actions,.btn,.outline,.git { display:flex; align-items:center; gap:1rem }
 header .wrap { min-height:106px; justify-content:space-between }
 header a,footer a,.actions a,.strip a { text-decoration:none; color:#eae7f4 }
-header a,footer a { display:flex; align-items:center; min-height:46px }
+header a,footer a { display:flex; align-items:center; gap:7px; min-height:46px }
 .brand { font-size:1.55rem; color:white; font-weight:650; letter-spacing:-.05em; gap:10px }
 /* Thin reflections fade along the sides, like the app's floating dock. */
 nav,.picker:not([hidden]),.git,.outline,.btn {
@@ -46,7 +46,8 @@ nav a {
 nav [aria-current],nav a:hover { color:#faf9ff }
 nav [aria-current] { font-weight:600 }
 .git,.outline,.btn { display:inline-flex; justify-content:center; text-align:center; padding:14px 25px; font-weight:550; gap:9px; text-decoration:none }
-.git { padding:8px 19px }
+.git { padding:8px 17px; gap:7px }
+.git svg,.outline svg,.btn svg,.jump a svg,footer a svg { flex:none; display:block }
 .btn,.actions .btn { --surface:#61568d; color:#f6f3ff }
 .btn:hover,.actions .btn:hover { --surface:#7064a0 }
 .outline:hover,.git:hover { --surface:#35343c }
@@ -171,7 +172,8 @@ header .language { margin-left:auto; padding:8px 15px }
 }
 @media(max-width:380px) {
   header .brand { gap:4px; font-size:1.25rem }
-  header .git { padding:8px 11px }
+  header .git { padding:8px 11px; gap:5px }
+  header .git svg { width:15px; height:15px }
   :lang(ru) .picker button { font-size:3.3vw }
 }
 
@@ -228,7 +230,7 @@ html:has(.viewer[open]) { overflow:hidden; scrollbar-gutter:stable }
   .viewer-top strong { white-space:normal; text-align:center; margin:0 }
 }
 .jump { display:flex; gap:10px; flex-wrap:wrap; justify-content:center; margin:32px auto 0 }
-.jump a { padding:11px 16px; background:var(--glass),var(--surface); border-radius:26px; text-decoration:none; color:#eeeafa }
+.jump a { display:inline-flex; align-items:center; gap:7px; padding:11px 16px; background:var(--glass),var(--surface); border-radius:26px; text-decoration:none; color:#eeeafa }
 .jump a:hover { background-color:#494258 }
 .searchbox { width:min(100%,590px); display:block; margin:32px auto 0; padding:15px 24px; border:1px solid var(--line); border-radius:32px; color:white; background:#211f2a; font:inherit }
 .matches { font-size:.94rem; color:#cec7dc; margin:12px auto 0 }
