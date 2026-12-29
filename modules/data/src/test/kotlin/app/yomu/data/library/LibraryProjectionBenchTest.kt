@@ -65,12 +65,13 @@ class LibraryProjectionBenchTest {
         }
         try {
             withTimeout(15_000) {
-                while (presenter.size == 0) updates.receive()
-                org.junit.Assert.assertEquals(60, presenter.size)
-                while (presenter.size < ids.size) {
-                    val previous = presenter.size
-                    presenter[previous - 1]
-                    while (presenter.size == previous) updates.receive()
+                while (presenter.snapshot().items.isEmpty()) updates.receive()
+                org.junit.Assert.assertEquals(60, presenter.snapshot().items.size)
+                org.junit.Assert.assertEquals(ids.size, presenter.size)
+                while (presenter.snapshot().items.size < ids.size) {
+                    val previous = presenter.snapshot().items.size
+                    presenter[previous]
+                    while (presenter.snapshot().items.size == previous) updates.receive()
                 }
                 org.junit.Assert.assertEquals(ids, presenter.snapshot().items.map { it.id }.sorted())
             }

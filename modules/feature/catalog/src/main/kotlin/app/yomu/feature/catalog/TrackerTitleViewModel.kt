@@ -72,12 +72,12 @@ class TrackerTitleViewModel(
 
     val signedIn: Boolean get() = metadata.signedIn(service)
 
+    private var loadJob: Job? = null
+    private val sectionJobs = mutableMapOf<TrackerSection, Job>()
+
     init {
         load()
     }
-
-    private var loadJob: Job? = null
-    private val sectionJobs = mutableMapOf<TrackerSection, Job>()
 
     fun load() {
         if (loadJob?.isActive == true) return

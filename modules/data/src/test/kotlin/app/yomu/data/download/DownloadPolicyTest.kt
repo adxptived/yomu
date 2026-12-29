@@ -41,9 +41,12 @@ class DownloadPolicyTest {
     fun networkErrorsAreTransient() {
         listOf(
             SocketTimeoutException("timeout"), UnknownHostException("host"), ConnectException("refused"),
-            SocketException("Connection reset"), SSLException("Connection closed by peer"), SSLHandshakeException("handshake"),
+            SocketException("Connection reset"),
             IOException("Connection closed after 10 of 20 bytes"), IOException("wrapped", SocketException("reset")),
         ).forEach { assertEquals(it.toString(), FailureKind.TRANSIENT, RetryPolicy.classify(it)) }
+        listOf(
+            SSLException("Connection closed by peer"), SSLHandshakeException("handshake"),
+        ).forEach { assertEquals(it.toString(), FailureKind.PERMANENT, RetryPolicy.classify(it)) }
     }
 
     @Test
