@@ -35,7 +35,7 @@ jobs:
 
       - name: Verify exported Room schemas
         run: |
-          schema_dir=core/database/schemas
+          schema_dir=modules/core/database/schemas
           test -f "$schema_dir/app.yomu.core.database.YomuDatabase/21.json"
           git diff --exit-code -- "$schema_dir"
           untracked=$(git ls-files --others --exclude-standard -- "$schema_dir")
@@ -45,11 +45,11 @@ jobs:
           fi
 
       - name: EPUB navigation and text anchors
-        run: node --test feature/reader-epub/src/test/js/*.test.cjs
+        run: node --test modules/feature/reader-epub/src/test/js/*.test.cjs
 
       - name: Verify localizations and Fastlane metadata
         if: matrix.java == 21
-        run: python3 tools/check_l10n.py
+        run: python3 .github/tools/check_l10n.py
 
       - name: Unit and Robolectric tests (records review screenshots)
         run: ./gradlew testDebugUnitTest :domain:test :sources:opds:test :sources:mangadex:test :sources:novels:test -Proborazzi.test.record=true --no-parallel

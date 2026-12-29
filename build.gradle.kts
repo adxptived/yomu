@@ -55,7 +55,7 @@ detekt {
     buildUponDefaultConfig = true
     allRules = false
     parallel = true
-    config.setFrom(files("$rootDir/config/detekt/detekt.yml"))
+    config.setFrom(files("$rootDir/gradle/config/detekt/detekt.yml"))
     source.setFrom(files(subprojects.map { "${it.projectDir}/src/main/kotlin" }))
     basePath = rootDir.absolutePath
 }

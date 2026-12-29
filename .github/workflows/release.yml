@@ -131,7 +131,7 @@ jobs:
             abi=$(basename "$apk" .apk | sed -E 's/^app-//; s/-release(-unsigned)?$//')
             cp "$apk" "dist/yomu-$TAG-$abi.apk"
           done
-          python3 tools/audit/check_release_apks.py dist "$TAG"
+          python3 .github/tools/audit/check_release_apks.py dist "$TAG"
           (cd dist && sha256sum *.apk > SHA256SUMS.txt && cat SHA256SUMS.txt)
 
       - name: Release notes
@@ -203,7 +203,7 @@ jobs:
           target: default
           emulator-port: 5554
           disable-animations: true
-          script: python3 tools/audit/emulator_smoke.py emulator-5554 smoke --release-apk dist/*-x86_64.apk --api ${{ matrix.api }}
+          script: python3 .github/tools/audit/emulator_smoke.py emulator-5554 smoke --release-apk dist/*-x86_64.apk --api ${{ matrix.api }}
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

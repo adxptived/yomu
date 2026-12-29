@@ -161,4 +161,4 @@ class ExampleSource : HttpSource() {
 ```
 
 3. Keep a public no-arg constructor and do not obfuscate source classes.
-4. For an APK repository (`index.min.json`), place APKs in `apk/` alongside the index and optionally set `"content": "BOOK" | "AUDIO" | "NOVEL" | "MANGA"`. See `sources/opds/OpdsSource.kt` and `sources/mangadex/MangaDexSource.kt` in the repository for full examples.
+4. For an APK repository (`index.min.json`), place APKs in `apk/` alongside the index and optionally set `"content": "BOOK" | "AUDIO" | "NOVEL" | "MANGA"`. See `modules/sources/opds/OpdsSource.kt` and `modules/sources/mangadex/MangaDexSource.kt` in the repository for full examples.

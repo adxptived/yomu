@@ -1,9 +1,9 @@
 <p align="right">
-  <b>English</b> · <a href="README.ru.md">Русский</a>
+  <b>English</b> · <a href="guide/README.ru.md">Русский</a>
 </p>
 
 <p align="center">
-  <img src="branding/app-icons/yomu-mark.png" width="104" alt="Yomu">
+  <img src="guide/branding/app-icons/yomu-mark.png" width="104" alt="Yomu">
 </p>
 
 <h1 align="center">Yomu · 読む</h1>
@@ -89,7 +89,7 @@ See [guide/EXTENSIONS.md](guide/EXTENSIONS.md) and [guide/TRACKING.md](guide/TRA
 
 ## Guides & License
 
-[User guide](guide/USER_GUIDE.md) · [Extensions](guide/EXTENSIONS.md) · [Tracking](guide/TRACKING.md) · [Privacy](guide/PRIVACY.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+[User guide](guide/USER_GUIDE.md) · [Extensions](guide/EXTENSIONS.md) · [Tracking](guide/TRACKING.md) · [Privacy](guide/PRIVACY.md) · [Changelog](CHANGELOG.md) · [Contributing](.github/CONTRIBUTING.md)
 
 Licensed under [Apache-2.0](LICENSE) · Made by **Shinoame** ([github.com/adxptived](https://github.com/adxptived)) · Bug reports & ideas in [Issues](https://github.com/adxptived/yomu/issues/new/choose).
 

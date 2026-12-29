@@ -1,5 +1,5 @@
 pluginManagement {
-    includeBuild("build-logic")
+    includeBuild("gradle/build-logic")
     repositories {
         google()
         mavenCentral()
@@ -19,14 +19,27 @@ dependencyResolutionManagement {
 
 rootProject.name = "Yomu"
 
+fun includeInModules(vararg paths: String) {
+    include(*paths)
+    paths.forEach { path ->
+        var current = project(path)
+        while (current != rootProject) {
+            current.projectDir = file("modules/" + current.path.removePrefix(":").replace(":", "/"))
+            current = current.parent!!
+        }
+    }
+}
+
 include(":app")
-if (providers.gradleProperty("yomuAudit").isPresent) include(":benchmark")
-include(":core:common", ":core:ui", ":core:database", ":core:datastore", ":core:network")
-include(":domain", ":data")
-include(
+if (providers.gradleProperty("yomuAudit").isPresent) includeInModules(":benchmark")
+includeInModules(":core:common", ":core:ui", ":core:database", ":core:datastore", ":core:network")
+includeInModules(":domain", ":data")
+includeInModules(
     ":feature:library", ":feature:reader", ":feature:reader-epub", ":feature:reader-pdf", ":feature:reader-manga",
     ":feature:annotations", ":feature:dictionary", ":feature:translator",
     ":feature:editor", ":feature:catalog", ":feature:downloads", ":feature:settings", ":feature:audio",
 )
-include(":source-api", ":sources:opds", ":sources:mangadex", ":sources:novels", ":sources:local")
-include(":compat:tachiyomi")
+include(":source-api")
+project(":source-api").projectDir = file("modules/sources/api")
+includeInModules(":sources:opds", ":sources:mangadex", ":sources:novels", ":sources:local")
+includeInModules(":compat:tachiyomi")

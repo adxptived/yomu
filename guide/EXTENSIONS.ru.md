@@ -115,4 +115,4 @@ Yomu реализует публичное API расширений Mihon/Tachiy
 ```
 
 3. Класс должен иметь публичный конструктор без аргументов и не должен обфусцироваться R8.
-4. Для APK-репозитория (`index.min.json`) положите APK рядом в папку `apk/` и при желании укажите `"content": "BOOK" | "AUDIO" | "NOVEL" | "MANGA"`. Полный пример кода на Kotlin приведён в [EXTENSIONS.md](EXTENSIONS.md), а рабочие реализации — в `sources/opds/OpdsSource.kt` и `sources/mangadex/MangaDexSource.kt`.
+4. Для APK-репозитория (`index.min.json`) положите APK рядом в папку `apk/` и при желании укажите `"content": "BOOK" | "AUDIO" | "NOVEL" | "MANGA"`. Полный пример кода на Kotlin приведён в [EXTENSIONS.md](EXTENSIONS.md), а рабочие реализации — в `modules/sources/opds/OpdsSource.kt` и `modules/sources/mangadex/MangaDexSource.kt`.
