@@ -165,17 +165,34 @@ function renderChart(history) {
   svg.addEventListener('pointerleave', () => select(coords.length - 1))
 }
 
-function initChartDrawer() {
-  const toggle = document.querySelector('.chart-toggle')
-  const drawer = document.querySelector('.chart-drawer')
-  if (!toggle || !drawer) return
+function initStatsModal() {
+  const trigger = document.querySelector('.stats-trigger')
+  if (!trigger || !window.HTMLDialogElement?.prototype.showModal) return
+  const dialog = document.createElement('dialog')
+  dialog.className = 'stats-modal'
+  dialog.setAttribute('aria-labelledby', 'stats-modal-title')
+  dialog.innerHTML = `<div class="chart-card">
+    <div class="modal-head">
+      <strong id="stats-modal-title">${localize('Yomu statistics', 'Статистика Yomu')}</strong>
+      <button class="modal-close" type="button" aria-label="${localize('Close', 'Закрыть')}"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <div class="modal-kpis">
+      <div class="modal-kpi"><strong data-stat="downloads">544</strong><span>${localize('Downloads', 'Скачиваний')}</span></div>
+      <div class="modal-kpi"><strong data-stat="stars">8</strong><span>${localize('GitHub stars', 'Звёзд')}</span></div>
+      <div class="modal-kpi"><strong data-stat="releases">34</strong><span>${localize('Releases', 'Релизов')}</span></div>
+      <div class="modal-kpi"><strong data-stat="version">v3.0.7</strong><span>${localize('Latest', 'Версия')}</span></div>
+    </div>
+    <div class="chart-head">
+      <span>${localize('Cumulative downloads by release', 'Рост скачиваний по релизам')}</span>
+      <span class="chart-readout" data-chart-readout></span>
+    </div>
+    <div data-chart></div>
+  </div>`
+  document.body.append(dialog)
   renderChart(FALLBACK_HISTORY)
-  toggle.addEventListener('click', () => {
-    const open = toggle.getAttribute('aria-expanded') !== 'true'
-    toggle.setAttribute('aria-expanded', String(open))
-    drawer.classList.toggle('open', open)
-    drawer.setAttribute('aria-hidden', String(!open))
-  })
+  dialog.querySelector('.modal-close').addEventListener('click', () => dialog.close())
+  dialog.addEventListener('click', e => { if (e.target === dialog) dialog.close() })
+  trigger.addEventListener('click', () => dialog.showModal())
 }
 
 function renderRelease(latest) {
@@ -275,5 +292,5 @@ async function loadGitHubData() {
 }
 
 if (document.body.classList.contains('guides')) searchGuides()
-initChartDrawer()
+initStatsModal()
 if (document.querySelector('[data-stat]') || document.body.classList.contains('download')) loadGitHubData()

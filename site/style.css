@@ -2,7 +2,7 @@
 html,body,a,button,input { -webkit-tap-highlight-color:rgba(0,0,0,0) }
 a:focus:not(:focus-visible),button:focus:not(:focus-visible) { outline:none }
 ::selection { background:#cbbeff38; color:#fff }
-header a,footer a,nav,nav a,.picker,.picker button,.git,.outline,.btn,.jump a,.package,.stat,.chart-toggle,.viewer button,.shot figcaption,.strip a,.original { user-select:none; -webkit-user-select:none; touch-action:manipulation }
+header a,footer a,nav,nav a,.picker,.picker button,.git,.outline,.btn,.jump a,.package,.stat,.stats-modal button,.viewer button,.shot figcaption,.strip a,.original { user-select:none; -webkit-user-select:none; touch-action:manipulation }
 :root {
   color-scheme:dark;
   --paper:#100f17;
@@ -163,7 +163,8 @@ footer .brand { margin-right:auto }
   .hero .actions svg { display:none }
 }
 
-header .language { margin-left:auto; padding:8px 15px }
+header .stats-trigger { flex:none; margin-left:auto; width:46px; height:46px; padding:0; border-radius:50%; cursor:pointer; font:inherit }
+header .language { padding:8px 15px }
 .hero canvas { opacity:0; pointer-events:none; background:none }
 .hero.flowing canvas { opacity:1 }
 .hero.flowing::before { opacity:0 }
@@ -175,8 +176,11 @@ header .language { margin-left:auto; padding:8px 15px }
   :lang(ru) h1:not(.hero h1) { font-size:min(10vw,3rem) }
 }
 @media(max-width:380px) {
-  header .brand { gap:4px; font-size:1.25rem }
-  header .git { padding:8px 11px; gap:5px }
+  header .wrap { gap:6px }
+  header .brand { gap:5px; font-size:1.15rem }
+  header .brand img { width:34px; height:34px }
+  header .git { flex:none; padding:8px 10px; gap:5px; font-size:.82rem; min-height:38px }
+  header .stats-trigger { width:38px; height:38px; padding:0 }
   header .git svg { width:15px; height:15px }
   :lang(ru) .picker button { font-size:3.3vw }
 }
@@ -189,7 +193,7 @@ header .language { margin-left:auto; padding:8px 15px }
 .shot figcaption { font-size:.96rem; color:#cfc6e7; display:flex; gap:8px; align-items:center }
 .shot figcaption::before { content:"⛶"; font-size:1.25rem }
 .tour { gap:32px; padding:56px 0 86px }
-html:has(.viewer[open]) { overflow:hidden; scrollbar-gutter:stable }
+html:has(.viewer[open],.stats-modal[open]) { overflow:hidden; scrollbar-gutter:stable }
 .viewer {
   margin:0; width:100%; max-width:none; height:100%; height:100dvh; max-height:none;
   background:#0b0a11; border:none; color:white; padding:0; overflow:hidden;
@@ -261,38 +265,37 @@ html:has(.viewer[open]) { overflow:hidden; scrollbar-gutter:stable }
 .stat svg { width:20px; height:20px; color:var(--accent) }
 .stat strong { font-size:clamp(1.55rem,2.6vw,2.15rem); line-height:1.1; letter-spacing:-.04em; color:white; font-variant-numeric:tabular-nums }
 .stat span { font-size:.92rem; color:#c8c2d8 }
-.chart-toggle {
-  grid-column:1 / -1; justify-self:start; position:relative;
-  display:inline-flex; align-items:center; gap:8px; padding:10px 16px;
-  border:0; border-radius:26px; cursor:pointer; font:550 .92rem/1.2 inherit;
-  background:var(--glass),var(--surface); color:#e4def6;
+.stats-modal {
+  margin:auto; width:min(760px,calc(100% - 24px)); max-width:none; padding:0;
+  border:0; border-radius:26px; background:transparent; color:#faf9ff; overflow:visible;
 }
-.chart-toggle::before {
-  content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none;
-  box-shadow:inset 0 1px 0 #ffffff24,inset 0 -1px 0 #ffffff30;
-  mask-image:linear-gradient(black,transparent 35%,transparent 65%,black);
-}
-.chart-toggle:hover { background-color:#3a364c; color:white }
-.chart-toggle svg { width:16px; height:16px; flex:none; color:var(--accent) }
-.chart-toggle .chev { width:15px; height:15px; color:#b9b2cf; transition:transform .26s ease }
-.chart-toggle[aria-expanded=true] .chev { transform:rotate(180deg) }
-.chart-drawer {
-  grid-column:1 / -1; display:grid; grid-template-rows:0fr; opacity:0;
-  transition:grid-template-rows .34s cubic-bezier(.2,.8,.2,1), opacity .24s ease;
-}
-.chart-drawer.open { grid-template-rows:1fr; opacity:1 }
-.chart-drawer>div { overflow:hidden }
+.stats-modal::backdrop { background:#07060ec4; backdrop-filter:blur(10px) }
+.stats-modal[open] { animation:arrive .24s cubic-bezier(.2,.8,.2,1) }
 .chart-card {
-  position:relative; padding:20px 22px 16px; border-radius:22px;
-  background:var(--glass),var(--surface);
+  position:relative; padding:22px 24px 18px; border-radius:26px;
+  background:var(--glass),rgb(27 25 35 / 96%);
+  box-shadow:0 28px 80px #04030ac0;
 }
 .chart-card::before {
   content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none;
-  box-shadow:inset 0 1px 0 #ffffff22,inset 0 -1px 0 #ffffff2a;
-  mask-image:linear-gradient(black,transparent 35%,transparent 65%,black);
+  box-shadow:inset 0 1px 0 #ffffff2a,inset 0 -1px 0 #ffffff24;
+  mask-image:linear-gradient(black,transparent 30%,transparent 70%,black);
 }
-.chart-head { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:8px 16px; margin-bottom:12px }
-.chart-head strong { font-size:1.02rem; font-weight:600; color:white }
+.modal-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px }
+.modal-head strong { font-size:1.25rem; font-weight:650; letter-spacing:-.03em; color:white }
+.modal-close {
+  display:inline-flex; align-items:center; justify-content:center; padding:0;
+  width:40px; height:40px; border:0; border-radius:50%; cursor:pointer;
+  background:var(--glass),#2e2c39; color:#f2effc;
+}
+.modal-close:hover { background-color:#524971 }
+.modal-close svg { width:18px; height:18px; display:block; pointer-events:none }
+.modal-kpis { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin-bottom:18px }
+.modal-kpi { padding:12px 14px; border-radius:16px; background:#ffffff08 }
+.modal-kpi strong { display:block; font-size:1.28rem; line-height:1.15; letter-spacing:-.03em; color:white; font-variant-numeric:tabular-nums }
+.modal-kpi span { font-size:.8rem; color:#bcb5cf }
+.chart-head { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:6px 16px; margin-bottom:10px }
+.chart-head span:first-child { font-size:.94rem; font-weight:550; color:#dcd6ec }
 .chart-readout { font-size:.88rem; color:#c8c2d8; font-variant-numeric:tabular-nums }
 .chart-readout b { color:var(--accent); font-weight:600 }
 .chart-svg { display:block; width:100%; height:auto; touch-action:pan-y; cursor:crosshair; overflow:visible }
@@ -302,14 +305,15 @@ html:has(.viewer[open]) { overflow:hidden; scrollbar-gutter:stable }
 .chart-guide { stroke:#cbbeff55; stroke-width:1.25; stroke-dasharray:4 4 }
 .chart-dot { fill:#faf9ff; stroke:#8f7be8; stroke-width:3 }
 @media(prefers-reduced-motion:reduce) {
-  .chart-drawer,.chart-toggle .chev { transition:none }
+  .stats-modal[open] { animation:none }
 }
 @media(max-width:740px) {
   .stats { grid-template-columns:1fr 1fr; gap:10px; padding:0 0 36px }
   .stat { padding:16px; border-radius:18px }
   .stat strong { font-size:1.5rem }
   .stat span { font-size:.84rem }
-  .chart-card { padding:16px 14px 12px; border-radius:18px }
+  .chart-card { padding:16px 16px 14px; border-radius:20px }
+  .modal-kpis { grid-template-columns:1fr 1fr; gap:8px }
   .chart-axis { font-size:14px }
 }
 
@@ -326,7 +330,7 @@ html:has(.viewer[open]) { overflow:hidden; scrollbar-gutter:stable }
 
 /* The lens and ripple are separate from the text and hit area. */
 @media(prefers-reduced-motion:no-preference) {
-  .btn,.git,.outline,.jump a,.package,.stat,.chart-toggle,.viewer button,.picker button,nav a {
+  .btn,.git,.outline,.jump a,.package,.stat,.modal-close,.viewer button,.picker button,nav a {
     isolation:isolate; position:relative;
     transition:scale .38s cubic-bezier(.2,1.6,.4,1), background-color .25s, color .2s;
   }
