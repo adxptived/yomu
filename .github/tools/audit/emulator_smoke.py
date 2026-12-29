@@ -134,8 +134,17 @@ def main():
         book = args.output / "YomuSmoke.txt"
         book.write_text("A quiet morning in the library.\n" * 40, encoding="utf-8")
         remote = f"/sdcard/Android/data/{PACKAGE}/files/{book.name}"
+        subprocess.run(["adb", "-s", args.serial, "root"], check=False, timeout=15)
+        subprocess.run(["adb", "-s", args.serial, "wait-for-device"], check=False, timeout=30)
         shell("mkdir", "-p", f"/sdcard/Android/data/{PACKAGE}/files")
         adb("push", str(book), remote)
+        uid_match = re.search(r"(?:userId|appId)=(\d+)", shell("dumpsys", "package", PACKAGE))
+        if uid_match:
+            uid = uid_match.group(1)
+            subprocess.run(
+                ["adb", "-s", args.serial, "shell", "chown", "-R", f"{uid}:{uid}", f"/sdcard/Android/data/{PACKAGE}"],
+                check=False, timeout=15,
+            )
         print("pushed:", shell("ls", "-la", remote), flush=True)
         am_out = shell("am", "start", "-W", "-n", PACKAGE + "/app.yomu.YomuActivity",
                        "-a", "android.intent.action.VIEW", "-c", "android.intent.category.DEFAULT",
