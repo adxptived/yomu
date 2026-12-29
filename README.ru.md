@@ -66,7 +66,7 @@
 
 Требуется **Android 8.0+**.
 
-- Скачайте `yomu-vX.Y.Z-arm64-v8a.apk` (или `x86_64` для эмуляторов) на странице [последнего релиза](https://github.com/adxptived/yomu/releases/latest) — контрольные суммы в `SHA256SUMS.txt`.
+- Скачайте `yomu-vX.Y.Z-arm64-v8a.apk` для 64-битного ARM, `armeabi-v7a` для 32-битного Android на ARM или `x86_64` для эмуляторов на странице [последнего релиза](https://github.com/adxptived/yomu/releases/latest) — контрольные суммы в `SHA256SUMS.txt`.
 - Обновления работают через [Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/adxptived/yomu) или внутри приложения (**Настройки → О приложении → Проверить обновления**).
 - Свежие сборки из `main` — в разделе [`nightly`](https://github.com/adxptived/yomu/releases/tag/nightly).
 

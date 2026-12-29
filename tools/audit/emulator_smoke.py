@@ -1,19 +1,21 @@
-"""Check an isolated English Yomu debug build on an emulator, without clearing data."""
+"""Exercise the installed debug build or a fresh signed release on an English emulator."""
 import argparse
+import atexit
 from pathlib import Path
 import re
 import subprocess
 import time
 import xml.etree.ElementTree as ET
 
-PACKAGE = "app.yomu.reader.audit19debug"
-
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("serial", help="emulator-NNNN from adb devices")
     parser.add_argument("output", type=Path)
+    parser.add_argument("--release-apk", type=Path)
+    parser.add_argument("--api", type=int)
     args = parser.parse_args()
+    PACKAGE = "app.yomu.reader" if args.release_apk else "app.yomu.reader.audit19debug"
     if not re.fullmatch(r"emulator-\d+", args.serial):
         parser.error("Select an Android emulator")
 
@@ -26,7 +28,19 @@ def main():
     if shell("getprop", "ro.kernel.qemu") != "1":
         parser.error("Android emulator required")
     args.output.mkdir(exist_ok=True, parents=True)
-    shell("am", "start", "-n", PACKAGE + "/app.yomu.MainActivity")
+    if args.release_apk:
+        if shell("getprop", "ro.build.version.sdk") != str(args.api):
+            parser.error("Unexpected emulator API")
+        if "Success" not in adb("install", "-g", str(args.release_apk)).decode():
+            raise RuntimeError("Release installation failed")
+        adb("logcat", "-c")
+
+        @atexit.register
+        def diagnostics():
+            (args.output / "logcat.txt").write_bytes(adb("logcat", "-d", "-t", "1500"))
+            (args.output / "last.png").write_bytes(adb("exec-out", "screencap", "-p"))
+    shell("am", "start", "-W", "-S", "-n", PACKAGE + "/app.yomu.MainActivity")
+    pid = shell("pidof", PACKAGE) if args.release_apk else None
 
     def snapshot(name):
         if PACKAGE + "/" not in shell("dumpsys window | grep mCurrentFocus"):
@@ -34,7 +48,7 @@ def main():
         (args.output / (name + ".png")).write_bytes(adb("exec-out", "screencap", "-p"))
         print(name, flush=True)
 
-    def find(*labels, tab=False):
+    def find(*labels, tab=False, reader=False):
         deadline = time.monotonic() + 45
         while time.monotonic() < deadline:
             time.sleep(1)
@@ -50,13 +64,20 @@ def main():
                 continue
             if "</hierarchy>" not in xml:
                 continue
+            if args.release_apk:
+                (args.output / "last.xml").write_text(xml, encoding="utf-8")
             root = ET.fromstring(xml[xml.index("<hierarchy"):xml.index("</hierarchy>") + len("</hierarchy>")])
+            if reader and any(node.get("selected") == "true" and node.get("text") == "Library"
+                              for node in root.iter("node")):
+                continue
             for node in reversed(list(root.iter("node"))):
                 if node.get("package") != PACKAGE:
                     continue
                 label = node.get("text", "")
                 if tab:
                     label = label.removesuffix(", new")
+                if reader and "A quiet morning in the library." in label:
+                    return node
                 if label not in labels and node.get("content-desc") not in labels:
                     continue
                 # Compose exposes selected tabs as selected but not clickable.
@@ -72,7 +93,9 @@ def main():
             raise RuntimeError("QA app lost focus")
         shell("input", "tap", str((left + right) // 2), str((top + bottom) // 2))
 
-    first = find("Next", "Library")
+    if args.release_apk:
+        tap(find("Skip"))
+    first = find("Library") if args.release_apk else find("Next", "Library")
     if first.get("text") == "Next":
         goal = find("Learn a language")
         snapshot("01-goals")
@@ -88,7 +111,10 @@ def main():
         tap(find("Next"))
         tap(find("Get started"))
 
-    for index, label in enumerate(["Library", "Activity", "Catalog", "Words", "Settings", "Library"], 4):
+    tabs = ["Library", "Catalog", "Settings", "Library"] if args.release_apk else [
+        "Library", "Activity", "Catalog", "Words", "Settings", "Library",
+    ]
+    for index, label in enumerate(tabs, 4):
         current = find(label, tab=True)
         if current.get("selected") != "true":
             tap(current)
@@ -97,6 +123,20 @@ def main():
         snapshot(f"{index:02d}-{label}")
         if current.get("selected") != "true":
             raise RuntimeError(f"Tab not selected: {label}")
+
+    if args.release_apk:
+        book = args.output / "YomuSmoke.txt"
+        book.write_text("A quiet morning in the library.\n" * 40, encoding="utf-8")
+        remote = f"/sdcard/Android/data/{PACKAGE}/files/{book.name}"
+        adb("push", str(book), remote)
+        shell("am", "start", "-W", "-n", PACKAGE + "/app.yomu.YomuActivity",
+              "-a", "android.intent.action.VIEW", "-d", "file://" + remote, "-t", "text/plain")
+        # The first-use diagram is shown only after text layout is ready.
+        find("Tap zones. Tap anywhere to continue.", "Got it", reader=True)
+        snapshot("08-reader")
+        if not pid or shell("pidof", PACKAGE) != pid:
+            raise RuntimeError("Release process restarted")
+        atexit.unregister(diagnostics)
 
 
 if __name__ == "__main__":
