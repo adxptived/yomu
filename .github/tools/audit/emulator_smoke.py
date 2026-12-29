@@ -136,7 +136,8 @@ def main():
         remote = f"/sdcard/Android/data/{PACKAGE}/files/{book.name}"
         adb("push", str(book), remote)
         shell("am", "start", "-W", "-n", PACKAGE + "/app.yomu.YomuActivity",
-              "-a", "android.intent.action.VIEW", "-d", "file://" + remote, "-t", "text/plain")
+              "-a", "android.intent.action.VIEW", "-c", "android.intent.category.DEFAULT",
+              "-d", "file://" + remote, "-t", "text/plain")
         # The first-use diagram is shown only after text layout is ready.
         find("Tap zones. Tap anywhere to continue.", "Got it", reader=True)
         snapshot("08-reader")
