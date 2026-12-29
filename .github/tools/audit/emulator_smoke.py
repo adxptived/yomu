@@ -33,6 +33,8 @@ def main():
             parser.error("Unexpected emulator API")
         if "Success" not in adb("install", "-g", str(args.release_apk)).decode():
             raise RuntimeError("Release installation failed")
+        subprocess.run(["adb", "-s", args.serial, "shell", "settings", "put", "secure",
+                        "immersive_mode_confirmations", "confirmed"], check=False, timeout=15)
         subprocess.run(["adb", "-s", args.serial, "logcat", "-c"], check=False, timeout=30)
 
         @atexit.register
@@ -69,6 +71,13 @@ def main():
             root = ET.fromstring(xml[xml.index("<hierarchy"):xml.index("</hierarchy>") + len("</hierarchy>")])
             if reader and any(node.get("selected") == "true" and node.get("text") == "Library"
                               for node in root.iter("node")):
+                continue
+            if reader and any(node.get("text") == "Viewing full screen" for node in root.iter("node")):
+                got_it = next((n for n in root.iter("node") if n.get("text") == "Got it"), None)
+                if got_it is not None:
+                    left, top, right, bottom = map(int, re.findall(r"\d+", got_it.get("bounds")))
+                    shell("input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+                    time.sleep(1)
                 continue
             if reader and any(node.get("text") == "WebView is not available" for node in root.iter("node")):
                 retry = next((n for n in root.iter("node") if n.get("text") == "Retry"), None)
