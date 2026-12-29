@@ -205,7 +205,7 @@
     <string name="rec_guide_title">How recommendations work</string>
     <string name="rec_guide_subtitle">Signals, sources, tuning and privacy</string>
     <string name="rec_guide_how_it_works">How it works</string>
-    <string name="rec_guide_local_badge">100% on your device</string>
+    <string name="rec_guide_local_badge" formatted="false">100% on your device</string>
     <string name="rec_guide_local_body">Yomu builds your taste profile locally. Your reading history, ratings, and preferences never leave your device.</string>
     <string name="rec_guide_section_signals">What shapes your picks</string>
     <string name="rec_guide_signal_genres_title">Genres &amp; tags (+ / −)</string>

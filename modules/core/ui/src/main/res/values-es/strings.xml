@@ -205,7 +205,7 @@
     <string name="rec_guide_title">Cómo funcionan las recomendaciones</string>
     <string name="rec_guide_subtitle">Señales, fuentes, ajustes y privacidad</string>
     <string name="rec_guide_how_it_works">Cómo funciona</string>
-    <string name="rec_guide_local_badge">100% en tu dispositivo</string>
+    <string name="rec_guide_local_badge" formatted="false">100% en tu dispositivo</string>
     <string name="rec_guide_local_body">Yomu crea tu perfil de gustos localmente. Tu historial de lectura, puntuaciones y preferencias nunca salen de tu dispositivo.</string>
     <string name="rec_guide_section_signals">Qué moldea tus sugerencias</string>
     <string name="rec_guide_signal_genres_title">Géneros y etiquetas (+ / −)</string>

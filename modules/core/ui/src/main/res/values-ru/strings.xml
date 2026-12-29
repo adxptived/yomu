@@ -205,7 +205,7 @@
     <string name="rec_guide_title">Как работают рекомендации</string>
     <string name="rec_guide_subtitle">Сигналы, источники, управление и приватность</string>
     <string name="rec_guide_how_it_works">Как это работает</string>
-    <string name="rec_guide_local_badge">100% на вашем устройстве</string>
+    <string name="rec_guide_local_badge" formatted="false">100% на вашем устройстве</string>
     <string name="rec_guide_local_body">Yomu строит профиль вкусов полностью локально. История чтения, оценки и предпочтения никогда не отправляются на сервер.</string>
     <string name="rec_guide_section_signals">Что влияет на подбор</string>
     <string name="rec_guide_signal_genres_title">Жанры и теги (+ / −)</string>

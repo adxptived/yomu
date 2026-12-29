@@ -49,6 +49,14 @@ class UpdateBackgroundTest {
         checksumsUrl = "https://example.com/SHA256SUMS.txt", notes = "> notes \"quoted\"\n- item",
     )
 
+    private suspend fun awaitUntil(timeoutMs: Long = 5_000, predicate: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (!predicate() && System.currentTimeMillis() < deadline) {
+            kotlinx.coroutines.delay(15)
+        }
+        assertTrue("Condition not met within ${timeoutMs}ms", predicate())
+    }
+
     @Test
     fun downloadIsHandedOverAndTheReleaseSurvivesAProcessRestart() = runBlocking {
         val bg = FakeBackground()
@@ -57,10 +65,12 @@ class UpdateBackgroundTest {
             File(dir.apply { mkdirs() }, r.apkName!!).apply { writeText("apk") }
         }, installer = {}, background = bg)
         updates.download(release)
+        awaitUntil { bg.started == listOf(release) }
         assertEquals(listOf(release), bg.started)
         assertTrue(updates.state.value is UpdateState.Downloading)
         // A new process (a new instance) finds the same release on disk.
         val restarted = AppUpdates(context, settings, installer = {}, background = bg)
+        awaitUntil { restarted.pendingRelease() == release }
         assertEquals(release, restarted.pendingRelease())
         // The worker's attempt drives the state of the instance it runs in.
         val result = updates.runDownload(release)
@@ -71,12 +81,14 @@ class UpdateBackgroundTest {
     }
 
     @Test
-    fun cancelStopsTheBackgroundWorkAndForgetsTheRelease() {
+    fun cancelStopsTheBackgroundWorkAndForgetsTheRelease() = runBlocking {
         val bg = FakeBackground()
         val updates = AppUpdates(context, settings, fetch = { release }, installer = {}, background = bg)
         updates.download(release)
+        awaitUntil { bg.started == listOf(release) }
         updates.cancelDownload()
         assertEquals(1, bg.cancelled)
+        awaitUntil { updates.pendingRelease() == null }
         assertNull(updates.pendingRelease())
         assertEquals(UpdateState.Available(release), updates.state.value)
     }

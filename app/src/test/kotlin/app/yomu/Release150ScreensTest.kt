@@ -50,7 +50,7 @@ import org.robolectric.annotation.GraphicsMode
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi", application = IsolatedSettingsApplication::class)
 class Release150ScreensTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
@@ -155,6 +155,7 @@ class Release150ScreensTest {
 
     @Test
     fun libraryFilterSheet() {
+        runBlocking { GlobalContext.get().get<AppSettings>().libraryGrid.set(true) }
         seed()
         compose.setContent { YomuTheme(dark) { Library() } }
         awaitText("Solo Leveling")
@@ -200,14 +201,14 @@ class Release150ScreensTest {
 
     @Test
     fun appearanceSettings() {
+        val dim = GlobalContext.get().get<AppSettings>().dimTopBars
+        runBlocking { dim.set(false) }
         compose.setContent {
             YomuTheme(dark) { SettingsScreen(viewModel = koinViewModel(), links = SettingsLinks(), initialSection = SettingsSection.APPEARANCE) }
         }
         awaitText("Accent color")
         compose.mainClock.advanceTimeBy(1_000)
         shot("53_settings_appearance")
-        val dim = GlobalContext.get().get<AppSettings>().dimTopBars
-        runBlocking { dim.set(false) }
         compose.waitForIdle()
         val toggle = compose.onNode(hasText("Dim top bars"))
         toggle.performScrollTo()

@@ -33,7 +33,7 @@ def main():
             parser.error("Unexpected emulator API")
         if "Success" not in adb("install", "-g", str(args.release_apk)).decode():
             raise RuntimeError("Release installation failed")
-        adb("logcat", "-c")
+        subprocess.run(["adb", "-s", args.serial, "logcat", "-c"], check=False, timeout=30)
 
         @atexit.register
         def diagnostics():

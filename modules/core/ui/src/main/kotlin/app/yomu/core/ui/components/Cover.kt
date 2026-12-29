@@ -463,7 +463,11 @@ private fun CoverFallbackLabel(title: String, modifier: Modifier, compact: Boole
         modifier = modifier,
     ) { measurables, constraints ->
         val narrow = constraints.maxWidth < 80.dp.roundToPx()
-        val chosen = measurables[if (narrow) 0 else 1].measure(constraints.copy(minWidth = 0, minHeight = 0))
+        val chosenIdx = if (narrow) 0 else 1
+        val chosen = measurables[chosenIdx].measure(constraints.copy(minWidth = 0, minHeight = 0))
+        if (isLookingAhead) {
+            measurables[1 - chosenIdx].measure(androidx.compose.ui.unit.Constraints.fixed(0, 0))
+        }
         val w = constraints.maxWidth
         val h = constraints.maxHeight
         layout(w, h) {
