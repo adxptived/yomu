@@ -443,6 +443,25 @@
         <item quantity="one">%1$d ungelesenes Kapitel</item>
         <item quantity="other">%1$d ungelesene Kapitel</item>
     </plurals>
+    <string name="widget_privacy_hidden">Im Inkognito-Modus oder bei gesperrtem Yomu ausgeblendet.</string>
+    <string name="widget_action_search">Suche</string>
+    <string name="widget_audio_pause">Pause</string>
+    <string name="widget_audio_listen">Hören</string>
+    <string name="widget_streak_best">Rekord: %1$d</string>
+    <string name="widget_flashcard_label">Vokabeln</string>
+    <string name="widget_flashcard_description">Fällige Lernkarten und ein Wort zum Üben direkt auf dem Startbildschirm.</string>
+    <string name="widget_flashcard_empty">Speichere beim Lesen Wörter, um sie hier zu wiederholen.</string>
+    <string name="widget_flashcard_due">%1$d fällig</string>
+    <string name="widget_flashcard_tap_reveal">Tippen für Übersetzung</string>
+    <string name="widget_flashcard_reveal">Übersetzung anzeigen</string>
+    <string name="widget_flashcard_hide">Übersetzung ausblenden</string>
+    <string name="widget_flashcard_next">Nächstes Wort</string>
+    <string name="widget_flashcard_review">Üben</string>
+    <string name="widget_hub_label">Schnellzugriff</string>
+    <string name="widget_hub_description">Schnellaktionen für Lesen, Suche, Updates und Lesestatistik.</string>
+    <string name="widget_hub_continue">Lesen</string>
+    <string name="widget_hub_updates">Updates</string>
+    <string name="widget_hub_stats">Statistik</string>
 
     <!-- Profile: Tracking and Downloads tabs (2.0.1) -->
     <string name="profile_tab_tracking">Tracking</string>

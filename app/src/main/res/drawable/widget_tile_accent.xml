@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Accent tile matching widget_row_background's 18dp corner radius for cohesive multi-tile widgets. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/widget_accent_surface" />
+    <corners android:radius="18dp" />
+</shape>

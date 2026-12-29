@@ -1409,6 +1409,8 @@ class AudioPlaybackService : MediaSessionService() {
                 playing = player.playWhenReady,
                 positionMs = player.currentPosition.coerceAtLeast(0),
                 durationMs = player.duration.takeIf { it > 0 } ?: 0,
+                coverPath = b.coverPath,
+                speed = player.playbackParameters.speed,
             )
         } else {
             null

@@ -11,6 +11,8 @@ data class AudioWidgetState(
     val playing: Boolean,
     val positionMs: Long,
     val durationMs: Long,
+    val coverPath: String? = null,
+    val speed: Float = 1f,
 )
 
 /**
@@ -38,6 +40,8 @@ object AudioWidgetContract {
     private const val KEY_PLAYING = "playing"
     private const val KEY_POSITION = "position"
     private const val KEY_DURATION = "duration"
+    private const val KEY_COVER = "cover"
+    private const val KEY_SPEED = "speed"
 
     fun save(context: Context, state: AudioWidgetState) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
@@ -47,6 +51,8 @@ object AudioWidgetContract {
             .putBoolean(KEY_PLAYING, state.playing)
             .putLong(KEY_POSITION, state.positionMs)
             .putLong(KEY_DURATION, state.durationMs)
+            .putString(KEY_COVER, state.coverPath)
+            .putFloat(KEY_SPEED, state.speed)
             .apply()
     }
 
@@ -61,6 +67,8 @@ object AudioWidgetContract {
             playing = prefs.getBoolean(KEY_PLAYING, false),
             positionMs = prefs.getLong(KEY_POSITION, 0),
             durationMs = prefs.getLong(KEY_DURATION, 0),
+            coverPath = prefs.getString(KEY_COVER, null),
+            speed = prefs.getFloat(KEY_SPEED, 1f),
         )
     }
 

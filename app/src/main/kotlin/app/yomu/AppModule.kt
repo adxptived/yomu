@@ -198,6 +198,11 @@ sealed interface MainEvent {
 
     /** A link shared to Yomu: the connection wizard opens on it instead of guessing what the link is. */
     data class AddSource(val url: String) : MainEvent
+
+    /** Deep links from home-screen widgets. */
+    data object OpenStats : MainEvent
+    data object OpenReview : MainEvent
+    data object OpenSearch : MainEvent
 }
 
 /**
@@ -400,6 +405,10 @@ class MainViewModel(
                 _openUpdates.value = true
                 _events.trySend(MainEvent.OpenCatalog)
             }
+            // Deep links from Streak, Flashcard, and Quick Hub widgets.
+            app.yomu.widget.WidgetIntents.ACTION_OPEN_STATS -> _events.trySend(MainEvent.OpenStats)
+            app.yomu.widget.WidgetIntents.ACTION_OPEN_REVIEW -> _events.trySend(MainEvent.OpenReview)
+            app.yomu.widget.WidgetIntents.ACTION_OPEN_SEARCH -> _events.trySend(MainEvent.OpenSearch)
         }
     }
 

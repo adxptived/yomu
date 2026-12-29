@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Yomu Liquid Glass card (Light): GlassFinishRole.Dock light tint (86%) with soft top highlight and quiet sides. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:centerColor="#00FFFFFF"
+                android:endColor="#1F000000"
+                android:startColor="#66FFFFFF"
+                android:type="linear" />
+            <corners android:radius="26dp" />
+        </shape>
+    </item>
+    <item
+        android:bottom="1dp"
+        android:left="1dp"
+        android:right="1dp"
+        android:top="1dp">
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:endColor="#D9EEEBF5"
+                android:startColor="#E0F8F7FC"
+                android:type="linear" />
+            <corners android:radius="25dp" />
+        </shape>
+    </item>
+</layer-list>

@@ -116,6 +116,34 @@
                 android:resource="@xml/widget_audio_info" />
         </receiver>
 
+        <!-- "Vocabulary & SRS" home-screen widget: due count, interactive word card with inline reveal. -->
+        <receiver
+            android:name=".widget.FlashcardWidget"
+            android:exported="false"
+            android:label="@string/widget_flashcard_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="app.yomu.widget.ACTION_TOGGLE_REVEAL" />
+                <action android:name="app.yomu.widget.ACTION_NEXT_WORD" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_flashcard_info" />
+        </receiver>
+
+        <!-- "Quick hub" home-screen widget: 1-tap Continue, Search, Updates, and Stats/Review with live badges. -->
+        <receiver
+            android:name=".widget.QuickActionsWidget"
+            android:exported="false"
+            android:label="@string/widget_hub_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_hub_info" />
+        </receiver>
+
         <!-- OAuth redirects of the tracking services (2.0.0) -->
         <activity
             android:name=".TrackLoginActivity"

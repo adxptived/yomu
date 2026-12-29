@@ -457,6 +457,25 @@
         <item quantity="many">%1$d непрочитанных глав</item>
         <item quantity="other">%1$d непрочитанной главы</item>
     </plurals>
+    <string name="widget_privacy_hidden">Скрыто в режиме инкогнито или при блокировке Yomu.</string>
+    <string name="widget_action_search">Поиск</string>
+    <string name="widget_audio_pause">Пауза</string>
+    <string name="widget_audio_listen">Слушать</string>
+    <string name="widget_streak_best">Рекорд: %1$d</string>
+    <string name="widget_flashcard_label">Словарь</string>
+    <string name="widget_flashcard_description">Карточки на повторение и слово дня прямо на главном экране.</string>
+    <string name="widget_flashcard_empty">Сохраняйте слова во время чтения, чтобы повторять их здесь.</string>
+    <string name="widget_flashcard_due">%1$d к повтору</string>
+    <string name="widget_flashcard_tap_reveal">Нажмите, чтобы показать перевод</string>
+    <string name="widget_flashcard_reveal">Показать перевод</string>
+    <string name="widget_flashcard_hide">Скрыть перевод</string>
+    <string name="widget_flashcard_next">Следующее слово</string>
+    <string name="widget_flashcard_review">Повторить</string>
+    <string name="widget_hub_label">Быстрый доступ</string>
+    <string name="widget_hub_description">Быстрые действия: чтение, поиск, обновления и статистика.</string>
+    <string name="widget_hub_continue">Читать</string>
+    <string name="widget_hub_updates">Главы</string>
+    <string name="widget_hub_stats">Серия</string>
 
     <!-- Профиль: вкладки «Трекинг» и «Загрузки» (2.0.1) -->
     <string name="profile_tab_tracking">Трекинг</string>

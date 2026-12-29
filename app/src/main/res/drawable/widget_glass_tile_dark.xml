@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Inner Yomu Liquid Glass tile (Dark): GlassFinishRole.Tool smoked dark lens with delicate top/bottom specular arcs. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:centerColor="#00FFFFFF"
+                android:endColor="#29FFFFFF"
+                android:startColor="#21FFFFFF"
+                android:type="linear" />
+            <corners android:radius="18dp" />
+        </shape>
+    </item>
+    <item
+        android:bottom="1dp"
+        android:left="1dp"
+        android:right="1dp"
+        android:top="1dp">
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:endColor="#B01A1922"
+                android:startColor="#B824222E"
+                android:type="linear" />
+            <corners android:radius="17dp" />
+        </shape>
+    </item>
+</layer-list>

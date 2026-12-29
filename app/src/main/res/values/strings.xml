@@ -445,6 +445,25 @@
         <item quantity="one">%1$d unread chapter</item>
         <item quantity="other">%1$d unread chapters</item>
     </plurals>
+    <string name="widget_privacy_hidden">Hidden in incognito or while Yomu is locked.</string>
+    <string name="widget_action_search">Search</string>
+    <string name="widget_audio_pause">Pause</string>
+    <string name="widget_audio_listen">Listen</string>
+    <string name="widget_streak_best">Best: %1$d</string>
+    <string name="widget_flashcard_label">Vocabulary</string>
+    <string name="widget_flashcard_description">Due flashcards and a word to review right on your home screen.</string>
+    <string name="widget_flashcard_empty">Save words while reading to practice flashcards here.</string>
+    <string name="widget_flashcard_due">%1$d due</string>
+    <string name="widget_flashcard_tap_reveal">Tap to reveal translation</string>
+    <string name="widget_flashcard_reveal">Reveal translation</string>
+    <string name="widget_flashcard_hide">Hide translation</string>
+    <string name="widget_flashcard_next">Next word</string>
+    <string name="widget_flashcard_review">Review</string>
+    <string name="widget_hub_label">Quick hub</string>
+    <string name="widget_hub_description">One-tap shortcuts for Continue, Search, Updates, and Reading stats.</string>
+    <string name="widget_hub_continue">Read</string>
+    <string name="widget_hub_updates">Updates</string>
+    <string name="widget_hub_stats">Stats</string>
 
     <!-- Profile: Tracking and Downloads tabs (2.0.1) -->
     <string name="profile_tab_tracking">Tracking</string>

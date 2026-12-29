@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "Yomu Quick Hub" (4×1) home-screen widget: 1-tap Continue, Search, Updates, and Stats with live badges. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/widget_hub_description"
+    android:initialLayout="@layout/widget_hub"
+    android:minWidth="240dp"
+    android:minHeight="64dp"
+    android:minResizeWidth="220dp"
+    android:minResizeHeight="60dp"
+    android:previewLayout="@layout/widget_hub"
+    android:resizeMode="horizontal"
+    android:targetCellWidth="4"
+    android:targetCellHeight="1"
+    android:updatePeriodMillis="7200000"
+    android:widgetCategory="home_screen" />

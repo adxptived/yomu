@@ -443,6 +443,25 @@
         <item quantity="one">%1$d capítulo sin leer</item>
         <item quantity="other">%1$d capítulos sin leer</item>
     </plurals>
+    <string name="widget_privacy_hidden">Oculto en modo incógnito o mientras Yomu está bloqueado.</string>
+    <string name="widget_action_search">Buscar</string>
+    <string name="widget_audio_pause">Pausar</string>
+    <string name="widget_audio_listen">Escuchar</string>
+    <string name="widget_streak_best">Récord: %1$d</string>
+    <string name="widget_flashcard_label">Vocabulario</string>
+    <string name="widget_flashcard_description">Tarjetas pendientes y una palabra para repasar desde la pantalla de inicio.</string>
+    <string name="widget_flashcard_empty">Guarda palabras mientras lees para practicarlas aquí.</string>
+    <string name="widget_flashcard_due">%1$d pendientes</string>
+    <string name="widget_flashcard_tap_reveal">Toca para ver la traducción</string>
+    <string name="widget_flashcard_reveal">Mostrar traducción</string>
+    <string name="widget_flashcard_hide">Ocultar traducción</string>
+    <string name="widget_flashcard_next">Siguiente palabra</string>
+    <string name="widget_flashcard_review">Repasar</string>
+    <string name="widget_hub_label">Acceso rápido</string>
+    <string name="widget_hub_description">Accesos directos a Lectura, Búsqueda, Actualizaciones y Estadísticas.</string>
+    <string name="widget_hub_continue">Leer</string>
+    <string name="widget_hub_updates">Capítulos</string>
+    <string name="widget_hub_stats">Racha</string>
 
     <!-- Profile: Tracking and Downloads tabs (2.0.1) -->
     <string name="profile_tab_tracking">Rastreo</string>

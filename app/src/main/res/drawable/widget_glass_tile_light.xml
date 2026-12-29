@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Inner frosted glass tile/row (Light): airy translucent white surface with subtle rim. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:centerColor="#26FFFFFF"
+                android:endColor="#18000000"
+                android:startColor="#99FFFFFF"
+                android:type="linear" />
+            <corners android:radius="18dp" />
+        </shape>
+    </item>
+    <item
+        android:bottom="1dp"
+        android:left="1dp"
+        android:right="1dp"
+        android:top="1dp">
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:endColor="#8CFFFFFF"
+                android:startColor="#B8FFFFFF"
+                android:type="linear" />
+            <corners android:radius="17dp" />
+        </shape>
+    </item>
+</layer-list>

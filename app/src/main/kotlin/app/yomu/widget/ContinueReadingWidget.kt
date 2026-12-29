@@ -1,32 +1,16 @@
 package app.yomu.widget
 
-import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
-import android.appwidget.AppWidgetProvider
-import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.BitmapShader
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.RectF
-import android.graphics.Shader
-import android.net.Uri
-import android.os.Bundle
 import android.view.View
 import android.widget.RemoteViews
 import app.yomu.AppLockController
 import app.yomu.R
-import app.yomu.YomuActivity
+import app.yomu.core.datastore.AppSettings
 import app.yomu.data.catalog.CatalogRepository
 import app.yomu.data.repository.BookRepositoryImpl
-import coil3.SingletonImageLoader
-import coil3.request.ImageRequest
-import coil3.request.allowHardware
-import coil3.toBitmap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
@@ -39,7 +23,6 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.get
 import timber.log.Timber
@@ -58,38 +41,14 @@ data class WidgetEntry(
 )
 
 /**
- * The "Continue reading" home-screen widget (2.0.0): the books and online titles in progress, the most recent first.
- * A tap opens the book where it was left (an online title at the chapter to continue with).
+ * The "Continue reading" home-screen widget: the books and online titles in progress, the most recent first.
+ * Adapts between a compact Hero card (large cover + progress pill) and a multi-row list with quick search.
  */
-class ContinueReadingWidget : AppWidgetProvider() {
-    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = refreshAsync(context)
-
-    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) = refreshAsync(context)
-
-    override fun onEnabled(context: Context) {
-        ContinueWidgets.start(context.applicationContext)
-    }
-
-    override fun onDisabled(context: Context) = ContinueWidgets.stop()
-
-    private fun refreshAsync(context: Context) {
-        val app = context.applicationContext
-        ContinueWidgets.start(app)
-        // Null when the call does not come from a broadcast (a launcher or a test calling the provider directly).
-        val pending: BroadcastReceiver.PendingResult? = goAsync()
-        ContinueWidgets.scope.launch {
-            try {
-                withTimeoutOrNull(BROADCAST_BUDGET_MS) { ContinueWidgets.refresh(app) }
-            } finally {
-                pending?.finish()
-            }
-        }
-    }
-
-    private companion object {
-        /** goAsync() leaves a receiver about ten seconds. */
-        const val BROADCAST_BUDGET_MS = 8_000L
-    }
+class ContinueReadingWidget : BaseYomuWidgetProvider() {
+    override val scope: CoroutineScope get() = ContinueWidgets.scope
+    override fun startObserving(appContext: Context) = ContinueWidgets.start(appContext)
+    override fun stopObserving() = ContinueWidgets.stop()
+    override suspend fun refreshNow(appContext: Context) = ContinueWidgets.refresh(appContext)
 }
 
 object ContinueWidgets : KoinComponent {
@@ -97,8 +56,6 @@ object ContinueWidgets : KoinComponent {
     const val ACTION_OPEN_ONLINE = "app.yomu.action.WIDGET_OPEN_ONLINE"
     const val EXTRA_ID = "app.yomu.extra.ID"
     private const val MAX_ROWS = 3
-    private const val COVER_W = 108
-    private const val COVER_H = 150
 
     internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
@@ -110,6 +67,12 @@ object ContinueWidgets : KoinComponent {
     private val progressIds = intArrayOf(R.id.widget_progress_0, R.id.widget_progress_1, R.id.widget_progress_2)
     private val percentIds = intArrayOf(R.id.widget_percent_0, R.id.widget_percent_1, R.id.widget_percent_2)
 
+    private data class State(
+        val entries: List<WidgetEntry>,
+        val hidden: Boolean,
+        val theme: WidgetTheme,
+    )
+
     fun widgetIds(context: Context): IntArray = runCatching {
         AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, ContinueReadingWidget::class.java))
     }.getOrDefault(IntArray(0))
@@ -120,8 +83,8 @@ object ContinueWidgets : KoinComponent {
     fun start(context: Context) {
         if (job?.isActive == true || widgetIds(context).isEmpty()) return
         job = scope.launch {
-            entries().debounce(DEBOUNCE_MS).distinctUntilChanged().collectLatest { list ->
-                runCatching { render(context, list) }.onFailure { Timber.w(it, "Widget update failed") }
+            observeState(context).debounce(DEBOUNCE_MS).distinctUntilChanged().collectLatest { state ->
+                runCatching { render(context, state) }.onFailure { Timber.w(it, "Widget update failed") }
             }
         }
     }
@@ -134,52 +97,90 @@ object ContinueWidgets : KoinComponent {
 
     /** Redraws the widgets right away (a widget was added, resized or the system asked for it). */
     suspend fun refresh(context: Context) {
-        runCatching { render(context, entries().first()) }.onFailure { Timber.w(it, "Widget update failed") }
+        runCatching { render(context, observeState(context).first()) }
+            .onFailure { Timber.w(it, "Widget update failed") }
     }
 
-    /** Books and online titles in progress, the most recent first. */
-    private fun entries(): Flow<List<WidgetEntry>> {
+    private fun observeState(context: Context): Flow<State> {
         val books = get<BookRepositoryImpl>()
         val catalog = get<CatalogRepository>()
-        val settings = get<app.yomu.core.datastore.AppSettings>()
+        val settings = get<AppSettings>()
         val lock = get<AppLockController>()
-        // Incognito or a locked app: the home screen must not show what the user is reading.
-        return combine(
-            books.observeContinueReading(MAX_ROWS), catalog.observeFavorites(), settings.hideCovers.flow,
-            settings.incognito.flow, lock.locked,
+        val itemsFlow = combine(
+            books.observeContinueReading(MAX_ROWS),
+            catalog.observeFavorites(),
+            settings.hideCovers.flow,
+            settings.incognito.flow,
+            lock.locked,
         ) { b, o, hide, incognito, locked ->
-            if (incognito || locked != false) return@combine emptyList()
-            val local = b.map { WidgetEntry(it.id, false, it.title, it.authors.firstOrNull(), it.progress, 0, it.coverPath.takeUnless { hide }, it.lastReadAt ?: 0) }
+            if (incognito || locked != false) return@combine emptyList<WidgetEntry>() to true
+            val local = b.map {
+                WidgetEntry(
+                    id = it.id,
+                    online = false,
+                    title = it.title,
+                    author = it.authors.firstOrNull(),
+                    progress = it.progress,
+                    unread = 0,
+                    cover = it.coverPath.takeUnless { hide },
+                    time = it.lastReadAt ?: 0,
+                )
+            }
             val remote = o.filter { it.lastReadAt > 0 && it.unread > 0 }.map { e ->
                 val fraction = if (e.chapterCount <= 0) 0f else (e.chapterCount - e.unread).coerceAtLeast(0).toFloat() / e.chapterCount
-                WidgetEntry(e.id, true, e.title, e.author, fraction, e.unread, e.coverUrl.takeUnless { hide }, e.lastReadAt)
+                WidgetEntry(
+                    id = e.id,
+                    online = true,
+                    title = e.title,
+                    author = e.author,
+                    progress = fraction,
+                    unread = e.unread,
+                    cover = e.coverUrl.takeUnless { hide },
+                    time = e.lastReadAt,
+                )
             }
-            (local + remote).sortedByDescending { it.time }.take(MAX_ROWS)
+            (local + remote).sortedByDescending { it.time }.take(MAX_ROWS) to false
+        }
+        return combine(itemsFlow, WidgetThemes.observe(context, settings)) { (list, hidden), theme ->
+            State(list, hidden, theme)
         }
     }
 
-    private suspend fun render(context: Context, list: List<WidgetEntry>) {
+    private suspend fun render(context: Context, state: State) {
         val ids = widgetIds(context)
         if (ids.isEmpty()) return
         val manager = AppWidgetManager.getInstance(context)
-        val covers = list.associate { e ->
-            val cacheKey = e.key + "|" + e.cover
-            val cached = synchronized(coverCache) { coverCache[cacheKey] }
-            e.key to (cached ?: loadCover(context, e)?.also { b -> synchronized(coverCache) { coverCache[cacheKey] = b } })
+        val listCovers = state.entries.associate { e ->
+            e.key to if (state.theme.showCovers) {
+                WidgetCoverLoader.load(context, e.cover, e.online, WidgetCoverLoader.LIST_W, WidgetCoverLoader.LIST_H, 14f)
+            } else {
+                null
+            }
+        }
+        val heroCover = if (state.theme.showCovers) {
+            state.entries.firstOrNull()?.let { e ->
+                WidgetCoverLoader.load(context, e.cover, e.online, WidgetCoverLoader.HERO_W, WidgetCoverLoader.HERO_H, 20f)
+            }
+        } else {
+            null
         }
         ids.forEach { id ->
-            manager.updateAppWidget(id, sizedWidgetViews(manager.getAppWidgetOptions(id)) { width, height ->
-                views(context, list, covers, rowsFor(width, height), id)
-            })
+            manager.updateAppWidget(
+                id,
+                sizedWidgetViews(manager.getAppWidgetOptions(id)) { width, height ->
+                    val rows = rowsFor(width, height)
+                    val useHero = state.entries.isNotEmpty() && (rows == 1 || (state.entries.size == 1 && (height ?: 200) < 170))
+                    if (useHero) {
+                        heroViews(context, state.entries.first(), heroCover, state.theme, id)
+                    } else {
+                        listViews(context, state, listCovers, rows, id)
+                    }
+                },
+            )
         }
     }
 
     private val WidgetEntry.key: String get() = (if (online) "o" else "b") + id
-
-    /** Covers already drawn (the widget is redrawn on every page turn while the reader is open). */
-    private val coverCache = object : LinkedHashMap<String, Bitmap>(COVER_CACHE, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?): Boolean = size > COVER_CACHE
-    }
 
     /** How many rows fit the widget: a small tile shows one useful item, a wide one shows the list. */
     private fun rowsFor(w: Int?, h: Int?): Int {
@@ -196,18 +197,76 @@ object ContinueWidgets : KoinComponent {
 
     internal fun rowsForTest(width: Int, height: Int): Int = rowsFor(width, height)
 
-    private fun views(context: Context, list: List<WidgetEntry>, covers: Map<String, Bitmap?>, rows: Int, widgetId: Int): RemoteViews {
-        val v = RemoteViews(context.packageName, R.layout.widget_continue)
-        val openApp = PendingIntent.getActivity(
-            context,
-            widgetId * REQUESTS_PER_WIDGET,
-            Intent(context, YomuActivity::class.java).setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    private fun heroViews(
+        context: Context,
+        entry: WidgetEntry,
+        cover: Bitmap?,
+        theme: WidgetTheme,
+        widgetId: Int,
+    ): RemoteViews {
+        val v = RemoteViews(context.packageName, R.layout.widget_continue_hero)
+        v.applyCardBackground(R.id.widget_root, theme)
+        v.setTextColor(R.id.widget_header_title, theme.accent)
+        v.setTextColor(R.id.widget_title_0, theme.onBackground)
+        v.setTextColor(R.id.widget_subtitle_0, theme.onBackgroundVariant)
+        v.tintBackground(R.id.widget_percent_0, theme.accentSurface)
+        v.setTextColor(R.id.widget_percent_0, theme.onAccentSurface)
+
+        v.setTextViewText(R.id.widget_title_0, entry.title)
+        val subtitle = subtitleFor(context, entry)
+        v.setViewVisibility(R.id.widget_subtitle_0, if (subtitle.isBlank()) View.GONE else View.VISIBLE)
+        v.setTextViewText(R.id.widget_subtitle_0, subtitle)
+        val percent = (entry.progress.coerceIn(0f, 1f) * 100).roundToInt()
+        v.setViewVisibility(R.id.widget_percent_0, if (theme.showPercent) View.VISIBLE else View.GONE)
+        v.setTextViewText(R.id.widget_percent_0, "$percent%")
+        v.setImageViewBitmap(R.id.widget_progress_0, WidgetGraphics.progressBar(context, entry.progress, theme, 5f))
+        v.setImageViewBitmap(
+            R.id.widget_cover_0,
+            cover ?: WidgetGraphics.coverPlaceholder(
+                context,
+                WidgetCoverLoader.HERO_W,
+                WidgetCoverLoader.HERO_H,
+                20f,
+                R.drawable.widget_ic_book,
+                theme,
+                seed = entry.title,
+            ),
         )
+        val openEntry = openIntent(context, entry, widgetId * REQUESTS_PER_WIDGET + 1)
+        v.setOnClickPendingIntent(R.id.widget_root, openEntry)
+        return v
+    }
+
+    private fun listViews(
+        context: Context,
+        state: State,
+        covers: Map<String, Bitmap?>,
+        rows: Int,
+        widgetId: Int,
+    ): RemoteViews {
+        val v = RemoteViews(context.packageName, R.layout.widget_continue)
+        val theme = state.theme
+        v.applyCardBackground(R.id.widget_root, theme)
+        v.applyGlassCircle(R.id.widget_header_icon, theme)
+        v.tintIcon(R.id.widget_header_icon, theme.accent)
+        v.setTextColor(R.id.widget_header_title, theme.onBackground)
+        v.applyGlassCircle(R.id.widget_search_btn, theme)
+        v.tintIcon(R.id.widget_search_btn, theme.onBackground)
+        v.setTextColor(R.id.widget_empty, theme.onBackgroundVariant)
+
+        val openApp = WidgetIntents.openApp(context, widgetId * REQUESTS_PER_WIDGET)
         v.setOnClickPendingIntent(R.id.widget_header, openApp)
         v.setOnClickPendingIntent(R.id.widget_empty, openApp)
+        v.setOnClickPendingIntent(R.id.widget_search_btn, WidgetIntents.openSearch(context, widgetId * REQUESTS_PER_WIDGET + 5))
+
+        val list = state.entries
         v.setViewVisibility(R.id.widget_empty, if (list.isEmpty()) View.VISIBLE else View.GONE)
+        if (list.isEmpty()) {
+            v.setTextViewText(
+                R.id.widget_empty,
+                context.getString(if (state.hidden) R.string.widget_privacy_hidden else R.string.widget_continue_empty),
+            )
+        }
         for (i in 0 until MAX_ROWS) {
             val e = list.getOrNull(i)
             if (e == null || i >= rows) {
@@ -215,83 +274,47 @@ object ContinueWidgets : KoinComponent {
                 continue
             }
             v.setViewVisibility(rowIds[i], View.VISIBLE)
+            v.applyGlassTile(rowIds[i], theme)
+            v.setTextColor(titleIds[i], theme.onBackground)
+            v.setTextColor(subtitleIds[i], theme.onBackgroundVariant)
+            v.setTextColor(percentIds[i], theme.accent)
+
             v.setTextViewText(titleIds[i], e.title)
             val percent = (e.progress.coerceIn(0f, 1f) * 100).roundToInt()
-            val subtitle = if (e.online) {
-                context.resources.getQuantityString(R.plurals.widget_unread_chapters, e.unread, e.unread)
-            } else {
-                e.author?.takeIf { it.isNotBlank() }.orEmpty()
-            }
+            val subtitle = subtitleFor(context, e)
+            v.setViewVisibility(subtitleIds[i], if (subtitle.isBlank()) View.GONE else View.VISIBLE)
             v.setTextViewText(subtitleIds[i], subtitle)
+            v.setViewVisibility(percentIds[i], if (theme.showPercent) View.VISIBLE else View.GONE)
             v.setTextViewText(percentIds[i], "$percent%")
-            v.setImageViewBitmap(progressIds[i], progressBar(context, e.progress))
+            v.setImageViewBitmap(progressIds[i], WidgetGraphics.progressBar(context, e.progress, theme, 5f))
             val cover = covers[e.key]
-            if (cover != null) v.setImageViewBitmap(coverIds[i], cover) else v.setImageViewResource(coverIds[i], R.drawable.widget_cover_placeholder)
-            val intent = Intent(context, YomuActivity::class.java)
-                .setAction(if (e.online) ACTION_OPEN_ONLINE else ACTION_OPEN_BOOK)
-                .putExtra(EXTRA_ID, e.id)
-                // Keeps the intents of the rows apart (extras do not count when the system compares them).
-                .setData(Uri.parse("yomu-widget://${e.key}"))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            v.setOnClickPendingIntent(
-                rowIds[i],
-                PendingIntent.getActivity(context, widgetId * REQUESTS_PER_WIDGET + i + 1, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
+            v.setImageViewBitmap(
+                coverIds[i],
+                cover ?: WidgetGraphics.coverPlaceholder(
+                    context,
+                    WidgetCoverLoader.LIST_W,
+                    WidgetCoverLoader.LIST_H,
+                    14f,
+                    R.drawable.widget_ic_book,
+                    theme,
+                    seed = e.title,
+                ),
             )
+            v.setOnClickPendingIntent(rowIds[i], openIntent(context, e, widgetId * REQUESTS_PER_WIDGET + i + 1))
         }
         return v
     }
 
-    /** A rounded progress line drawn as a bitmap: RemoteViews cannot style a ProgressBar the same on every launcher. */
-    private fun progressBar(context: Context, fraction: Float): Bitmap {
-        val height = (4 * context.resources.displayMetrics.density).roundToInt().coerceAtLeast(2)
-        val width = 480
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        val radius = height / 2f
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.widget_track) }
-        canvas.drawRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat()), radius, radius, paint)
-        val fill = width * fraction.coerceIn(0f, 1f)
-        if (fill > 0f) {
-            paint.color = context.getColor(R.color.widget_accent)
-            val filled = RectF(0f, 0f, fill.coerceAtLeast(height.toFloat()), height.toFloat())
-            canvas.drawRoundRect(filled, radius, radius, paint)
-        }
-        return bitmap
+    private fun subtitleFor(context: Context, e: WidgetEntry): String = if (e.online) {
+        context.resources.getQuantityString(R.plurals.widget_unread_chapters, e.unread, e.unread)
+    } else {
+        e.author?.takeIf { it.isNotBlank() }.orEmpty()
     }
 
-    /** A small cover with rounded corners: the local file of a book, the (cached) picture of an online title. */
-    private suspend fun loadCover(context: Context, e: WidgetEntry): Bitmap? = runCatching {
-        val src = e.cover ?: return null
-        val raw = if (e.online) {
-            val request = ImageRequest.Builder(context).data(src).size(COVER_W, COVER_H).allowHardware(false).build()
-            SingletonImageLoader.get(context).execute(request).image?.toBitmap()
-        } else {
-            decodeSampled(src)
-        } ?: return null
-        rounded(raw)
-    }.onFailure { Timber.w(it, "Widget cover") }.getOrNull()
-
-    private fun decodeSampled(path: String): Bitmap? {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(path, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        var sample = 1
-        while (bounds.outWidth / (sample * 2) >= COVER_W && bounds.outHeight / (sample * 2) >= COVER_H) sample *= 2
-        return BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
-    }
-
-    /** Center-cropped to the cover size with rounded corners (RemoteViews cannot clip). */
-    private fun rounded(src: Bitmap): Bitmap {
-        val out = Bitmap.createBitmap(COVER_W, COVER_H, Bitmap.Config.ARGB_8888)
-        val scale = maxOf(COVER_W / src.width.toFloat(), COVER_H / src.height.toFloat())
-        val matrix = android.graphics.Matrix().apply {
-            setScale(scale, scale)
-            postTranslate((COVER_W - src.width * scale) / 2f, (COVER_H - src.height * scale) / 2f)
-        }
-        val shader = BitmapShader(src, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { setLocalMatrix(matrix) }
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { this.shader = shader }
-        Canvas(out).drawRoundRect(RectF(0f, 0f, COVER_W.toFloat(), COVER_H.toFloat()), CORNER_PX, CORNER_PX, paint)
-        return out
+    private fun openIntent(context: Context, e: WidgetEntry, requestCode: Int) = if (e.online) {
+        WidgetIntents.openOnline(context, e.id, requestCode, "yomu-widget")
+    } else {
+        WidgetIntents.openBook(context, e.id, requestCode, "yomu-widget")
     }
 
     private const val DEBOUNCE_MS = 1_500L
@@ -301,6 +324,4 @@ object ContinueWidgets : KoinComponent {
     private const val SMALL_WIDTH_DP = 200
     private const val WIDE_WIDTH_DP = 300
     private const val REQUESTS_PER_WIDGET = 8
-    private const val CORNER_PX = 10f
-    private const val COVER_CACHE = 6
 }

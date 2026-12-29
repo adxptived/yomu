@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Smoked Yomu Glass icon circle (Dark), matching GlassIconButton in Yomu's top bar. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="oval">
+            <gradient
+                android:angle="270"
+                android:centerColor="#00FFFFFF"
+                android:endColor="#2BFFFFFF"
+                android:startColor="#24FFFFFF"
+                android:type="linear" />
+        </shape>
+    </item>
+    <item
+        android:bottom="1dp"
+        android:left="1dp"
+        android:right="1dp"
+        android:top="1dp">
+        <shape android:shape="oval">
+            <gradient
+                android:angle="270"
+                android:endColor="#BD1B1A23"
+                android:startColor="#C425232F"
+                android:type="linear" />
+        </shape>
+    </item>
+</layer-list>
