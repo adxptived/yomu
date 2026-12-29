@@ -4,6 +4,11 @@ if (window.HTMLDialogElement?.prototype.showModal) {
   const choose = (en, translated) => ru ? translated : en
   const home = document.querySelector('.sample')
   const items = [...document.querySelectorAll(home ? '[data-screen]' : '.phone')]
+  const icon = paths => `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`
+  const fullIcons = {
+    enter: icon('<path d="M8 4H4v4M16 4h4v4M8 20H4v-4M16 20h4v-4"/>'),
+    exit: icon('<path d="M4 8h4V4M20 8h-4V4M4 16h4v4M20 16h-4v4"/>')
+  }
   const dialog = document.createElement('dialog')
   dialog.className = 'viewer'
   dialog.setAttribute('aria-labelledby', 'shot-name')
@@ -11,18 +16,18 @@ if (window.HTMLDialogElement?.prototype.showModal) {
     <div class="viewer-top">
       <strong id="shot-name" aria-live="polite"></strong>
       <a class="original" target="_blank" rel="noopener">${choose('Original ↗','Оригинал ↗')}</a>
-      <button data-action="full">⛶</button>
-      <button data-action="close" autofocus>×</button>
+      <button data-action="full">${fullIcons.enter}</button>
+      <button data-action="close" autofocus>${icon('<path d="M6 6l12 12M18 6L6 18"/>')}</button>
     </div>
     <div class="stage"><img draggable="false" alt=""></div>
     <div class="tools">
-      <button data-action="back">‹</button>
+      <button data-action="back">${icon('<path d="M15 6l-6 6 6 6"/>')}</button>
       <div class="zoom">
-        <button data-action="out">−</button>
+        <button data-action="out">${icon('<path d="M6 12h12"/>')}</button>
         <button data-action="fit">100%</button>
-        <button data-action="in">+</button>
+        <button data-action="in">${icon('<path d="M12 6v12M6 12h12"/>')}</button>
       </div>
-      <button data-action="next">›</button>
+      <button data-action="next">${icon('<path d="M9 6l6 6-6 6"/>')}</button>
     </div>`
   document.body.append(dialog)
   const stage = dialog.querySelector('.stage')
@@ -105,8 +110,11 @@ if (window.HTMLDialogElement?.prototype.showModal) {
     })
   }
   document.addEventListener('fullscreenchange', () => {
-    actions.full.title = document.fullscreenElement ? choose('Exit full screen','Выйти из полноэкранного режима') : names.full
+    const active = Boolean(document.fullscreenElement)
+    actions.full.title = active ? choose('Exit full screen','Выйти из полноэкранного режима') : names.full
     actions.full.setAttribute('aria-label', actions.full.title)
+    const glyph = actions.full.querySelector('svg')
+    if (glyph) glyph.outerHTML = active ? fullIcons.exit : fullIcons.enter
   })
   // A modal dialog cannot itself be the Fullscreen API target.
   let entered = false
@@ -129,7 +137,10 @@ if (window.HTMLDialogElement?.prototype.showModal) {
     fit: () => zoom(1), in: () => zoom(scale * 1.5), out: () => zoom(scale / 1.5),
     close: () => dialog.close(), full: toggleFull
   }
-  dialog.addEventListener('click', e => commands[e.target.dataset.action]?.())
+  dialog.addEventListener('click', e => {
+    const action = e.target.closest('[data-action]')?.dataset.action
+    if (action) commands[action]?.()
+  })
   dialog.addEventListener('keydown', e => {
     if (e.ctrlKey || e.metaKey || e.altKey) return
     const key = {ArrowLeft:'back',ArrowRight:'next','+':'in','=':'in','-':'out','0':'fit',f:'full'}[e.key]
