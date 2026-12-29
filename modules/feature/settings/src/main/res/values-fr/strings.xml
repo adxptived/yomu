@@ -684,6 +684,7 @@
     <string name="set_update_size">Téléchargement : %1$s</string>
     <string name="set_update_debug_note">Ceci est une version de débogage : la version finale s\'installe comme une application séparée à côté, avec sa propre bibliothèque.</string>
     <string name="set_update_allow_note">Android vous demandera une fois d\'autoriser l\'installation d\'applications depuis Yomu.</string>
+    <string name="set_update_open_install_settings">Autoriser l\'installation</string>
     <string name="set_update_download">Télécharger et installer</string>
     <string name="set_update_open_page">Ouvrir la page de la version</string>
     <string name="set_update_page">Sur GitHub</string>
