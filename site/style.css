@@ -4,7 +4,8 @@
   --paper:#100f17;
   --accent:#cbbeff;
   --line:#ffffff24;
-  --glass:inset 0 1px 2px #ffffff52,inset 0 -2px 5px #ddd1ff22,0 8px 24px #06040d40;
+  --glass:linear-gradient(180deg,#ffffff0c,transparent 21%,#00000006 47%,transparent 74%,#ffffff0c);
+  --surface:rgb(33 32 37 / 88%);
 }
 body { margin:0; background:var(--paper); color:#faf9ff; font:1rem/1.55 "Segoe UI",Arial,sans-serif }
 .wrap { width:min(88%,1240px); margin:auto }
@@ -17,19 +18,32 @@ header .wrap { min-height:106px; justify-content:space-between }
 header a,footer a,.actions a,.strip a { text-decoration:none; color:#eae7f4 }
 header a,footer a { display:flex; align-items:center; min-height:46px }
 .brand { font-size:1.55rem; color:white; font-weight:650; letter-spacing:-.05em; gap:10px }
-nav,.picker:not([hidden]),.git,.outline,.btn {
-  background:linear-gradient(170deg,#ffffff0e,transparent 60%),#252331bc;
-  border:1px solid #ffffff35; box-shadow:var(--glass); border-radius:40px;
-  backdrop-filter:blur(24px) saturate(135%);
+/* Thin reflections fade along the sides, like the app's floating dock. */
+nav,.picker:not([hidden]),.git,.outline,.btn,.picker button {
+  position:relative; border:0; border-radius:44px;
+  background:var(--glass),var(--surface);
+  backdrop-filter:blur(28px) saturate(115%);
+  color:#edecf2;
 }
-nav,.picker:not([hidden]) { display:flex; padding:4px; gap:2px; width:fit-content }
-nav a,.picker button { padding:0 20px; border-radius:32px }
-nav [aria-current],nav a:hover,.picker button:hover { background:#ffffff18; box-shadow:inset 0 1px 3px #fff3; color:white }
-.git,.outline,.btn { display:inline-flex; justify-content:center; text-align:center; padding:14px 25px; color:white; font-weight:600; gap:9px; text-decoration:none }
-.git { padding:8px 19px; background-color:#171422d9 }
-.btn,.actions .btn { background:linear-gradient(165deg,#dfd7ff,#b49efa); color:#211639 }
-.btn:hover,.actions .btn:hover { background:#ebe4ff }
-.outline:hover,.git:hover { background:#49405e }
+:is(nav,.picker,.git,.outline,.btn,.picker button)::before {
+  content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none;
+  box-shadow:inset 0 1px 0 #ffffff27,inset 0 -1px 0 #ffffff39;
+  mask-image:linear-gradient(black,transparent 32%,transparent 68%,black);
+}
+nav,.picker:not([hidden]) { display:flex; width:fit-content }
+nav { gap:0; padding:0 10px }
+nav a {
+  flex-direction:column; justify-content:center; gap:3px; min-height:66px;
+  min-width:92px; color:#b7b6bf; font-size:.875rem; line-height:1.2;
+  border-radius:28px;
+}
+nav [aria-current],nav a:hover { color:#faf9ff }
+nav [aria-current] { font-weight:600 }
+.git,.outline,.btn { display:inline-flex; justify-content:center; text-align:center; padding:14px 25px; font-weight:550; gap:9px; text-decoration:none }
+.git { padding:8px 19px }
+.btn,.actions .btn,.picker [aria-pressed=true] { --surface:#61568d; color:#f6f3ff }
+.btn:hover,.actions .btn:hover,.picker [aria-pressed=true]:hover { --surface:#7064a0 }
+.outline:hover,.git:hover,.picker button:hover { --surface:#35343c }
 h1,h2,h3,p { margin:0 }
 h1,h2,h3 { line-height:1.06; letter-spacing:-.05em; font-weight:650 }
 h1 { font-size:clamp(3rem,6.3vw,6.2rem) }
@@ -50,9 +64,9 @@ body:not(.home)::before { height:490px; opacity:.36; mask-image:linear-gradient(
 
 .tour,.split { display:grid; grid-template-columns:1fr 1fr; gap:5%; align-items:center; padding:76px 0; border-top:1px solid var(--line) }
 .tour { grid-template-columns:1.2fr 1fr }
-.picker:not([hidden]) { flex-wrap:wrap; margin:32px 0 }
-.picker button { font:inherit; color:#e0dae9; background:none; border:0; min-height:46px; cursor:pointer }
-.picker [aria-pressed=true] { background:var(--accent); color:#241a34 }
+.picker:not([hidden]) { flex-wrap:wrap; gap:7px; margin:32px 0; background:none; backdrop-filter:none }
+.picker:not([hidden])::before { display:none }
+.picker button { font:inherit; padding:0 16px; min-height:46px; cursor:pointer }
 .caption { min-height:210px }
 .caption h3 { font-size:1.65rem; letter-spacing:-.03em }
 .sample,.phone { display:block; justify-self:center; border-radius:22px; overflow:hidden; box-shadow:0 24px 64px #03020859; outline:1px solid var(--line) }
@@ -82,7 +96,8 @@ footer .brand { margin-right:auto }
 @media(max-width:1050px) {
   .actions { gap:10px }
   .actions a { padding:12px 16px }
-  nav a,.picker button { padding:0 12px }
+  nav a { min-width:78px }
+  .picker button { padding:0 11px }
 }
 @media(max-width:850px) {
   .tour,.split { grid-template-columns:100%; text-align:center; gap:32px; padding:52px 0 }
@@ -98,7 +113,8 @@ footer .brand { margin-right:auto }
 @media(max-width:740px) {
   header .wrap { flex-wrap:wrap; padding-top:16px; gap:14px }
   nav { order:3; width:100%; justify-content:space-between; flex-wrap:wrap; font-size:.91rem }
-  nav a,.picker button { padding:0 8px }
+  nav a { min-width:0; flex:1; min-height:60px; font-size:.8rem }
+  .picker button { padding:0 10px }
   .hero { margin:0; padding:50px 0 min(65vw,350px); min-height:0; overflow:hidden }
   .hero::before { width:min(76vw,400px); height:100vw; inset:auto auto 0 50%; transform-origin:bottom left; transform:rotate(90deg) translate(-100%,50%); mask-image:linear-gradient(90deg,transparent,black 22%,black 76%,transparent) }
   .hero h1 { font-size:min(25vw,9.5rem) }
@@ -111,7 +127,9 @@ footer .brand { margin-right:auto }
   footer { gap:16px }
 }
 @media(max-width:380px) {
-  nav a,.picker button { padding:0 5px; font-size:.8rem }
+  nav { padding:0 4px }
+  nav a { font-size:.74rem }
+  .picker button { padding:0 7px; font-size:.8rem }
   .hero .actions { gap:6px }
   .hero .actions a { padding:12px 9px; font-size:.85rem; gap:5px }
   .hero .actions svg { display:none }
