@@ -2,7 +2,7 @@
 html,body,a,button,input { -webkit-tap-highlight-color:rgba(0,0,0,0) }
 a:focus:not(:focus-visible),button:focus:not(:focus-visible) { outline:none }
 ::selection { background:#cbbeff38; color:#fff }
-header a,footer a,nav,nav a,.picker,.picker button,.git,.outline,.btn,.jump a,.package,.stat,.viewer button,.shot figcaption,.strip a,.original { user-select:none; -webkit-user-select:none; touch-action:manipulation }
+header a,footer a,nav,nav a,.picker,.picker button,.git,.outline,.btn,.jump a,.package,.stat,.chart-toggle,.viewer button,.shot figcaption,.strip a,.original { user-select:none; -webkit-user-select:none; touch-action:manipulation }
 :root {
   color-scheme:dark;
   --paper:#100f17;
@@ -261,11 +261,56 @@ html:has(.viewer[open]) { overflow:hidden; scrollbar-gutter:stable }
 .stat svg { width:20px; height:20px; color:var(--accent) }
 .stat strong { font-size:clamp(1.55rem,2.6vw,2.15rem); line-height:1.1; letter-spacing:-.04em; color:white; font-variant-numeric:tabular-nums }
 .stat span { font-size:.92rem; color:#c8c2d8 }
+.chart-toggle {
+  grid-column:1 / -1; justify-self:start; position:relative;
+  display:inline-flex; align-items:center; gap:8px; padding:10px 16px;
+  border:0; border-radius:26px; cursor:pointer; font:550 .92rem/1.2 inherit;
+  background:var(--glass),var(--surface); color:#e4def6;
+}
+.chart-toggle::before {
+  content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none;
+  box-shadow:inset 0 1px 0 #ffffff24,inset 0 -1px 0 #ffffff30;
+  mask-image:linear-gradient(black,transparent 35%,transparent 65%,black);
+}
+.chart-toggle:hover { background-color:#3a364c; color:white }
+.chart-toggle svg { width:16px; height:16px; flex:none; color:var(--accent) }
+.chart-toggle .chev { width:15px; height:15px; color:#b9b2cf; transition:transform .26s ease }
+.chart-toggle[aria-expanded=true] .chev { transform:rotate(180deg) }
+.chart-drawer {
+  grid-column:1 / -1; display:grid; grid-template-rows:0fr; opacity:0;
+  transition:grid-template-rows .34s cubic-bezier(.2,.8,.2,1), opacity .24s ease;
+}
+.chart-drawer.open { grid-template-rows:1fr; opacity:1 }
+.chart-drawer>div { overflow:hidden }
+.chart-card {
+  position:relative; padding:20px 22px 16px; border-radius:22px;
+  background:var(--glass),var(--surface);
+}
+.chart-card::before {
+  content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none;
+  box-shadow:inset 0 1px 0 #ffffff22,inset 0 -1px 0 #ffffff2a;
+  mask-image:linear-gradient(black,transparent 35%,transparent 65%,black);
+}
+.chart-head { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:8px 16px; margin-bottom:12px }
+.chart-head strong { font-size:1.02rem; font-weight:600; color:white }
+.chart-readout { font-size:.88rem; color:#c8c2d8; font-variant-numeric:tabular-nums }
+.chart-readout b { color:var(--accent); font-weight:600 }
+.chart-svg { display:block; width:100%; height:auto; touch-action:pan-y; cursor:crosshair; overflow:visible }
+.chart-grid { stroke:#ffffff14; stroke-width:1 }
+.chart-axis { fill:#9f98b5; font:500 12px/1 "Segoe UI",Arial,sans-serif; font-variant-numeric:tabular-nums }
+.chart-line { fill:none; stroke:var(--accent); stroke-width:2.6; stroke-linecap:round; stroke-linejoin:round }
+.chart-guide { stroke:#cbbeff55; stroke-width:1.25; stroke-dasharray:4 4 }
+.chart-dot { fill:#faf9ff; stroke:#8f7be8; stroke-width:3 }
+@media(prefers-reduced-motion:reduce) {
+  .chart-drawer,.chart-toggle .chev { transition:none }
+}
 @media(max-width:740px) {
   .stats { grid-template-columns:1fr 1fr; gap:10px; padding:0 0 36px }
   .stat { padding:16px; border-radius:18px }
   .stat strong { font-size:1.5rem }
   .stat span { font-size:.84rem }
+  .chart-card { padding:16px 14px 12px; border-radius:18px }
+  .chart-axis { font-size:14px }
 }
 
 
@@ -281,7 +326,7 @@ html:has(.viewer[open]) { overflow:hidden; scrollbar-gutter:stable }
 
 /* The lens and ripple are separate from the text and hit area. */
 @media(prefers-reduced-motion:no-preference) {
-  .btn,.git,.outline,.jump a,.package,.stat,.viewer button,.picker button,nav a {
+  .btn,.git,.outline,.jump a,.package,.stat,.chart-toggle,.viewer button,.picker button,nav a {
     isolation:isolate; position:relative;
     transition:scale .38s cubic-bezier(.2,1.6,.4,1), background-color .25s, color .2s;
   }
