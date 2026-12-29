@@ -1,5 +1,8 @@
-* { box-sizing:border-box; -webkit-tap-highlight-color:transparent }
-nav a,.picker button,.git,.outline,.btn,.jump a,.package,.viewer button,.shot figcaption { user-select:none; -webkit-user-select:none; touch-action:manipulation }
+* { box-sizing:border-box; -webkit-tap-highlight-color:rgba(0,0,0,0) }
+html,body,a,button,input { -webkit-tap-highlight-color:rgba(0,0,0,0) }
+a:focus:not(:focus-visible),button:focus:not(:focus-visible) { outline:none }
+::selection { background:#cbbeff38; color:#fff }
+header a,footer a,nav,nav a,.picker,.picker button,.git,.outline,.btn,.jump a,.package,.viewer button,.shot figcaption,.strip a,.original { user-select:none; -webkit-user-select:none; touch-action:manipulation }
 :root {
   color-scheme:dark;
   --paper:#100f17;
