@@ -93,6 +93,7 @@ import app.yomu.domain.reader.ReaderInput
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
@@ -403,8 +404,8 @@ private fun ScrollView(controller: PdfController, listener: PdfListener, onTap: 
         }
         LaunchedEffect(controller, state, boxSize.width) {
             if (boxSize.width <= 0) return@LaunchedEffect
-            snapshotFlow { state.firstVisibleItemIndex }.collect { current ->
-                // Prefetch nearby pages in priority order (ahead first, then previous) so scrolling never stalls on blank tiles.
+            snapshotFlow { state.firstVisibleItemIndex }.collectLatest { current ->
+                // Prefetch nearby pages in priority order (ahead first, then previous); collectLatest cancels stale work on fast scroll.
                 for (target in listOf(current + 1, current + 2, current - 1)) {
                     yield()
                     controller.prefetch(target, boxSize.width)
@@ -487,38 +488,63 @@ private fun PagedView(controller: PdfController, listener: PdfListener, onTap: (
     }
     // A locked page keeps its position: swiping must not turn the page while the zoom stays as the user set it.
     val zoomReset = controller.zoomReset
-    HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1, userScrollEnabled = !controller.settings.zoomLock) { p ->
-        // "Fit the page" gives every page a fresh zoom state: the temporary pinch and pan are dropped, and a locked
-        // page opens again at the fit scale instead of keeping the scale of the page that was reset.
-        val zoomState = key(zoomReset) { rememberZoomableState(zoomSpec = ZoomSpec(maximum = ZoomLimit(factor = 5f))) }
-        if (controller.settings.zoomLock) {
-            // The page under the finger records its zoom; every page that comes into view opens at that level.
-            LaunchedEffect(zoomState) {
-                snapshotFlow { zoomState.contentTransformation.scale.scaleX }.collect { scale ->
-                    if (scale > 1.01f && pager.currentPage == p) controller.lockedZoom = scale
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val pagerViewportWidth = constraints.maxWidth
+        val pagerViewportHeight = constraints.maxHeight
+        LaunchedEffect(controller, pager, dual, pagerViewportWidth, pagerViewportHeight, controller.settings.fitWidth) {
+            if (pagerViewportWidth <= 0) return@LaunchedEffect
+            snapshotFlow { pager.currentPage }.collectLatest { slot ->
+                val targets = if (dual) {
+                    val base = slot * 2
+                    listOf(base + 2, base + 3, base - 2, base - 1)
+                } else {
+                    listOf(slot + 1, slot + 2, slot - 1)
+                }
+                val maxW = if (dual) (pagerViewportWidth / 2).coerceAtLeast(1) else pagerViewportWidth
+                val fitH = dual || !controller.settings.fitWidth
+                for (target in targets) {
+                    if (target !in 0 until controller.pageCount) continue
+                    yield()
+                    val r = controller.peekRatio(target) ?: runCatching { controller.ratio(target) }.getOrDefault(1.414f)
+                    val targetW = if (fitH && pagerViewportHeight > 0) {
+                        minOf(maxW, (pagerViewportHeight / r.coerceAtLeast(0.1f)).toInt().coerceAtLeast(1))
+                    } else {
+                        maxW
+                    }
+                    controller.prefetch(target, targetW)
                 }
             }
-            // Also keyed on the current page: the next page may already be composed with the old zoom.
-            LaunchedEffect(zoomState, p, pager.currentPage) {
-                val target = controller.lockedZoom
-                val current = zoomState.contentTransformation.scale.scaleX
-                if (target > 1.01f && current > 0.01f && current < target - 0.01f) zoomState.zoomBy(target / current)
-                else if (target <= 1.01f && current > 1.01f) zoomState.resetZoom()
-            }
         }
-        val zoomedIn = zoomState.contentTransformation.scale.scaleX > 1.25f
-        val pageRenderScale = if (zoomedIn) 2f else 1f
-        var boxCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-        val onPageDoubleTap: (Offset) -> Unit = { root ->
-            boxCoords?.takeIf { it.isAttached }?.let { box ->
-                val local = root - box.positionInRoot()
-                scope.launch { doubleClick.onDoubleClick(zoomState, local) }
+        HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1, userScrollEnabled = !controller.settings.zoomLock) { p ->
+            // "Fit the page" gives every page a fresh zoom state: the temporary pinch and pan are dropped, and a locked
+            // page opens again at the fit scale instead of keeping the scale of the page that was reset.
+            val zoomState = key(zoomReset) { rememberZoomableState(zoomSpec = ZoomSpec(maximum = ZoomLimit(factor = 5f))) }
+            if (controller.settings.zoomLock) {
+                // The page under the finger records its zoom; every page that comes into view opens at that level.
+                LaunchedEffect(zoomState) {
+                    snapshotFlow { zoomState.contentTransformation.scale.scaleX }.collect { scale ->
+                        if (scale > 1.01f && pager.currentPage == p) controller.lockedZoom = scale
+                    }
+                }
+                // Also keyed on the current page: the next page may already be composed with the old zoom.
+                LaunchedEffect(zoomState, p, pager.currentPage) {
+                    val target = controller.lockedZoom
+                    val current = zoomState.contentTransformation.scale.scaleX
+                    if (target > 1.01f && current > 0.01f && current < target - 0.01f) zoomState.zoomBy(target / current)
+                    else if (target <= 1.01f && current > 1.01f) zoomState.resetZoom()
+                }
             }
-        }
-        BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { boxCoords = it }) {
-            val pageViewportWidth = constraints.maxWidth
+            val zoomedIn = zoomState.contentTransformation.scale.scaleX > 1.25f
+            val pageRenderScale = if (zoomedIn) 2f else 1f
+            var boxCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+            val onPageDoubleTap: (Offset) -> Unit = { root ->
+                boxCoords?.takeIf { it.isAttached }?.let { box ->
+                    val local = root - box.positionInRoot()
+                    scope.launch { doubleClick.onDoubleClick(zoomState, local) }
+                }
+            }
             Box(
-                Modifier.fillMaxSize().zoomable(
+                Modifier.fillMaxSize().onGloballyPositioned { boxCoords = it }.zoomable(
                     zoomState,
                     onClick = { pos -> boxCoords?.takeIf { it.isAttached }?.localToRoot(pos)?.let(onTap) },
                     onDoubleClick = doubleClick,
@@ -527,17 +553,17 @@ private fun PagedView(controller: PdfController, listener: PdfListener, onTap: (
             ) {
                 if (dual) {
                     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                        PdfPage(controller, p * 2, listener, onTap, Modifier.weight(1f), renderScale = pageRenderScale, initialWidthPx = pageViewportWidth / 2, fitHeight = true, onDoubleTap = onPageDoubleTap)
+                        PdfPage(controller, p * 2, listener, onTap, Modifier.weight(1f), renderScale = pageRenderScale, initialWidthPx = pagerViewportWidth / 2, initialHeightPx = pagerViewportHeight, fitHeight = true, onDoubleTap = onPageDoubleTap)
                         if (p * 2 + 1 < controller.pageCount) {
-                            PdfPage(controller, p * 2 + 1, listener, onTap, Modifier.weight(1f), renderScale = pageRenderScale, initialWidthPx = pageViewportWidth / 2, fitHeight = true, onDoubleTap = onPageDoubleTap)
+                            PdfPage(controller, p * 2 + 1, listener, onTap, Modifier.weight(1f), renderScale = pageRenderScale, initialWidthPx = pagerViewportWidth / 2, initialHeightPx = pagerViewportHeight, fitHeight = true, onDoubleTap = onPageDoubleTap)
                         }
                     }
                 } else if (controller.settings.fitWidth) {
                     Box(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
-                        PdfPage(controller, p, listener, onTap, Modifier.fillMaxWidth(), renderScale = pageRenderScale, initialWidthPx = pageViewportWidth, onDoubleTap = onPageDoubleTap)
+                        PdfPage(controller, p, listener, onTap, Modifier.fillMaxWidth(), renderScale = pageRenderScale, initialWidthPx = pagerViewportWidth, initialHeightPx = pagerViewportHeight, onDoubleTap = onPageDoubleTap)
                     }
                 } else {
-                    PdfPage(controller, p, listener, onTap, Modifier, renderScale = pageRenderScale, initialWidthPx = pageViewportWidth, fitHeight = true, onDoubleTap = onPageDoubleTap)
+                    PdfPage(controller, p, listener, onTap, Modifier, renderScale = pageRenderScale, initialWidthPx = pagerViewportWidth, initialHeightPx = pagerViewportHeight, fitHeight = true, onDoubleTap = onPageDoubleTap)
                 }
             }
         }
@@ -554,16 +580,24 @@ private fun PdfPage(
     modifier: Modifier,
     renderScale: Float,
     initialWidthPx: Int = 0,
+    initialHeightPx: Int = 0,
     fitHeight: Boolean = false,
     onDoubleTap: ((Offset) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     var ratio by remember(controller, index) { mutableFloatStateOf(controller.peekRatio(index) ?: 1.414f) }
-    var widthPx by remember(controller, index) { mutableIntStateOf(initialWidthPx) }
+    val predictedWidthPx = remember(initialWidthPx, initialHeightPx, fitHeight, ratio) {
+        if (fitHeight && initialWidthPx > 0 && initialHeightPx > 0) {
+            minOf(initialWidthPx, (initialHeightPx / ratio.coerceAtLeast(0.1f)).toInt().coerceAtLeast(1))
+        } else {
+            initialWidthPx
+        }
+    }
+    var widthPx by remember(controller, index) { mutableIntStateOf(predictedWidthPx) }
     var heightPx by remember(controller, index) { mutableIntStateOf(0) }
     var bitmap by remember(controller, index) {
         mutableStateOf(
-            if (initialWidthPx > 0) controller.peekBitmap(index, (initialWidthPx * renderScale).toInt())?.asImageBitmap() else null,
+            if (predictedWidthPx > 0) controller.peekBitmap(index, (predictedWidthPx * renderScale).toInt())?.asImageBitmap() else null,
         )
     }
     var coords by remember(controller, index) { mutableStateOf<LayoutCoordinates?>(null) }
@@ -582,16 +616,17 @@ private fun PdfPage(
         )
     }
     val renderKey = settings.renderKey
+    val isVisiblePage = index in controller.visiblePages(controller.page)
     LaunchedEffect(controller, index, renderKey.crop) { ratio = controller.ratio(index) }
     LaunchedEffect(controller, index, widthPx, renderScale, renderKey) {
-        val targetW = widthPx.takeIf { it > 0 } ?: initialWidthPx
+        val targetW = widthPx.takeIf { it > 0 } ?: predictedWidthPx
         if (targetW > 0) {
             val scaledW = (targetW * renderScale).toInt()
             controller.peekBitmap(index, scaledW)?.let { cached ->
                 bitmap = cached.asImageBitmap()
                 return@LaunchedEffect
             }
-            bitmap = runCatchingApp { controller.bitmap(index, scaledW).asImageBitmap() }.getOrNull()
+            bitmap = runCatchingApp { controller.bitmap(index, scaledW, highPriority = isVisiblePage).asImageBitmap() }.getOrNull()
         }
     }
     val selection = controller.selection
@@ -635,7 +670,12 @@ private fun PdfPage(
     Box(
         base
             .background(if (settings.night) Color(0xFF121212) else Color.White)
-            .onGloballyPositioned { coords = it; widthPx = it.size.width; heightPx = it.size.height }
+            .onGloballyPositioned {
+                coords = it
+                // Ignore 1–2px layout rounding jitter so predictedWidthPx matches without triggering a second PDF render.
+                if (widthPx <= 0 || kotlin.math.abs(it.size.width - widthPx) > 2) widthPx = it.size.width
+                heightPx = it.size.height
+            }
             .pointerInput(index, onDoubleTap != null) {
                 detectTapGestures(
                     onDoubleTap = if (onDoubleTap != null) {
@@ -811,11 +851,11 @@ private fun ReflowView(controller: PdfController, listener: PdfListener, s: Text
             val highlightFg = MaterialTheme.colorScheme.onPrimaryContainer
             LaunchedEffect(index) {
                 try {
-                    // Geometric reflow from the page's text lines; a scanned page (no text layer)
-                    // falls back to the plain-text reconstruction.
+                    // Geometric reflow from the page's text lines; calling lines() first also warms PdfSource.texts
+                    // so text() is an immediate memory hit without opening the native text page a second time.
+                    val pageLines = controller.pdf.lines(index)
                     val extracted = controller.pdf.text(index).orEmpty()
                     rawPageText = extracted
-                    val pageLines = controller.pdf.lines(index)
                     paragraphs = if (pageLines.isEmpty()) {
                         withContext(Dispatchers.Default) { PdfReflowText.paragraphs(extracted) }
                     } else {

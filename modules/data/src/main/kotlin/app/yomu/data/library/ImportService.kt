@@ -346,7 +346,7 @@ class ImportService(
             committed = true
             meta.cover?.let { books.setCover(id, it) }
             meta.converted?.let { converted ->
-                runCatching { converted.builder.writeTo(BookFiles.convertedFile(context, id)) }.onFailure { Timber.w(it, "Conversion cache failed") }
+                runCatching { converted.builder.writeTo(BookFiles.convertedFile(context, id), java.util.zip.Deflater.BEST_SPEED) }.onFailure { Timber.w(it, "Conversion cache failed") }
             }
             return ImportOutcome.Added(name, id)
         } finally {
@@ -580,7 +580,7 @@ object BookFiles {
                         ?.forEach { it.delete() }
                     val name = Files.displayName(context, uri) ?: "book.${book.format.extensions.firstOrNull().orEmpty()}"
                     val converted = MetadataExtractor.convert(context, uri, book.format, name) ?: throw AppError.UnsupportedFormat(book.format.name)
-                    converted.builder.writeTo(file)
+                    converted.builder.writeTo(file, java.util.zip.Deflater.BEST_SPEED)
                 }
                 Uri.fromFile(file)
             }

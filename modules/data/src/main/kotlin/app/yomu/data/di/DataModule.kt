@@ -70,13 +70,21 @@ val dataModule = module {
     single { NetworkMonitor(androidContext()) }
     single<() -> OkHttpClient> { val clients = get<NetworkClients>(); { clients.client } }
     single { CoverStore(androidContext()) }
-    single { BookRepositoryImpl(androidContext(), get(), get()) } bind BookRepository::class
-    single { AnnotationRepositoryImpl(get()) } bind AnnotationRepository::class
+    single { app.yomu.data.backup.TrashStore(androidContext()) }
+    single { app.yomu.data.library.LibraryIntegrityChecker(androidContext(), get()) }
+    single { BookRepositoryImpl(androidContext(), get(), get(), get()) } bind BookRepository::class
+    single { AnnotationRepositoryImpl(get(), get()) } bind AnnotationRepository::class
     single { WordRepositoryImpl(get()) } bind WordRepository::class
     single { GlossaryRepository(get()) }
     single { FulltextIndexRepository(get()) }
     single { StatsRepositoryImpl(get()) } bind StatsRepository::class
     single { ReadingHistoryRepository(get(), get()) }
+    single {
+        app.yomu.data.catalog.BookInfoLookup(
+            client = { get<NetworkClients>().client },
+            cacheFile = java.io.File(androidContext().filesDir, "book_meta_cache.json"),
+        )
+    }
     single { YouTubeClient { get<NetworkClients>().client } }
     single { AudiobookStore(androidContext(), get(), { get<NetworkClients>().client }, get()) }
     single {
@@ -112,7 +120,7 @@ val dataModule = module {
         val clients = get<NetworkClients>()
         val delayMs = AtomicLong(LnHttpBridge.DEFAULT_DELAY_MS)
         val concurrency = AtomicInteger(LnHttpBridge.DEFAULT_CONCURRENCY)
-        val bridgeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val bridgeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + app.yomu.core.common.AntiCrash.backgroundHandler)
         bridgeScope.launch { settings.lnReaderDelayMs.flow.collect { delayMs.set(it) } }
         bridgeScope.launch { settings.lnReaderConcurrency.flow.collect { concurrency.set(it) } }
         LnHttpBridge(

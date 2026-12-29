@@ -511,6 +511,7 @@ class LibraryViewModel(
     private val parsedSearch: StateFlow<SearchSnapshot> = search.debounce { if (it.isEmpty()) 0L else 200L }
         .distinctUntilChanged()
         .map { SearchSnapshot(it, LibrarySearchQuery.parse(it)) }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.Lazily, SearchSnapshot("", LibrarySearchQuery.parse("")))
     private val sourceNames: StateFlow<Map<Long, String>> = sources.sources
         .map { list -> list.associate { it.id to it.name } }
@@ -620,8 +621,10 @@ class LibraryViewModel(
      * Loaded in a single batched query instead of one query per card.
      */
     val continuePositions: StateFlow<Map<Long, Locator>> = continueReading
-        .map { list ->
-            if (list.isEmpty()) emptyMap() else runCatching { books.getProgressMap(list.map { it.id }) }.getOrDefault(emptyMap())
+        .map { list -> list.map { it.id to it.lastReadAt } }
+        .distinctUntilChanged()
+        .map { keys ->
+            if (keys.isEmpty()) emptyMap() else runCatching { books.getProgressMap(keys.map { it.first }) }.getOrDefault(emptyMap())
         }
         .flowOn(Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyMap())

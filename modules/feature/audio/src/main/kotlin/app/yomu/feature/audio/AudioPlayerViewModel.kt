@@ -24,11 +24,14 @@ import app.yomu.domain.model.LibraryQuery
 import app.yomu.domain.model.LibrarySort
 import app.yomu.domain.repository.BookRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -42,7 +45,8 @@ class AudioPlayerViewModel(
     private val downloader: AudiobookDownloader,
     private val settings: AppSettings,
 ) : ViewModel() {
-    val book: StateFlow<Book?> = books.observeBook(bookId).stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    private val initialBook: Book? = (books as? app.yomu.data.repository.BookRepositoryImpl)?.peekBook(bookId)
+    val book: StateFlow<Book?> = books.observeBook(bookId).stateIn(viewModelScope, SharingStarted.Eagerly, initialBook)
 
     /** The chapter list: tracks, or the chapter marks inside them. */
     private val _chapters = MutableStateFlow<List<AudioNavEntry>>(emptyList())
@@ -75,9 +79,9 @@ class AudioPlayerViewModel(
     /** Track lengths known before playback (playlists, M4B headers); 0 where unknown. */
     private var trackDurations: List<Long> = emptyList()
 
-    /** The player, only while it holds this book. */
+    /** The player, only while it holds this book. Seeded immediately when this book is already active. */
     val player: StateFlow<PlayerSnapshot?> = audio.state.map { s -> s?.takeIf { it.bookId == bookId } }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, audio.state.value?.takeIf { it.bookId == bookId })
 
     val audioSettings: StateFlow<AudioSettings> = book.map { AudioSettings.of(it?.readerSettingsJson) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, AudioSettings())
@@ -93,6 +97,7 @@ class AudioPlayerViewModel(
     /** Text and PDF books that can be linked to this audiobook. Lazy so it does not re-query the library every 10s. */
     val linkCandidates: StateFlow<List<Book>> = books.observeBooks(LibraryQuery(sort = LibrarySort.TITLE))
         .map { list -> list.filter { it.id != bookId && (it.format == BookFormat.PDF || it.format.isText) } }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Length of each entry of [chapters]; 0 where unknown. */
@@ -114,22 +119,23 @@ class AudioPlayerViewModel(
     init {
         viewModelScope.launch {
             runCatching {
-                val b = withContext(Dispatchers.IO) { books.getBook(bookId) } ?: return@launch
+                val b = initialBook ?: withContext(Dispatchers.IO) { books.getBook(bookId) } ?: return@launch
                 // Connect and open the audiobook in parallel with track/offline metadata preparation.
                 val openJob = launch {
                     runCatching { audio.open(bookId, play = false) }
                         .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it else _loadError.value = it }
                 }
-                val detectedOrigin = withContext(Dispatchers.IO) { store.origin(b) }
+                val (detectedOrigin, tracks) = withContext(Dispatchers.IO) {
+                    store.origin(b) to store.tracks(b)
+                }
                 _origin.value = detectedOrigin
-                val tracks = store.tracks(b)
                 val yt = detectedOrigin == AudioOrigin.YOUTUBE || tracks.any { AudiobookManifest.youtubeId(it.uri) != null }
                 _isYouTube.value = yt
                 trackDurations = tracks.map { it.durationMs }
                 _chapters.value = AudioPositions.navigation(tracks)
                 _chapterLengths.value = PlayerMath.lengths(_chapters.value, trackDurations)
-                refreshOffline()
                 openJob.join()
+                refreshOffline(b)
             }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it else _loadError.value = it }
         }
         // Each finished track changes what is on the device.
@@ -151,11 +157,19 @@ class AudioPlayerViewModel(
         }
     }
 
-    private suspend fun refreshOffline() {
-        val b = withContext(Dispatchers.IO) { books.getBook(bookId) } ?: return
-        _offline.value = withContext(Dispatchers.IO) { downloader.state(b) }
-        _offlineTracks.value = withContext(Dispatchers.IO) { downloader.trackStates(b) }
-        _offlineFree.value = withContext(Dispatchers.IO) { downloader.freeBytes(b) }
+    private suspend fun refreshOffline(preloadedBook: Book? = null) {
+        val (state, tracks, free) = withContext(Dispatchers.IO) {
+            val b = preloadedBook ?: books.getBook(bookId) ?: return@withContext null
+            coroutineScope {
+                val s = async { downloader.state(b) }
+                val t = async { downloader.trackStates(b) }
+                val f = async { downloader.freeBytes(b) }
+                Triple(s.await(), t.await(), f.await())
+            }
+        } ?: return
+        _offline.value = state
+        _offlineTracks.value = tracks
+        _offlineFree.value = free
     }
 
     private fun activePlayer() = audio.player()?.takeIf { audio.state.value?.bookId == bookId }

@@ -128,8 +128,12 @@ class PdfSource private constructor(
             val h = p.getPageHeightPoint().toFloat()
             p.openTextPage().use { t ->
                 val n = t.textPageCountChars()
-                if (n <= 0) return@withDoc emptyList<PdfLine>()
+                if (n <= 0) {
+                    texts[index] = ""
+                    return@withDoc emptyList<PdfLine>()
+                }
                 val text = t.textPageGetText(0, n).orEmpty()
+                texts[index] = text
                 val out = mutableListOf<PdfLine>()
                 val sb = StringBuilder()
                 var left = Float.MAX_VALUE; var right = -Float.MAX_VALUE
@@ -365,11 +369,16 @@ class PdfSource private constructor(
         fun invert(bmp: Bitmap) {
             val w = bmp.width
             val h = bmp.height
-            val row = IntArray(w)
-            for (y in 0 until h) {
-                bmp.getPixels(row, 0, w, 0, y, w, 1)
-                for (x in 0 until w) {
-                    val c = row[x]
+            if (w <= 0 || h <= 0) return
+            val stripRows = minOf(64, h)
+            val buf = IntArray(w * stripRows)
+            var y = 0
+            while (y < h) {
+                val rows = minOf(stripRows, h - y)
+                val count = w * rows
+                bmp.getPixels(buf, 0, w, 0, y, w, rows)
+                for (i in 0 until count) {
+                    val c = buf[i]
                     val a = c and 0xFF000000.toInt()
                     val r = (c shr 16) and 0xFF
                     val g = (c shr 8) and 0xFF
@@ -381,17 +390,18 @@ class PdfSource private constructor(
                         // Achromatic (paper background & dark text): map 255 -> 18, 0 -> 220
                         val lum = (r * 77 + g * 150 + b * 29) shr 8
                         val mapped = (220 - (lum * 202) / 255).coerceIn(18, 224)
-                        row[x] = a or (mapped shl 16) or (mapped shl 8) or mapped
+                        buf[i] = a or (mapped shl 16) or (mapped shl 8) or mapped
                     } else {
                         // Chromatic (photos, charts, colored highlights): preserve hue and gently dim
                         val factor = if (max > 200) 0.78f else 0.88f
                         val nr = (r * factor).toInt().coerceIn(0, 255)
                         val ng = (g * factor).toInt().coerceIn(0, 255)
                         val nb = (b * factor).toInt().coerceIn(0, 255)
-                        row[x] = a or (nr shl 16) or (ng shl 8) or nb
+                        buf[i] = a or (nr shl 16) or (ng shl 8) or nb
                     }
                 }
-                bmp.setPixels(row, 0, w, 0, y, w, 1)
+                bmp.setPixels(buf, 0, w, 0, y, w, rows)
+                y += rows
             }
         }
     }

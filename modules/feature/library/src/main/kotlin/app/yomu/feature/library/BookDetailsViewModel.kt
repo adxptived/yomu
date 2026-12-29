@@ -45,6 +45,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
@@ -77,9 +79,11 @@ class BookDetailsViewModel(
     private val trackers: TrackerManager,
     private val audiobooks: app.yomu.data.audio.AudiobookStore,
     private val subscriptions: app.yomu.data.audio.AudioSubscriptionRepository,
+    private val bookInfoLookup: app.yomu.data.catalog.BookInfoLookup? = null,
 ) : ViewModel(), TrackingViewModel {
-    /** null while loading; a deleted book emits [Missing]. */
-    val book: StateFlow<Book?> = books.observeBook(bookId).map { it ?: MISSING }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    /** null while loading; a deleted book emits [Missing]. Seeded from in-memory snapshot for instant frame-0 display. */
+    val book: StateFlow<Book?> = books.observeBook(bookId).map { it ?: MISSING }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), books.peekBook(bookId))
     val retainHonorifics: StateFlow<Boolean> = book.map { current ->
         current?.readerSettingsJson?.let { raw ->
             runCatching { SettingsJson.decodeFromString(BookReaderSettings.serializer(), raw).retainHonorifics }.getOrDefault(false)
@@ -89,18 +93,80 @@ class BookDetailsViewModel(
     val messages: SharedFlow<String> = _messages.asSharedFlow()
     private val _pendingConsent = MutableStateFlow<CloudConsentRequest?>(null)
     val pendingConsent: StateFlow<CloudConsentRequest?> = _pendingConsent.asStateFlow()
+    private val _onlineInfo = MutableStateFlow<app.yomu.data.catalog.BookOnlineInfo?>(
+        books.peekBook(bookId)?.let { b -> bookInfoLookup?.peek(b.title, b.authors.firstOrNull()) },
+    )
+    val onlineInfo: StateFlow<app.yomu.data.catalog.BookOnlineInfo?> = _onlineInfo.asStateFlow()
+    private val _onlineInfoLoading = MutableStateFlow(false)
+    val onlineInfoLoading: StateFlow<Boolean> = _onlineInfoLoading.asStateFlow()
+    private var autoLookupAttempted = false
+
+    fun lookupOnlineInfo(forceRefresh: Boolean = false, silent: Boolean = false) = viewModelScope.launch(ScreenErrors) {
+        val lookup = bookInfoLookup ?: return@launch
+        val current = book.value?.takeIf { it.id > 0 } ?: return@launch
+        if (_onlineInfoLoading.value) return@launch
+        if (!forceRefresh) {
+            lookup.peek(current.title, current.authors.firstOrNull())?.let { cached ->
+                _onlineInfo.value = cached
+                return@launch
+            }
+        }
+        _onlineInfoLoading.value = true
+        try {
+            val found = lookup.lookup(current.title, current.authors.firstOrNull(), forceRefresh = forceRefresh)
+            _onlineInfo.value = found
+            if (found == null && !silent) {
+                _messages.tryEmit(context.getString(app.yomu.core.ui.R.string.book_info_not_found))
+            }
+        } finally {
+            _onlineInfoLoading.value = false
+        }
+    }
+
+    fun ensureOnlineInfoLoaded(incognito: Boolean) {
+        if (incognito || autoLookupAttempted || _onlineInfo.value != null) return
+        val current = book.value?.takeIf { it.id > 0 } ?: return
+        autoLookupAttempted = true
+        lookupOnlineInfo(forceRefresh = false, silent = true)
+    }
+
+    fun applyOnlineInfo() = viewModelScope.launch(ScreenErrors) {
+        val info = _onlineInfo.value ?: return@launch
+        val current = book.value?.takeIf { it.id > 0 } ?: return@launch
+        val updated = current.copy(
+            description = current.description?.takeIf { it.isNotBlank() } ?: info.description,
+            publisher = current.publisher?.takeIf { it.isNotBlank() } ?: info.publisher,
+            language = current.language?.takeIf { it.isNotBlank() } ?: info.language,
+            series = current.series?.takeIf { it.isNotBlank() } ?: info.series,
+            authors = if (current.authors.isEmpty() && info.authors.isNotEmpty()) info.authors else current.authors,
+        )
+        if (updated != current) books.update(updated)
+        if (info.subjects.isNotEmpty()) {
+            val merged = (current.tags + info.subjects.take(5)).distinct()
+            if (merged != current.tags) books.setTags(bookId, merged)
+        }
+        _messages.tryEmit(context.getString(app.yomu.core.ui.R.string.book_info_applied))
+    }
     private var retryAfterConsent: (() -> Unit)? = null
     val collections = books.observeCollections().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    val savedPosition = books.observeBook(bookId).mapLatest { book ->
-        book?.let { books.getProgress(it.id) }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    val savedPosition = book
+        .map { b -> b?.takeIf { it.id > 0 }?.let { it.id to it.lastReadAt } }
+        .distinctUntilChanged()
+        .mapLatest { pair -> pair?.let { books.getProgress(it.first) } }
+        .flowOn(Dispatchers.IO)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), books.peekProgress(bookId))
     val allTags = books.observeTags().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     private val refresh = MutableStateFlow(0)
     /** Length and track count of an audio book, read from its own track list; null for everything else. */
-    private val audioInfo: StateFlow<Pair<Long, Int>?> = books.observeBook(bookId).mapLatest { book ->
-        if (book == null || !book.format.isAudio) return@mapLatest null
-        runCatching { audiobooks.tracks(book) }.getOrNull()?.let { tracks -> tracks.sumOf { it.durationMs } to tracks.size }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    private val audioInfo: StateFlow<Pair<Long, Int>?> = book
+        .map { b -> b?.takeIf { it.id > 0 && it.format.isAudio } }
+        .distinctUntilChanged()
+        .mapLatest { b ->
+            if (b == null) return@mapLatest null
+            runCatching { audiobooks.tracks(b) }.getOrNull()?.let { tracks -> tracks.sumOf { it.durationMs } to tracks.size }
+        }
+        .flowOn(Dispatchers.IO)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val extras: StateFlow<BookExtras> = combine(
         annotations.observeHighlights(bookId), annotations.observeNotes(bookId), annotations.observeBookmarks(bookId), refresh, audioInfo,
@@ -114,7 +180,7 @@ class BookDetailsViewModel(
             audioDurationMs = audio?.first ?: 0,
             audioTracks = audio?.second ?: 0,
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BookExtras())
+    }.flowOn(Dispatchers.IO).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BookExtras())
 
     override val localFile: Boolean = true
     override val tracks = trackers.observeBook(bookId).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())

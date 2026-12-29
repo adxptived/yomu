@@ -73,6 +73,7 @@ object ResumablePageFetcher {
                 meta.delete()
             }
             var length = state.length
+            var capturedHead: ByteArray? = null
             var attempt = 0
             var restarts = 0
 
@@ -92,6 +93,7 @@ object ResumablePageFetcher {
                             raf.setLength(0)
                             pos = 0
                             length = null
+                            capturedHead = null
                             state = Partial()
                             meta.delete()
                             attempt = 0
@@ -99,8 +101,9 @@ object ResumablePageFetcher {
                         is Outcome.Progress -> {
                             state = Partial(validator = step.validator, length = step.length, mime = step.mime)
                             length = step.length
-                            saveMeta(meta, state)
+                            if (step.head != null) capturedHead = step.head
                             pos = raf.length()
+                            if (pos < length && state.validator != null) saveMeta(meta, state)
                             attempt = 0
                         }
                     }
@@ -135,13 +138,14 @@ object ResumablePageFetcher {
 
             // Full validation before the bytes are allowed near the final page path.
             if (raf.length() == 0L) throw NotAnImageException("Empty image")
-            if (length != null && raf.length() < length) throw IOException("Truncated image: ${raf.length()} of $length bytes")
-            if (length != null && raf.length() > length) raf.setLength(length!!)
+            val expectedLength = length
+            if (expectedLength != null && raf.length() < expectedLength) throw IOException("Truncated image: ${raf.length()} of $expectedLength bytes")
+            if (expectedLength != null && raf.length() > expectedLength) raf.setLength(expectedLength)
             raf.close()
-            val ext = validate(part, state.mime)
+            val ext = validate(part, state.mime, capturedHead)
             publish(part, out)
             published = true
-            meta.delete()
+            if (meta.exists()) meta.delete()
             return@withContext ext
         } finally {
             runCatching { raf.close() }
@@ -169,6 +173,8 @@ object ResumablePageFetcher {
             // A content provider or a local file has no Range semantics we control: copy it whole.
             val input = context?.contentResolver?.openInputStream(url.toUri()) ?: throw IOException("Cannot open $url")
             var total = 0L
+            val headBuf = ByteArray(ImageSniffer.HEAD_SIZE)
+            var headLen = 0
             input.use { src ->
                 raf.setLength(0)
                 val buf = ByteArray(BUFFER)
@@ -176,11 +182,16 @@ object ResumablePageFetcher {
                     coroutineContext.ensureActive()
                     val n = src.read(buf)
                     if (n < 0) break
+                    if (headLen < headBuf.size) {
+                        val take = minOf(n, headBuf.size - headLen)
+                        System.arraycopy(buf, 0, headBuf, headLen, take)
+                        headLen += take
+                    }
                     raf.write(buf, 0, n)
                     total += n
                 }
             }
-            return Outcome.Progress(total, null, null)
+            return Outcome.Progress(total, null, null, headBuf.copyOf(headLen))
         }
 
         // Extensions can use an opaque page token and construct the actual HTTP request themselves.
@@ -239,16 +250,26 @@ object ResumablePageFetcher {
         val total = if (range == null) declared else range[3].toLongOrNull() ?: state.length
         val newMime = r.body.contentType()?.let { "${it.type}/${it.subtype}" } ?: state.mime
         val newValidator = RangeResume.ifRange(r.header("ETag"), r.header("Last-Modified")) ?: state.validator.takeIf { base > 0 }
-        saveMeta(meta, Partial(newValidator, total, newMime))
+        // Only persist .part.meta when a validator exists; partials without one can never be resumed anyway.
+        if (newValidator != null) {
+            saveMeta(meta, Partial(newValidator, total, newMime))
+        }
 
         raf.seek(base)
         val buf = ByteArray(BUFFER)
+        val headBuf = if (base == 0L) ByteArray(ImageSniffer.HEAD_SIZE) else null
+        var headLen = 0
         var written = base
         r.body.byteStream().use { input ->
             while (true) {
                 coroutineContext.ensureActive()
                 val n = input.read(buf)
                 if (n < 0) break
+                if (headBuf != null && headLen < headBuf.size) {
+                    val take = minOf(n, headBuf.size - headLen)
+                    System.arraycopy(buf, 0, headBuf, headLen, take)
+                    headLen += take
+                }
                 raf.write(buf, 0, n)
                 written += n
             }
@@ -274,12 +295,12 @@ object ResumablePageFetcher {
         // requested the range through EOF, so the observed EOF is the authoritative total too; otherwise
         // the outer loop would keep issuing the same request forever with a null length.
         val finalTotal = total ?: written
-        return Outcome.Progress(finalTotal, newValidator, newMime)
+        return Outcome.Progress(finalTotal, newValidator, newMime, headBuf?.copyOf(headLen))
     }
 
-    private fun validate(part: File, mime: String?): String {
+    private fun validate(part: File, mime: String?, capturedHead: ByteArray? = null): String {
         if (part.length() == 0L) throw NotAnImageException("Empty image")
-        val head = ImageSniffer.head(part)
+        val head = if (capturedHead != null && capturedHead.isNotEmpty()) capturedHead else ImageSniffer.head(part)
         return ImageSniffer.extension(head)
             ?: if (ImageSniffer.looksLikeText(head) || mime?.startsWith("text/") == true || mime?.contains("json") == true) {
                 throw NotAnImageException("Not an image (${mime ?: "text"})")
@@ -343,7 +364,12 @@ object ResumablePageFetcher {
     )
 
     private sealed class Outcome {
-        data class Progress(val length: Long, val validator: String?, val mime: String?) : Outcome()
+        data class Progress(
+            val length: Long,
+            val validator: String?,
+            val mime: String?,
+            val head: ByteArray? = null,
+        ) : Outcome()
         object Restart : Outcome()
     }
 

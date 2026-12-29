@@ -49,6 +49,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.joinAll
@@ -1311,6 +1312,101 @@ class DownloadRepository(
             requiredBytes = required,
             hasEnoughSpace = available < 0L || available >= required,
         )
+    }
+
+    /** Latest book download task for [entryId] (active or completed) so TitleScreen can show progress / Read. */
+    fun observeBookDownloadForEntry(entryId: Long): Flow<DownloadItem?> =
+        dao.observeBookTasksForEntry(entryId).map { entities ->
+            val list = entities.map { it.toDomain() }
+            list.firstOrNull {
+                it.status == DownloadStatus.RUNNING || it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.PAUSED
+            }
+                ?: list.firstOrNull { it.status == DownloadStatus.DONE }
+                ?: list.firstOrNull()
+        }.distinctUntilChanged()
+
+    /** Per-URL book download tasks for [entryId] so each file row on TitleScreen shows live progress / downloaded state. */
+    fun observeBookDownloadsByUrl(entryId: Long): Flow<Map<String, DownloadItem>> =
+        dao.observeBookTasksForEntry(entryId).map { entities ->
+            entities.map { it.toDomain() }
+                .groupBy { it.url }
+                .mapValues { (_, tasks) ->
+                    tasks.firstOrNull {
+                        it.status == DownloadStatus.RUNNING || it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.PAUSED
+                    }
+                        ?: tasks.firstOrNull { it.status == DownloadStatus.DONE }
+                        ?: tasks.first()
+                }
+        }.distinctUntilChanged()
+
+    /** Resolves an already-downloaded library book id for catalog [entryId] (by completed task path or title match). */
+    suspend fun findDownloadedBookId(entryId: Long, title: String?): Long? = withContext(Dispatchers.IO) {
+        val doneTasks = dao.doneBookTasksForEntry(entryId)
+        for (task in doneTasks) {
+            val path = task.destPath ?: continue
+            val uri = android.net.Uri.fromFile(File(path)).toString()
+            db.books().byUri(uri)?.id?.let { return@withContext it }
+        }
+        val clean = title?.trim()?.lowercase()?.takeIf { it.isNotBlank() } ?: return@withContext null
+        db.books().findIdByTitle(clean)
+    }
+
+    /**
+     * Deep offline readiness check for a single catalog title: validates every downloaded chapter's files and page
+     * integrity via [ChapterDownloadFiles.validDeep] and measures total on-disk bytes.
+     */
+    data class TitleOfflineReport(
+        val totalChapters: Int,
+        val downloadedChapters: Int,
+        val healthyChapters: Int,
+        val brokenChapterIds: List<Long>,
+        val totalBytes: Long,
+    ) {
+        val ready: Boolean get() = downloadedChapters > 0 && brokenChapterIds.isEmpty()
+    }
+
+    suspend fun checkTitleOfflineReadiness(entryId: Long): TitleOfflineReport = withContext(Dispatchers.IO) {
+        val entry = db.catalog().get(entryId)?.toDomain()
+            ?: return@withContext TitleOfflineReport(0, 0, 0, emptyList(), 0L)
+        val chapters = db.catalog().chapters(entryId).map { it.toDomain() }
+        val downloaded = chapters.filter { it.downloaded }
+        var healthy = 0
+        var totalBytes = 0L
+        val broken = ArrayList<Long>()
+        for (ch in downloaded) {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            val file = ch.localPath?.let(::File)
+            if (file != null && ChapterDownloadFiles.validDeep(entry.type, file)) {
+                healthy++
+                totalBytes += fileSizeOnDisk(file)
+            } else {
+                broken += ch.id
+            }
+        }
+        TitleOfflineReport(
+            totalChapters = chapters.size,
+            downloadedChapters = downloaded.size,
+            healthyChapters = healthy,
+            brokenChapterIds = broken,
+            totalBytes = totalBytes,
+        )
+    }
+
+    /** Clears broken download flags/files for [brokenIds] and immediately queues them for re-download. */
+    suspend fun repairBrokenChapters(entryId: Long, brokenIds: List<Long>) = withContext(Dispatchers.IO) {
+        if (brokenIds.isEmpty()) return@withContext
+        for (id in brokenIds) {
+            val ch = db.catalog().chapter(id)
+            ch?.localPath?.let(::File)?.let { if (it.isDirectory) it.deleteRecursively() else it.delete() }
+            db.catalog().setDownloaded(id, false, null)
+        }
+        enqueueChapters(entryId, brokenIds, top = true)
+    }
+
+    private fun fileSizeOnDisk(file: File): Long = when {
+        !file.exists() -> 0L
+        file.isFile -> file.length()
+        else -> file.walkTopDown().filter { it.isFile }.sumOf { it.length() }
     }
 
     /** Reconciles completed downloads by the final chapter id, expected name, owning folder and file contents. */

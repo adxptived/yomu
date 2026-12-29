@@ -233,21 +233,50 @@ abstract class Tracker(
         refresh()
     }
 
-    /** Runs the request; HTTP errors become [TrackerException] (401: [TrackerException.unauthorized]). */
+    /** Runs the request with bounded retry on 429/5xx/transient I/O; HTTP errors become [TrackerException]. */
     protected suspend fun execute(request: Request, allowNotFound: Boolean = false): String? {
-        val response = client().newCall(request).await()
-        response.use { r ->
-            val body = r.body.string()
-            return when {
-                r.isSuccessful -> body
-                allowNotFound && r.code == 404 -> null
-                r.code == 401 -> throw TrackerException("${service.displayName}: sign in again", unauthorized = true, code = 401)
-                else -> throw TrackerException("${service.displayName}: HTTP ${r.code} ${body.take(200)}", code = r.code)
+        var attempt = 0
+        while (true) {
+            val response = try {
+                client().newCall(request).await()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: java.io.IOException) {
+                if (attempt >= MAX_TRACKER_RETRIES || e is javax.net.ssl.SSLException || e is java.net.UnknownHostException) {
+                    throw e
+                }
+                kotlinx.coroutines.delay(TRACKER_RETRY_BASE_MS shl attempt)
+                attempt++
+                continue
             }
+            val retryWaitMs = response.use { r ->
+                val body = r.body.string()
+                when {
+                    r.isSuccessful -> return body
+                    allowNotFound && r.code == 404 -> return null
+                    r.code == 401 -> throw TrackerException("${service.displayName}: sign in again", unauthorized = true, code = 401)
+                    r.code == 429 || (r.code in 500..599 && r.code != 501) -> {
+                        val headerWait = app.yomu.core.network.parseRetryAfterMs(r.header("Retry-After"))
+                        if (headerWait != null && headerWait > 0L) {
+                            app.yomu.core.network.HostBackoff.record(request.url.host, headerWait)
+                        }
+                        if (attempt >= MAX_TRACKER_RETRIES || (headerWait != null && headerWait > MAX_TRACKER_RETRY_WAIT_MS)) {
+                            throw TrackerException("${service.displayName}: HTTP ${r.code} ${body.take(200)}", code = r.code)
+                        }
+                        headerWait ?: (TRACKER_RETRY_BASE_MS shl attempt)
+                    }
+                    else -> throw TrackerException("${service.displayName}: HTTP ${r.code} ${body.take(200)}", code = r.code)
+                }
+            }
+            kotlinx.coroutines.delay(retryWaitMs)
+            attempt++
         }
     }
 
     companion object {
+        private const val MAX_TRACKER_RETRIES = 2
+        private const val TRACKER_RETRY_BASE_MS = 800L
+        private const val MAX_TRACKER_RETRY_WAIT_MS = 10_000L
         /** 32 random bytes as URL-safe base64: enough for OAuth state and PKCE verifiers. */
         internal fun newToken(): String {
             val bytes = ByteArray(32)

@@ -86,6 +86,9 @@ class SettingsViewModel(
     /** The shared cookie jar: "clear site data" acts on it and the preview reads it. */
     private val clients: app.yomu.core.network.NetworkClients,
     private val appScope: AppScope = AppScope(),
+    private val integrityChecker: app.yomu.data.library.LibraryIntegrityChecker? = null,
+    private val trashStore: app.yomu.data.backup.TrashStore? = null,
+    private val database: app.yomu.core.database.YomuDatabase? = null,
 ) : ViewModel() {
     private val _events = Channel<SettingsEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
@@ -107,6 +110,41 @@ class SettingsViewModel(
 
     /** The last library scan, shown in the library section. */
     val lastScan = MutableStateFlow<app.yomu.domain.library.ScanReport?>(null)
+
+    val integrityReport = MutableStateFlow<app.yomu.data.library.LibraryIntegrityChecker.Report?>(null)
+    val trashItems: StateFlow<List<app.yomu.data.backup.TrashItem>> =
+        trashStore?.items ?: MutableStateFlow(emptyList())
+
+    fun checkLibraryIntegrity() = viewModelScope.launch(ScreenErrors) {
+        val checker = integrityChecker ?: return@launch
+        busy.value = true
+        try {
+            integrityReport.value = withContext(Dispatchers.IO) { checker.audit() }
+        } catch (e: Throwable) {
+            _events.send(SettingsEvent.Failure(e))
+        } finally {
+            busy.value = false
+        }
+    }
+
+    fun dismissIntegrityReport() {
+        integrityReport.value = null
+    }
+
+    fun restoreTrashItem(id: String) = viewModelScope.launch(ScreenErrors) {
+        val store = trashStore ?: return@launch
+        val db = database ?: return@launch
+        val ok = store.restore(id, db)
+        _events.send(SettingsEvent.Message(if (ok) app.yomu.core.ui.R.string.trash_restored else app.yomu.core.ui.R.string.trash_restore_failed))
+    }
+
+    fun removeTrashItem(id: String) {
+        trashStore?.remove(id)
+    }
+
+    fun clearTrash() {
+        trashStore?.clear()
+    }
 
     fun loadLastScan() = viewModelScope.launch(ScreenErrors) {
         lastScan.value = runCatching { scans.last.first() }.getOrNull()

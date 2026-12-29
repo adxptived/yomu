@@ -1,7 +1,9 @@
 package app.yomu.feature.reader.manga
 
+import android.content.ComponentCallbacks2
 import android.graphics.Bitmap
 import android.graphics.Matrix
+import android.util.LruCache
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -84,6 +86,23 @@ class MangaController(
     internal var initialViewport = MangaViewport()
     internal var viewport by mutableStateOf<() -> MangaViewport>({ MangaViewport() })
 
+    /** Exact measured layout dimensions shared with the preloader so Coil cache keys match 1:1. */
+    @Volatile internal var pageViewportWidthPx: Int = 0
+    @Volatile internal var pageViewportHeightPx: Int = 0
+    @Volatile internal var webtoonContentWidthPx: Int = 0
+    @Volatile internal var dualPageActive: Boolean = false
+
+    /** Bounded LRU cache for BitmapRegionDecoder webtoon tiles so preloading & back-scrolling hit frame-0 RAM. */
+    internal val tileCache = WebtoonTileCache()
+
+    fun onTrimMemory(level: Int = ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            tileCache.evictAll()
+        } else if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE) {
+            tileCache.trimHalf()
+        }
+    }
+
     suspend fun awaitIdle() {
         androidx.compose.runtime.snapshotFlow { viewport().busy }.first { !it }
     }
@@ -94,6 +113,10 @@ class MangaController(
         page = globalIndex(id, previous.localPage) ?: return
         initialViewport = previous.viewport()
         lockedZoom = previous.lockedZoom
+        if (previous.pageViewportWidthPx > 0) pageViewportWidthPx = previous.pageViewportWidthPx
+        if (previous.pageViewportHeightPx > 0) pageViewportHeightPx = previous.pageViewportHeightPx
+        if (previous.webtoonContentWidthPx > 0) webtoonContentWidthPx = previous.webtoonContentWidthPx
+        dualPageActive = previous.dualPageActive
         for ((index, size) in previous.pageSizes) {
             val chapterId = previous.chapterAt(index)?.id ?: continue
             globalIndex(chapterId, previous.localOf(index))?.let { noteSize(it, size) }
@@ -192,6 +215,16 @@ class MangaController(
     suspend fun file(index: Int): File = pages.file(index.coerceIn(0, (count - 1).coerceAtLeast(0)))
     suspend fun previewFile(index: Int): File? = if (index in 0 until count) pages.previewFile(index) else null
     fun peekFile(index: Int): File? = if (index in 0 until count) pages.peekFile(index) else null
+    fun peekSize(index: Int): ImageSize? = if (index in 0 until count) pageSizes[index] ?: pages.peekSize(index) else null
+
+    /** Safely invalidates only cached/derived data for [index] on retry without deleting original local files. */
+    fun invalidatePage(index: Int) {
+        if (index !in 0 until count) return
+        val existingPath = peekFile(index)?.absolutePath
+        pageSizes.remove(index)
+        if (existingPath != null) tileCache.removeByPath(existingPath)
+        pages.invalidate(index)
+    }
 
     fun goTo(index: Int) {
         requests.trySend(index)
@@ -333,4 +366,50 @@ class SplitPageTransformation(private val secondHalf: Boolean) : Transformation(
         val x = if (secondHalf) input.width - half else 0
         return Bitmap.createBitmap(input, x, 0, half, input.height)
     }
+}
+
+/** Memory-bounded cache of decoded vertical webtoon tiles keyed by file path, mtime, target width and tile height. */
+internal class WebtoonTileCache(
+    private val maxBytes: Int = (Runtime.getRuntime().maxMemory() / 12).toInt().coerceIn(16 * 1024 * 1024, 64 * 1024 * 1024),
+) {
+    private val locks = Array(16) { kotlinx.coroutines.sync.Mutex() }
+    private val cache = object : LruCache<String, List<Bitmap>>(maxBytes) {
+        override fun sizeOf(key: String, value: List<Bitmap>): Int {
+            var total = 0L
+            for (bmp in value) total += bmp.allocationByteCount
+            return total.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+        }
+    }
+
+    fun key(file: File, widthPx: Int, maxTileHeight: Int): String =
+        "${file.absolutePath}|${file.lastModified()}|$widthPx|$maxTileHeight"
+
+    fun get(key: String): List<Bitmap>? = cache.get(key)
+
+    fun put(key: String, tiles: List<Bitmap>) {
+        cache.put(key, tiles)
+    }
+
+    /** Coalesces concurrent tile decodes for the same [key] (e.g. preloader + visible item) so a strip is never decoded twice. */
+    suspend fun getOrDecode(key: String, decode: suspend () -> List<Bitmap>?): List<Bitmap>? {
+        cache.get(key)?.let { return it }
+        val lock = locks[(key.hashCode() and 0x7FFFFFFF) % locks.size]
+        lock.lock()
+        return try {
+            cache.get(key) ?: decode()?.also { cache.put(key, it) }
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    fun removeByPath(path: String) {
+        val prefix = "$path|"
+        for (k in cache.snapshot().keys) {
+            if (k.startsWith(prefix)) cache.remove(k)
+        }
+    }
+
+    fun trimHalf() = cache.trimToSize(maxBytes / 2)
+
+    fun evictAll() = cache.evictAll()
 }

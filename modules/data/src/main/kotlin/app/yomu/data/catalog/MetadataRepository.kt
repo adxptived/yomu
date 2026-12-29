@@ -4,9 +4,12 @@ import app.yomu.core.database.CatalogExternalMetadataEntity
 import app.yomu.core.database.TrackEntity
 import app.yomu.core.database.YomuDatabase
 import app.yomu.core.datastore.AppSettings
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -54,6 +57,21 @@ class MetadataRepository(
     private val migrateLock = Mutex()
     @Volatile
     private var migratedLegacy = false
+
+    private data class TimedCache<V>(val value: V, val expiresAtMs: Long)
+
+    private val detailsCache = object : LinkedHashMap<Pair<TrackService, Long>, TimedCache<TrackerTitleDetails>>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<TrackService, Long>, TimedCache<TrackerTitleDetails>>?): Boolean = size > 64
+    }
+    private val inFlightDetails = java.util.concurrent.ConcurrentHashMap<Pair<TrackService, Long>, kotlinx.coroutines.CompletableDeferred<TrackerTitleDetails?>>()
+    private val dedupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val searchCache = object : LinkedHashMap<String, TimedCache<List<ExternalMetadata>>>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, TimedCache<List<ExternalMetadata>>>?): Boolean = size > 64
+    }
+    private val autoMatchMisses = object : LinkedHashMap<String, Long>(128, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean = size > 128
+    }
 
     private suspend fun ensureLegacyMigrated() {
         val database = db ?: return
@@ -117,7 +135,12 @@ class MetadataRepository(
         val chosen = provider ?: preferred(type)
         val state = providers().firstOrNull { it.provider == chosen }
         if (state != null && !state.usable) throw MetadataUnavailableException(chosen, state.availability)
-        return when (chosen) {
+        val cacheKey = "${chosen.name}|${type.name}|$limit|${clean.lowercase()}"
+        val now = System.currentTimeMillis()
+        synchronized(searchCache) {
+            searchCache[cacheKey]?.takeIf { it.expiresAtMs > now }?.let { return it.value }
+        }
+        val hits = when (chosen) {
             MetadataProvider.ANILIST -> trackers.tracker(TrackService.ANILIST).search(clean)
                 .take(limit).map { it.toExternalMetadata(MetadataProvider.ANILIST) }
 
@@ -129,6 +152,12 @@ class MetadataRepository(
 
             MetadataProvider.MANGABAKA -> (mangaBakaSearch ?: { q, n -> MangaBakaClient.search(q, n, client) })(clean, limit)
         }
+        if (hits.isNotEmpty()) {
+            synchronized(searchCache) {
+                searchCache[cacheKey] = TimedCache(hits, System.currentTimeMillis() + SEARCH_CACHE_TTL_MS)
+            }
+        }
+        return hits
     }
 
     /**
@@ -136,9 +165,20 @@ class MetadataRepository(
      */
     suspend fun autoMatch(title: String, type: ContentType = ContentType.MANGA): ExternalMetadata? {
         if (title.isBlank() || (type != ContentType.MANGA && type != ContentType.NOVEL)) return null
+        val missKey = "${type.name}|${title.trim().lowercase()}"
+        val now = System.currentTimeMillis()
+        synchronized(autoMatchMisses) {
+            autoMatchMisses[missKey]?.takeIf { it > now }?.let { return null }
+        }
         val chosen = preferred(type)
-        return findBestMatch(title, type, chosen)
+        val found = findBestMatch(title, type, chosen)
             ?: if (chosen == MetadataProvider.ANILIST) findBestMatch(title, type, MetadataProvider.SHIKIMORI) else null
+        if (found == null) {
+            synchronized(autoMatchMisses) {
+                autoMatchMisses[missKey] = System.currentTimeMillis() + AUTO_MATCH_MISS_TTL_MS
+            }
+        }
+        return found
     }
 
     private suspend fun findBestMatch(
@@ -215,15 +255,49 @@ class MetadataRepository(
         }
     }
 
+    /** Synchronous cache peek so ViewModels can populate UI on frame 0 without layout jump or spinner. */
+    fun peekTrackerTitle(service: TrackService, id: Long): TrackerTitleDetails? {
+        val now = System.currentTimeMillis()
+        return synchronized(detailsCache) {
+            detailsCache[service to id]?.takeIf { it.expiresAtMs > now }?.value
+        }
+    }
+
     /**
      * The public page of a tracker title (C3): AniList and MyAnimeList answer without an account when the client is
      * configured. Null when the service does not expose pages or the title is gone.
+     * Cached in memory for 15 minutes with in-flight request deduplication.
      */
-    override suspend fun trackerTitle(service: TrackService, id: Long): TrackerTitleDetails? = when (service) {
-        TrackService.ANILIST -> (trackers.tracker(service) as? AniListTracker)?.details(id)
-        TrackService.MYANIMELIST -> (trackers.tracker(service) as? MyAnimeListTracker)?.details(id)
-        TrackService.SHIKIMORI -> (trackers.tracker(service) as? ShikimoriTracker)?.titleDetails(id)
-        else -> null
+    override suspend fun trackerTitle(service: TrackService, id: Long): TrackerTitleDetails? {
+        val key = service to id
+        val now = System.currentTimeMillis()
+        synchronized(detailsCache) {
+            detailsCache[key]?.takeIf { it.expiresAtMs > now }?.let { return it.value }
+        }
+        inFlightDetails[key]?.let { return it.await() }
+        val deferred = kotlinx.coroutines.CompletableDeferred<TrackerTitleDetails?>()
+        inFlightDetails.putIfAbsent(key, deferred)?.let { return it.await() }
+        dedupScope.launch {
+            try {
+                val res = when (service) {
+                    TrackService.ANILIST -> (trackers.tracker(service) as? AniListTracker)?.details(id)
+                    TrackService.MYANIMELIST -> (trackers.tracker(service) as? MyAnimeListTracker)?.details(id)
+                    TrackService.SHIKIMORI -> (trackers.tracker(service) as? ShikimoriTracker)?.titleDetails(id)
+                    else -> null
+                }
+                if (res != null) {
+                    synchronized(detailsCache) {
+                        detailsCache[key] = TimedCache(res, System.currentTimeMillis() + DETAILS_CACHE_TTL_MS)
+                    }
+                }
+                deferred.complete(res)
+            } catch (t: Throwable) {
+                deferred.completeExceptionally(t)
+            } finally {
+                inFlightDetails.remove(key, deferred)
+            }
+        }
+        return deferred.await()
     }
 
     override suspend fun trackerPeople(service: TrackService, id: Long, section: TrackerSection, page: Int): TrackerPage<TrackerPerson> {
@@ -310,6 +384,9 @@ class MetadataRepository(
 
     companion object {
         private const val AUTO_MATCH_LIMIT = 5
+        private const val DETAILS_CACHE_TTL_MS = 15 * 60_000L
+        private const val SEARCH_CACHE_TTL_MS = 5 * 60_000L
+        private const val AUTO_MATCH_MISS_TTL_MS = 30 * 60_000L
         private val metadataJson = Json { ignoreUnknownKeys = true; encodeDefaults = false }
 
         fun trackServiceOf(provider: MetadataProvider?): TrackService? = when (provider) {

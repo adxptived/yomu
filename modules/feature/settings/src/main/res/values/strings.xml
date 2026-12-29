@@ -684,6 +684,7 @@
     <string name="set_update_size">Download: %1$s</string>
     <string name="set_update_debug_note">This is a debug build: the release installs as a separate app next to it, with its own library.</string>
     <string name="set_update_allow_note">Android will ask once to allow installing apps from Yomu.</string>
+    <string name="set_update_open_install_settings">Allow installing apps</string>
     <string name="set_update_download">Download and install</string>
     <string name="set_update_open_page">Open the release page</string>
     <string name="set_update_page">On GitHub</string>

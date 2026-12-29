@@ -38,9 +38,11 @@ import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.DataUsage
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.SignalCellularAlt
 import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -115,6 +117,7 @@ import app.yomu.core.ui.components.YomuDialog
 import app.yomu.core.ui.components.YomuFilterChip
 import app.yomu.core.ui.components.YomuRadioButton
 import app.yomu.core.ui.components.YomuSecondaryButton
+import app.yomu.core.ui.components.YomuTextButton
 import app.yomu.core.ui.components.animateMotionFloat
 import app.yomu.core.ui.components.glassAccent
 import app.yomu.core.ui.components.glassAccentContentColor
@@ -2399,12 +2402,111 @@ internal fun ColumnScope.BackupSection(vm: SettingsViewModel, onOpenSync: () -> 
         PreferenceItem(stringResource(R.string.set_backup_folder), backupFolder.takeIf { it.isNotBlank() }?.let { android.net.Uri.decode(it.substringAfterLast("/tree/")) } ?: stringResource(R.string.set_not_set), onClick = { backupFolderPick.launch(null) }, icon = settingIcon(R.string.set_backup_folder))
         IntSliderPref(vm, s.backupKeep, R.string.set_backup_keep, 1..20)
         // A3: show auto-backup's own timestamp/error rather than manual export's lastBackupAt.
+        val lastManualBackup by s.lastBackupAt.state()
+        val latestBackupAt = maxOf(lastAutoBackup, lastManualBackup)
+        val staleBackup = latestBackupAt > 0L && (System.currentTimeMillis() - latestBackupAt) > 14L * 24 * 60 * 60 * 1000L
         val autoBackupSummary = when {
             lastAutoBackupError.isNotBlank() -> lastAutoBackupError
+            staleBackup -> stringResource(CoreR.string.backup_stale_warning)
             lastAutoBackup > 0L -> formatTime(context, timeFormat, lastAutoBackup)?.let { stringResource(R.string.set_last_time, it) }
             else -> null
         }
         PreferenceItem(stringResource(R.string.set_backup_now), autoBackupSummary, enabled = backupFolder.isNotBlank(), onClick = vm::backupNowToFolder, icon = settingIcon(R.string.set_backup_now))
+    }
+
+    val trashItems by vm.trashItems.collectAsStateWithLifecycle()
+    val integrityReport by vm.integrityReport.collectAsStateWithLifecycle()
+    var showTrashDialog by remember { mutableStateOf(false) }
+
+    PreferenceHeader(stringResource(CoreR.string.data_protection_header))
+    SettingsCard {
+        PreferenceItem(
+            stringResource(CoreR.string.trash_title),
+            if (trashItems.isEmpty()) stringResource(CoreR.string.trash_empty)
+            else stringResource(CoreR.string.trash_count_sum, trashItems.size),
+            icon = Icons.Outlined.DeleteOutline,
+            onClick = { showTrashDialog = true },
+        )
+        PreferenceItem(
+            stringResource(CoreR.string.integrity_check_title),
+            stringResource(CoreR.string.integrity_check_sum),
+            icon = Icons.Outlined.VerifiedUser,
+            onClick = vm::checkLibraryIntegrity,
+        )
+    }
+
+    if (showTrashDialog) {
+        YomuDialog(
+            onDismissRequest = { showTrashDialog = false },
+            title = { Text(stringResource(CoreR.string.trash_title)) },
+            text = {
+                if (trashItems.isEmpty()) {
+                    Text(stringResource(CoreR.string.trash_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    Column(
+                        Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(Dimens.s),
+                    ) {
+                        trashItems.forEach { item ->
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(Modifier.weight(1f).padding(end = Dimens.s)) {
+                                    Text(item.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2)
+                                    val kindLabel = when (item.kind) {
+                                        app.yomu.data.backup.TrashKind.BOOK -> stringResource(CoreR.string.trash_kind_book)
+                                        app.yomu.data.backup.TrashKind.HIGHLIGHT -> stringResource(CoreR.string.trash_kind_highlight)
+                                        app.yomu.data.backup.TrashKind.NOTE -> stringResource(CoreR.string.trash_kind_note)
+                                        app.yomu.data.backup.TrashKind.BOOKMARK -> stringResource(CoreR.string.trash_kind_bookmark)
+                                    }
+                                    Text(kindLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                YomuTextButton(onClick = { vm.restoreTrashItem(item.id) }) {
+                                    Text(stringResource(CoreR.string.trash_restore))
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                if (trashItems.isNotEmpty()) {
+                    YomuTextButton(onClick = { vm.clearTrash(); showTrashDialog = false }) {
+                        Text(stringResource(CoreR.string.trash_clear))
+                    }
+                }
+            },
+            dismissButton = {
+                YomuSecondaryButton(onClick = { showTrashDialog = false }) { Text(stringResource(CoreR.string.close)) }
+            },
+        )
+    }
+
+    integrityReport?.let { report ->
+        YomuDialog(
+            onDismissRequest = vm::dismissIntegrityReport,
+            title = { Text(stringResource(CoreR.string.integrity_check_title)) },
+            text = {
+                Column(
+                    Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+                ) {
+                    Text(stringResource(CoreR.string.integrity_report_summary, report.checkedBooks, report.healthyBooks, report.issues.size))
+                    if (report.issues.isEmpty()) {
+                        Text(stringResource(CoreR.string.integrity_report_all_ok), color = MaterialTheme.colorScheme.primary)
+                    } else {
+                        report.issues.take(20).forEach { issue ->
+                            Text("• ${issue.title}", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                YomuSecondaryButton(onClick = vm::dismissIntegrityReport) { Text(stringResource(CoreR.string.close)) }
+            },
+        )
     }
 
     PreferenceHeader(stringResource(R.string.set_sync))

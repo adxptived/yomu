@@ -251,6 +251,9 @@ class DirContainer(private val root: File) : ResourceContainer {
     private fun resolve(path: String): File? = File(root, path).canonicalFile
         .takeIf { it.path.startsWith(rootPath + File.separator) && it.isFile }
 
+    /** Direct on-disk file for zero-copy reading when no verified cache copy is required. */
+    fun directFile(path: String): File? = resolve(path)
+
     override fun open(path: String): InputStream? = resolve(path)?.inputStream()
     override fun exists(path: String): Boolean = resolve(path) != null
     override fun size(path: String): Long = resolve(path)?.length() ?: -1

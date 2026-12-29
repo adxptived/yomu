@@ -58,9 +58,14 @@ abstract class YomuDatabase : RoomDatabase() {
 
     companion object {
         const val NAME = "yomu.db"
+        const val CURRENT_VERSION = 27
+        private const val MAX_MIGRATION_BACKUPS = 3
 
         @Suppress("SpreadOperator") // addMigrations takes a vararg; the array is the single source of the list.
         fun build(context: Context, inMemory: Boolean = false): YomuDatabase {
+            if (!inMemory) {
+                backupBeforeMigration(context)
+            }
             val builder = if (inMemory) {
                 Room.inMemoryDatabaseBuilder(context, YomuDatabase::class.java)
             } else {
@@ -69,6 +74,39 @@ abstract class YomuDatabase : RoomDatabase() {
             // Schema changes ship explicit Migration objects (never destructive); see docs/DECISIONS.md.
             return builder.addMigrations(*MIGRATIONS).build()
         }
+
+        /**
+         * Copies the existing SQLite database into `filesDir/db_migration_backups/` whenever an older schema
+         * version is about to be upgraded, keeping the latest 3 snapshots as a safety net against migration issues.
+         */
+        internal fun backupBeforeMigration(context: Context, targetVersion: Int = CURRENT_VERSION): java.io.File? = runCatching {
+            val dbFile = context.getDatabasePath(NAME)
+            if (!dbFile.isFile || dbFile.length() < 64L) return null
+            // Read SQLite user_version (big-endian int32 at header offset 60) directly without opening SQLite twice.
+            val existingVersion = java.io.RandomAccessFile(dbFile, "r").use { raf ->
+                raf.seek(60L)
+                raf.readInt()
+            }
+            if (existingVersion <= 0 || existingVersion >= targetVersion) return null
+            val dir = java.io.File(context.filesDir, "db_migration_backups").apply { mkdirs() }
+            val stamp = System.currentTimeMillis()
+            val backup = java.io.File(dir, "yomu_v${existingVersion}_$stamp.db")
+            dbFile.copyTo(backup, overwrite = true)
+            for (suffix in listOf("-wal", "-shm")) {
+                val sidecar = java.io.File(dbFile.path + suffix)
+                if (sidecar.isFile) sidecar.copyTo(java.io.File(backup.path + suffix), overwrite = true)
+            }
+            // Keep only the newest migration backups so storage never grows unbounded.
+            dir.listFiles { f -> f.isFile && f.name.endsWith(".db") }
+                ?.sortedByDescending { it.lastModified() }
+                ?.drop(MAX_MIGRATION_BACKUPS)
+                ?.forEach { old ->
+                    old.delete()
+                    java.io.File(old.path + "-wal").delete()
+                    java.io.File(old.path + "-shm").delete()
+                }
+            backup
+        }.getOrNull()
 
         /** 1 → 2: extension data (memo), online reading sessions and pinned store signing keys. */
         val MIGRATION_1_2 = object : Migration(1, 2) {

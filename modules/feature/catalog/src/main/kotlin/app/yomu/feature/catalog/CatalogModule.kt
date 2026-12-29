@@ -35,7 +35,7 @@ val catalogModule = module {
     viewModel { RecommendationsViewModel(get(), get(), get(), getOrNull()) }
     viewModel { (args: BrowseArgs) -> SourceBrowseViewModel(args.sourceId, args.query, args.navUrl, args.navTitle, args.tab, androidContext(), get(), get(), get()) }
     viewModel { (args: SearchArgs) -> GlobalSearchViewModel(args.query, args.migrateFrom, get(), get(), get(), get(), args.tags) }
-    viewModel { (entryId: Long) -> TitleViewModel(entryId, get(), get(), get(), get(), get(), get(), get(), get(), get(), getOrNull()) }
+    viewModel { (entryId: Long) -> TitleViewModel(entryId, get(), get(), get(), get(), get(), get(), get(), get(), get(), getOrNull(), getOrNull()) }
     // C3: the public page of a tracker title; the route passes the service id and the tracker's own title id.
     viewModel { (service: Int, remoteId: Long) ->
         TrackerTitleViewModel(

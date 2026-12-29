@@ -10,6 +10,10 @@ import app.yomu.domain.tracking.TrackEntry
 import app.yomu.domain.tracking.TrackSearchResult
 import app.yomu.domain.tracking.TrackService
 import app.yomu.domain.tracking.TrackStatus
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -46,16 +50,61 @@ class AniListTracker(
         store.saveAccount(service, token, null, expires, id, viewer["name"].str())
     }
 
+    private data class CachedGraphQl(val data: JsonElement?, val expiresAtMs: Long)
+    private val publicCache = object : LinkedHashMap<String, CachedGraphQl>(128, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedGraphQl>?): Boolean = size > 128
+    }
+    private val inFlightPublic = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.CompletableDeferred<JsonElement?>>()
+    private val dedupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     private suspend fun query(
         q: String,
         variables: JsonObject = JsonObject(emptyMap()),
         authorized: Boolean = true,
         accessToken: String? = null,
     ): JsonElement? {
-        val body = buildJsonObject {
+        val payloadStr = buildJsonObject {
             put("query", q)
             put("variables", variables)
-        }.toString().toRequestBody(JSON)
+        }.toString()
+        val isPublic = !authorized && accessToken == null
+        if (isPublic) {
+            val now = System.currentTimeMillis()
+            synchronized(publicCache) {
+                publicCache[payloadStr]?.takeIf { it.expiresAtMs > now }?.let { return it.data }
+            }
+            val existing = inFlightPublic[payloadStr]
+            if (existing != null) return existing.await()
+            val deferred = kotlinx.coroutines.CompletableDeferred<JsonElement?>()
+            val prev = inFlightPublic.putIfAbsent(payloadStr, deferred)
+            if (prev != null) return prev.await()
+            // Execute on a supervisor IO scope so cancelling one caller never poisons other concurrent waiters.
+            dedupScope.launch {
+                try {
+                    val res = executeGraphQl(payloadStr, authorized = false, accessToken = null)
+                    if (res != null) {
+                        synchronized(publicCache) {
+                            publicCache[payloadStr] = CachedGraphQl(res, System.currentTimeMillis() + PUBLIC_CACHE_TTL_MS)
+                        }
+                    }
+                    deferred.complete(res)
+                } catch (t: Throwable) {
+                    deferred.completeExceptionally(t)
+                } finally {
+                    inFlightPublic.remove(payloadStr, deferred)
+                }
+            }
+            return deferred.await()
+        }
+        return executeGraphQl(payloadStr, authorized, accessToken)
+    }
+
+    private suspend fun executeGraphQl(
+        payloadStr: String,
+        authorized: Boolean,
+        accessToken: String?,
+    ): JsonElement? {
+        val body = payloadStr.toRequestBody(JSON)
         val request = Request.Builder().url(apiUrl).post(body)
             .header("Accept", "application/json")
             .apply { if (authorized) header("Authorization", "Bearer ${accessToken ?: token()}") }
@@ -67,7 +116,11 @@ class AniListTracker(
         if (errors.isNotEmpty()) {
             // "Not Found" for a title that is not in the user's list; any other error is real.
             val notFound = errors.all { it["status"].int() == 404 }
-            if (!notFound) throw TrackerException("AniList: " + errors.joinToString("; ") { it["message"].str().orEmpty() })
+            if (!notFound) {
+                val unauthorized = errors.any { it["status"].int() == 401 }
+                val message = "AniList: " + errors.joinToString("; ") { it["message"].str().orEmpty() }
+                throw TrackerException(message, unauthorized = unauthorized, code = if (unauthorized) 401 else 0)
+            }
         }
         return data
     }
@@ -222,8 +275,10 @@ class AniListTracker(
     }
 
     private fun date(d: JsonElement?): Long {
-        val y = d["year"].int() ?: return 0
-        return millisOf(java.time.LocalDate.of(y, d["month"].int() ?: 1, d["day"].int() ?: 1))
+        val y = d["year"].int()?.takeIf { it > 0 } ?: return 0
+        val m = (d["month"].int() ?: 1).coerceIn(1, 12)
+        val day = (d["day"].int() ?: 1).coerceIn(1, 31)
+        return runCatching { millisOf(java.time.LocalDate.of(y, m, day)) }.getOrDefault(0L)
     }
 
     /** Explicit relations of a title (sequel, prequel, side story); the public query works without an account. */
@@ -244,24 +299,145 @@ class AniListTracker(
     }
 
     /**
-     * The public title page (C3): description, alternative names, score and tags. Works without an account, so a
-     * reader can look at a title from a recommendation before signing in.
+     * The public title page (C3): description, alternative names, score, tags, relations, and page 1 of
+     * characters, staff, and recommendations bundled in a single GraphQL request (prevents 5-way burst 429s
+     * and eliminates section loading spinners on title open).
      */
     suspend fun details(mediaId: Long): TrackerTitleDetails? {
         val q = """
             query Details(${'$'}id: Int) {
               Media(id: ${'$'}id, type: MANGA) {
-                id title { userPreferred romaji english native } coverImage { extraLarge large }
+                id title { userPreferred romaji english native } synonyms coverImage { extraLarge large }
                 description(asHtml: false) siteUrl format status averageScore
+                chapters volumes popularity favourites countryOfOrigin
                 startDate { year } genres
+                relations {
+                  edges {
+                    relationType
+                    node { id type title { userPreferred romaji } coverImage { large } siteUrl }
+                  }
+                }
+                characters(page: 1, perPage: 20, sort: [ROLE, RELEVANCE, ID]) {
+                  pageInfo { hasNextPage }
+                  edges { role node { id name { full native } image { large } siteUrl favourites } }
+                }
+                staff(page: 1, perPage: 20) {
+                  pageInfo { hasNextPage }
+                  edges { role node { id name { full native } image { large } siteUrl favourites } }
+                }
+                recommendations(page: 1, perPage: 20, sort: [RATING_DESC]) {
+                  pageInfo { hasNextPage }
+                  nodes { mediaRecommendation { id title { userPreferred romaji } coverImage { large } siteUrl } }
+                }
               }
             }
         """.trimIndent()
-        val media = query(q, buildJsonObject { put("id", mediaId) }, authorized = false)["Media"] ?: return null
+        val media = try {
+            query(q, buildJsonObject { put("id", mediaId) }, authorized = false)["Media"]
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            // Do not fire a duplicate query when offline, timed out, or rate-limited (429).
+            if (t is java.io.IOException || t is app.yomu.core.common.AppError.NoNetwork ||
+                (t is app.yomu.core.common.AppError.Http && t.code == 429)
+            ) {
+                throw t
+            }
+            // Fallback to lightweight core query if the bundled query hits GraphQL complexity/schema limits
+            val lightQ = """
+                query DetailsLight(${'$'}id: Int) {
+                  Media(id: ${'$'}id, type: MANGA) {
+                    id title { userPreferred romaji english native } synonyms coverImage { extraLarge large }
+                    description(asHtml: false) siteUrl format status averageScore
+                    chapters volumes popularity favourites countryOfOrigin
+                    startDate { year } genres
+                    relations {
+                      edges {
+                        relationType
+                        node { id type title { userPreferred romaji } coverImage { large } siteUrl }
+                      }
+                    }
+                  }
+                }
+            """.trimIndent()
+            query(lightQ, buildJsonObject { put("id", mediaId) }, authorized = false)["Media"]
+        } ?: return null
         val titles = media["title"]
         val main = titles["userPreferred"].str() ?: titles["romaji"].str() ?: titles["english"].str() ?: return null
-        val alt = listOfNotNull(titles["english"].str(), titles["native"].str(), titles["romaji"].str())
+        val alt = (listOfNotNull(titles["english"].str(), titles["native"].str(), titles["romaji"].str()) +
+            media["synonyms"].list().mapNotNull { it.str() }.take(4))
             .filter { it.isNotBlank() && it != main }.distinct()
+        val allRelations = media["relations"]["edges"].list().mapNotNull { edge ->
+            val node = edge["node"]
+            val id = node["id"].long() ?: return@mapNotNull null
+            val title = node["title"]["userPreferred"].str() ?: node["title"]["romaji"].str() ?: return@mapNotNull null
+            val type = node["type"].str()
+            val item = RelatedTitle(
+                relation = edge["relationType"].str().orEmpty(),
+                id = id,
+                title = title,
+                coverUrl = cleanAniListImage(node["coverImage"]["large"].str()),
+                url = node["siteUrl"].str() ?: if (type == "ANIME") "https://anilist.co/anime/$id" else "https://anilist.co/manga/$id",
+            )
+            type to item
+        }
+        val animeRelations = allRelations.filter { it.first == "ANIME" }.map { it.second }.distinctBy { it.id }
+        val nonAnimeRelations = allRelations.map { it.second }.distinctBy { it.relation to it.id }
+
+        val charSection = media["characters"]
+        val initialChars = charSection?.let { sec ->
+            val charItems = sec["edges"].list().mapNotNull { edge ->
+                val node = edge["node"]
+                val id = node["id"].long() ?: return@mapNotNull null
+                val name = node["name"]["full"].str()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                TrackerPerson(
+                    id = id,
+                    name = name,
+                    imageUrl = cleanAniListImage(node["image"]["large"].str()),
+                    role = edge["role"].str(),
+                    nativeName = node["name"]["native"].str()?.takeIf { it.isNotBlank() && it != name },
+                    siteUrl = node["siteUrl"].str() ?: "https://anilist.co/character/$id",
+                    favourites = node["favourites"].int()?.takeIf { it > 0 },
+                )
+            }
+            TrackerPage(charItems, sec["pageInfo"]["hasNextPage"].bool() == true)
+        }
+
+        val staffSection = media["staff"]
+        val initialStaff = staffSection?.let { sec ->
+            val staffItems = sec["edges"].list().mapNotNull { edge ->
+                val node = edge["node"]
+                val id = node["id"].long() ?: return@mapNotNull null
+                val name = node["name"]["full"].str()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                TrackerPerson(
+                    id = id,
+                    name = name,
+                    imageUrl = cleanAniListImage(node["image"]["large"].str()),
+                    role = edge["role"].str(),
+                    nativeName = node["name"]["native"].str()?.takeIf { it.isNotBlank() && it != name },
+                    siteUrl = node["siteUrl"].str() ?: "https://anilist.co/staff/$id",
+                    favourites = node["favourites"].int()?.takeIf { it > 0 },
+                )
+            }
+            TrackerPage(staffItems, sec["pageInfo"]["hasNextPage"].bool() == true)
+        }
+
+        val recSection = media["recommendations"]
+        val initialRecs = recSection?.let { sec ->
+            val recItems = sec["nodes"].list().mapNotNull { node ->
+                val recMedia = node["mediaRecommendation"] ?: return@mapNotNull null
+                val id = recMedia["id"].long() ?: return@mapNotNull null
+                val title = recMedia["title"]["userPreferred"].str() ?: recMedia["title"]["romaji"].str() ?: return@mapNotNull null
+                TrackerRecommendation(
+                    id,
+                    title,
+                    cleanAniListImage(recMedia["coverImage"]["large"].str()),
+                    recMedia["siteUrl"].str() ?: "https://anilist.co/manga/$id",
+                )
+            }
+            TrackerPage(recItems, sec["pageInfo"]["hasNextPage"].bool() == true)
+        }
+
         return TrackerTitleDetails(
             service = service,
             id = mediaId,
@@ -277,17 +453,27 @@ class AniListTracker(
             score = media["averageScore"].float(),
             tags = media["genres"].list().mapNotNull { it.str() },
             sections = SECTIONS,
+            chapters = media["chapters"].int()?.takeIf { it > 0 },
+            volumes = media["volumes"].int()?.takeIf { it > 0 },
+            popularity = media["popularity"].int()?.takeIf { it > 0 },
+            favourites = media["favourites"].int()?.takeIf { it > 0 },
+            country = media["countryOfOrigin"].str(),
+            relatedAnime = animeRelations,
+            initialRelated = nonAnimeRelations,
+            initialCharacters = initialChars,
+            initialStaff = initialStaff,
+            initialRecommendations = initialRecs,
         )
     }
 
-    /** Characters, paged (AniList returns 25 per page). */
+    /** Characters, paged (20 per page, matching initial details bundle). */
     suspend fun characters(mediaId: Long, page: Int): TrackerPage<TrackerPerson> {
         val q = """
             query Characters(${'$'}id: Int, ${'$'}page: Int) {
               Media(id: ${'$'}id, type: MANGA) {
-                characters(page: ${'$'}page, perPage: 25, sort: [ROLE, RELEVANCE, ID]) {
+                characters(page: ${'$'}page, perPage: 20, sort: [ROLE, RELEVANCE, ID]) {
                   pageInfo { hasNextPage }
-                  edges { role node { id name { full } image { large } } }
+                  edges { role node { id name { full native } image { large } siteUrl favourites } }
                 }
               }
             }
@@ -298,7 +484,15 @@ class AniListTracker(
             val node = edge["node"]
             val id = node["id"].long() ?: return@mapNotNull null
             val name = node["name"]["full"].str()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            TrackerPerson(id, name, cleanAniListImage(node["image"]["large"].str()), edge["role"].str())
+            TrackerPerson(
+                id = id,
+                name = name,
+                imageUrl = cleanAniListImage(node["image"]["large"].str()),
+                role = edge["role"].str(),
+                nativeName = node["name"]["native"].str()?.takeIf { it.isNotBlank() && it != name },
+                siteUrl = node["siteUrl"].str() ?: "https://anilist.co/character/$id",
+                favourites = node["favourites"].int()?.takeIf { it > 0 },
+            )
         }
         return TrackerPage(items, section["pageInfo"]["hasNextPage"].bool() == true)
     }
@@ -308,9 +502,9 @@ class AniListTracker(
         val q = """
             query Staff(${'$'}id: Int, ${'$'}page: Int) {
               Media(id: ${'$'}id, type: MANGA) {
-                staff(page: ${'$'}page, perPage: 25) {
+                staff(page: ${'$'}page, perPage: 20) {
                   pageInfo { hasNextPage }
-                  edges { role node { id name { full } image { large } } }
+                  edges { role node { id name { full native } image { large } siteUrl favourites } }
                 }
               }
             }
@@ -321,7 +515,15 @@ class AniListTracker(
             val node = edge["node"]
             val id = node["id"].long() ?: return@mapNotNull null
             val name = node["name"]["full"].str()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            TrackerPerson(id, name, cleanAniListImage(node["image"]["large"].str()), edge["role"].str())
+            TrackerPerson(
+                id = id,
+                name = name,
+                imageUrl = cleanAniListImage(node["image"]["large"].str()),
+                role = edge["role"].str(),
+                nativeName = node["name"]["native"].str()?.takeIf { it.isNotBlank() && it != name },
+                siteUrl = node["siteUrl"].str() ?: "https://anilist.co/staff/$id",
+                favourites = node["favourites"].int()?.takeIf { it > 0 },
+            )
         }
         return TrackerPage(items, section["pageInfo"]["hasNextPage"].bool() == true)
     }
@@ -331,7 +533,7 @@ class AniListTracker(
         val q = """
             query Recommendations(${'$'}id: Int, ${'$'}page: Int) {
               Media(id: ${'$'}id, type: MANGA) {
-                recommendations(page: ${'$'}page, perPage: 25, sort: [RATING_DESC]) {
+                recommendations(page: ${'$'}page, perPage: 20, sort: [RATING_DESC]) {
                   pageInfo { hasNextPage }
                   nodes { mediaRecommendation { id title { userPreferred romaji } coverImage { large } siteUrl } }
                 }
@@ -387,12 +589,16 @@ internal fun cleanAniListImage(url: String?): String? {
     return trimmed.takeUnless { fileName.startsWith("default.", ignoreCase = true) }
 }
 
+private val ANILIST_BR_REGEX = Regex("<br\\s*/?>", RegexOption.IGNORE_CASE)
+private val ANILIST_TAG_REGEX = Regex("<[^>]+>")
+private val ANILIST_MULTI_NL_REGEX = Regex("\n{3,}")
+
 /** Turns AniList HTML snippets into clean plain text without broken line breaks or raw HTML entities. */
 internal fun cleanAniListDescription(raw: String?): String? {
     val text = raw ?: return null
     return text
-        .replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")
-        .replace(Regex("<[^>]+>"), "")
+        .replace(ANILIST_BR_REGEX, "\n")
+        .replace(ANILIST_TAG_REGEX, "")
         .replace("&quot;", "\"")
         .replace("&amp;", "&")
         .replace("&#39;", "'")
@@ -401,7 +607,7 @@ internal fun cleanAniListDescription(raw: String?): String? {
         .replace("&lt;", "<")
         .replace("&gt;", ">")
         .replace("&nbsp;", " ")
-        .replace(Regex("\n{3,}"), "\n\n")
+        .replace(ANILIST_MULTI_NL_REGEX, "\n\n")
         .trim()
         .takeIf { it.isNotEmpty() }
 }
@@ -420,3 +626,5 @@ internal fun parseRelations(data: JsonElement?): List<RelatedTitle> =
             url = node["siteUrl"].str() ?: "https://anilist.co/manga/$id",
         )
     }
+
+private const val PUBLIC_CACHE_TTL_MS = 15 * 60_000L

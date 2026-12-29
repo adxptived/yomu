@@ -160,7 +160,7 @@ class LnHttpBridge(
             if (inFlight.value >= limit) {
                 inFlight.first { it < concurrencyProvider().coerceIn(MIN_CONCURRENCY, MAX_CONCURRENCY) }
             }
-            inFlight.value = inFlight.value + 1
+            inFlight.update { it + 1 }
         }
         return try {
             val wait = rateMutex.withLock {

@@ -154,8 +154,9 @@ class MyAnimeListTracker(
             .addQueryParameter("nsfw", "true")
             .build().toString()
         var pages = 0
+        val apiOrigin = apiUrl.toHttpUrl().let { "${it.scheme}://${it.host}${if (it.port != 80 && it.port != 443) ":${it.port}" else ""}" }
         while (nextUrl != null && pages++ < MAX_LIBRARY_PAGES) {
-            val url = if (nextUrl.startsWith("/")) apiUrl + nextUrl else nextUrl
+            val url = if (nextUrl.startsWith("/")) apiOrigin + nextUrl else nextUrl
             val root = json.parseToJsonElement(get(url)!!)
             root["data"].list().forEach { item ->
                 val node = item["node"]

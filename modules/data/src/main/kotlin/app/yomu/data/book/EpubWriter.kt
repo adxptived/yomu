@@ -7,11 +7,35 @@ import java.io.File
 import java.io.OutputStream
 import java.util.UUID
 import java.util.zip.CRC32
+import java.util.zip.Deflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 object Xhtml {
-    fun escape(s: String): String = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+    fun escape(s: String): String {
+        var first = -1
+        for (i in s.indices) {
+            when (s[i]) {
+                '&', '<', '>', '"' -> {
+                    first = i
+                    break
+                }
+            }
+        }
+        if (first < 0) return s
+        val sb = StringBuilder(s.length + 16)
+        sb.append(s, 0, first)
+        for (i in first until s.length) {
+            when (val ch = s[i]) {
+                '&' -> sb.append("&amp;")
+                '<' -> sb.append("&lt;")
+                '>' -> sb.append("&gt;")
+                '"' -> sb.append("&quot;")
+                else -> sb.append(ch)
+            }
+        }
+        return sb.toString()
+    }
 
     /** Converts an HTML fragment into well formed XHTML. */
     fun fromFragment(html: String): String {
@@ -80,9 +104,10 @@ class EpubBuilder(var meta: EpubMeta) {
         return href
     }
 
-    fun write(out: OutputStream) {
+    fun write(out: OutputStream, compressionLevel: Int = Deflater.DEFAULT_COMPRESSION) {
         val id = meta.identifier ?: "urn:uuid:${UUID.randomUUID()}"
         ZipOutputStream(out).use { zip ->
+            zip.setLevel(compressionLevel)
             writeMimetype(zip)
             zip.text("META-INF/container.xml", CONTAINER_XML)
             zip.text("OEBPS/styles.css", css)
@@ -97,10 +122,10 @@ class EpubBuilder(var meta: EpubMeta) {
         }
     }
 
-    fun writeTo(file: File) {
+    fun writeTo(file: File, compressionLevel: Int = Deflater.DEFAULT_COMPRESSION) {
         file.parentFile?.mkdirs()
         val tmp = File(file.parentFile, file.name + ".tmp")
-        tmp.outputStream().buffered().use { write(it) }
+        tmp.outputStream().buffered().use { write(it, compressionLevel) }
         if (file.exists()) file.delete()
         tmp.renameTo(file)
     }

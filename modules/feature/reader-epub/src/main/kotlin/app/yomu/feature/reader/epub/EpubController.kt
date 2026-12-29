@@ -25,7 +25,12 @@ import app.yomu.domain.model.Highlight
 import app.yomu.domain.model.HighlightStyle
 import app.yomu.domain.model.TextReaderSettings
 import app.yomu.domain.model.WordTapGesture
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.Serializable
@@ -246,11 +251,43 @@ class EpubController(
 
     private val pendingEvals = java.util.Collections.synchronizedSet(HashSet<kotlinx.coroutines.CancellableContinuation<String?>>())
     private val footnoteDocCache = android.util.LruCache<Int, Document>(4)
+    private data class ChapterTemplateKey(val index: Int, val headerRedundancy: app.yomu.domain.reader.HeaderRedundancy)
+    private val chapterTemplateCache = android.util.LruCache<ChapterTemplateKey, String>(4)
+    private val inFlightTemplates = java.util.concurrent.ConcurrentHashMap<ChapterTemplateKey, Deferred<String?>>()
+    private val prepScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     @Volatile private var fontCache: Pair<Long, List<File>> = -1L to emptyList()
+
+    /**
+     * Pre-reads, parses and sanitizes chapter [index] in background so [serve] only splices the lightweight
+     * per-load CSP/config/CSS head when WebView requests it (running in parallel with WebView inflation or
+     * while reading the current chapter).
+     */
+    fun prewarmChapter(index: Int) {
+        if (wholeBook || index !in 0 until document.chapterCount) return
+        val mode = settings.removeHeaderRedundancy
+        val key = ChapterTemplateKey(index, mode)
+        if (chapterTemplateCache.get(key) != null) return
+        inFlightTemplates.computeIfAbsent(key) {
+            prepScope.async {
+                try {
+                    val path = document.chapterPath(index)
+                    val raw = document.chapterHtml(index)
+                    buildChapterTemplate(raw, path, index, mode).also { chapterTemplateCache.put(key, it) }
+                } catch (_: Throwable) {
+                    null
+                } finally {
+                    inFlightTemplates.remove(key)
+                }
+            }
+        }
+    }
 
     /** Releases listener, pending JS eval continuations and main-thread callbacks when the owning ViewModel clears. */
     fun close() {
         listener = null
+        prepScope.cancel()
+        inFlightTemplates.clear()
+        chapterTemplateCache.evictAll()
         main.removeCallbacksAndMessages(null)
         val pending = synchronized(pendingEvals) { pendingEvals.toList().also { pendingEvals.clear() } }
         for (cont in pending) {
@@ -378,18 +415,19 @@ class EpubController(
 
     fun updateSettings(value: TextReaderSettings, relayout: Boolean = true) {
         if (value == settings && relayout) return
-        val structural = value.paged != settings.paged ||
-            value.verticalText != settings.verticalText ||
-            value.longStrip != settings.longStrip ||
+        // Only switches that alter the DOM structure (wholeBook <-> per-chapter, longStrip section wrapping,
+        // or HTML header-redundancy stripping) require reloading the WebView document.
+        // Paged <-> scroll and vertical text reflow cleanly in place via yomu.setConfig without a blank reload.
+        val domReloadNeeded = value.longStrip != settings.longStrip ||
             value.removeHeaderRedundancy != settings.removeHeaderRedundancy
         val wasWholeBook = wholeBook
         settings = value
         webView?.setBackgroundColor(if (value.backgroundImageUri != null) android.graphics.Color.TRANSPARENT else value.background.toInt())
         if (!relayout) return
-        if (wasWholeBook != wholeBook || (structural && !wholeBook)) {
+        if (wasWholeBook != wholeBook || (domReloadNeeded && !wholeBook)) {
             open(chapter, EpubTarget.Offset(progress.offset))
         } else {
-            // The whole book is already in the document: a new layout is a reflow, not a page load.
+            // Reflow in place without reloading the WebView document.
             js("yomu.setConfig(${config(null)}, ${JsonPrimitive(css())})")
         }
     }
@@ -615,37 +653,73 @@ class EpubController(
     // ------------------------------------------------------------------ serving
     private fun encodePath(path: String): String = path.split('/').joinToString("/") { android.net.Uri.encode(it) }
 
-    private fun render(raw: String, path: String): String {
+    private fun buildChapterTemplate(
+        raw: String,
+        path: String,
+        index: Int,
+        headerRedundancy: app.yomu.domain.reader.HeaderRedundancy,
+    ): String {
         val doc: Document = Jsoup.parse(raw, "https://$HOST/$path")
         doc.outputSettings().prettyPrint(false).syntax(Document.OutputSettings.Syntax.html)
         sanitizeChapter(doc)
         val html = doc.selectFirst("html")
         if (html != null && html.attr("lang").isBlank() && html.attr("xml:lang").isBlank()) document.language?.let { html.attr("lang", it) }
         val head = doc.head()
-        val index = document.chapterIndexOf(path)
-        if (index >= 0 && !document.appliesHeaderCleaning && settings.removeHeaderRedundancy != app.yomu.domain.reader.HeaderRedundancy.OFF) {
-            ChapterHtmlHeaderCleaner.clean(doc, document.chapterNumber(index), document.chapterTitle(index), settings.removeHeaderRedundancy)
+        if (index >= 0 && !document.appliesHeaderCleaning && headerRedundancy != app.yomu.domain.reader.HeaderRedundancy.OFF) {
+            ChapterHtmlHeaderCleaner.clean(doc, document.chapterNumber(index), document.chapterTitle(index), headerRedundancy)
         }
         val fixed = index >= 0 && document.isFixedLayout(index)
         val viewport = head.select("meta[name]").firstOrNull { it.attr("name").equals("viewport", true) }?.attr("content").orEmpty()
         if (fixed) html?.attr("data-yomu-fixed", "true")
         head.select("meta[name]").filter { it.attr("name").equals("viewport", true) }.forEach { it.remove() }
         if (fixed) head.appendElement("meta").attr("name", "yomu-fixed-viewport").attr("content", viewport)
+        head.prependChild(org.jsoup.nodes.Comment(HEAD_START_COMMENT))
+        head.appendChild(org.jsoup.nodes.Comment(HEAD_END_COMMENT))
+        return "<!DOCTYPE html>" + doc.outerHtml()
+    }
+
+    private fun renderFromTemplate(template: String, path: String, index: Int): String {
         // Only the reader's own script (with this document's nonce), its styles and the book's own resources may load;
         // everything else in the document is blocked by the policy as well as by serve().
         val nonce = java.util.UUID.randomUUID().toString().replace("-", "")
-        head.prependElement("meta")
-            .attr("http-equiv", "Content-Security-Policy")
-            .attr("content", CSP.replace(NONCE, nonce))
-        head.prependElement("meta").attr("name", "viewport").attr("content", "width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=5, user-scalable=yes")
-        head.appendElement("link").attr("rel", "stylesheet").attr("href", "/__yomu/reader.css")
-        head.appendElement("style").attr("id", "yomu-user").appendChild(org.jsoup.nodes.DataNode(css()))
-        head.appendElement("script").attr("nonce", nonce).appendChild(
-            org.jsoup.nodes.DataNode("window.__yomuConfig=${config(pendingTarget, index, stripChapters = path == mainPath)};"),
-        )
-        head.appendElement("script").attr("src", "/__yomu/reader.js")
-        return "<!DOCTYPE html>" + doc.outerHtml()
+        val headStart = "<meta http-equiv=\"Content-Security-Policy\" content=\"${CSP.replace(NONCE, nonce)}\">" +
+            "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=5, user-scalable=yes\">"
+        val headEnd = buildString {
+            append("<link rel=\"stylesheet\" href=\"/__yomu/reader.css\">")
+            append("<style id=\"yomu-user\">").append(css()).append("</style>")
+            append("<script nonce=\"").append(nonce).append("\">window.__yomuConfig=")
+                .append(config(pendingTarget, index, stripChapters = path == mainPath)).append(";</script>")
+            append("<script src=\"/__yomu/reader.js\"></script>")
+        }
+        val startIdx = template.indexOf(HEAD_START_MARKER)
+        val endIdx = template.indexOf(HEAD_END_MARKER)
+        if (startIdx < 0 || endIdx < 0 || endIdx < startIdx) return template
+        return buildString(template.length + headStart.length + headEnd.length) {
+            append(template, 0, startIdx)
+            append(headStart)
+            append(template, startIdx + HEAD_START_MARKER.length, endIdx)
+            append(headEnd)
+            append(template, endIdx + HEAD_END_MARKER.length, template.length)
+        }
     }
+
+    private fun renderChapter(index: Int, path: String): String {
+        val mode = settings.removeHeaderRedundancy
+        val key = ChapterTemplateKey(index, mode)
+        val cached = chapterTemplateCache.get(key)
+        val template = cached ?: inFlightTemplates[key]?.let { deferred ->
+            runCatching { runBlocking { deferred.await() } }.getOrNull()
+        } ?: run {
+            val raw = runBlocking(Dispatchers.IO) { document.chapterHtml(index) }
+            buildChapterTemplate(raw, path, index, mode).also { chapterTemplateCache.put(key, it) }
+        }
+        return renderFromTemplate(template, path, index)
+    }
+
+    private fun assetBytes(name: String): ByteArray =
+        assetCache.computeIfAbsent(name) {
+            context.assets.open("yomu/$it").use { stream -> stream.readBytes() }
+        }
 
     /** Streams the cached whole-book HTML file while replacing [BookHtml.MARKER] on the fly (no triple heap copy). */
     private fun openBookStream(): java.io.InputStream {
@@ -782,7 +856,7 @@ class EpubController(
                 }
                 path.startsWith("__yomu/") -> {
                     val name = path.removePrefix("__yomu/")
-                    WebResourceResponse(mime(name), "UTF-8", context.assets.open("yomu/$name"))
+                    WebResourceResponse(mime(name), "UTF-8", ByteArrayInputStream(assetBytes(name)))
                 }
                 path.startsWith("__fonts/") -> {
                     val f = File(fontsDir, path.removePrefix("__fonts/").substringAfterLast('/'))
@@ -790,10 +864,9 @@ class EpubController(
                 }
                 document.chapterIndexOf(path) >= 0 && (request.isForMainFrame || !document.isImageChapter(document.chapterIndexOf(path))) -> {
                     val index = document.chapterIndexOf(path)
-                    val raw = runBlocking(Dispatchers.IO) { document.chapterHtml(index) }
-                    WebResourceResponse("text/html", "UTF-8", ByteArrayInputStream(render(raw, path).toByteArray()))
+                    WebResourceResponse("text/html", "UTF-8", ByteArrayInputStream(renderChapter(index, path).toByteArray()))
                 }
-                else -> document.resource(path)?.let { WebResourceResponse(mime(path), null, ByteArrayInputStream(it)) } ?: notFound()
+                else -> document.openResource(path)?.let { WebResourceResponse(mime(path), null, it) } ?: notFound()
             }
         } catch (e: Throwable) {
             // Also errors (a huge or deeply nested chapter): WebView threads must not take the app down.
@@ -868,6 +941,11 @@ class EpubController(
             // The whole book has no chapters to load: the layout (page count and chapter starts) is final right here.
             if (wholeBook && info != null && info.starts.isNotEmpty()) listener?.onLayout(EpubLayout(info.pages, info.starts))
             listener?.onReady(chapter)
+            // Prewarm adjacent chapters in per-chapter mode so turning chapters avoids ZIP/Jsoup/sanitize latency.
+            if (!wholeBook) {
+                prewarmChapter(chapter + 1)
+                prewarmChapter(chapter - 1)
+            }
             val jump = pendingWholeBookJump
             if (jump != null) {
                 pendingWholeBookJump = null
@@ -1033,6 +1111,12 @@ class EpubController(
         /** URL of the cached whole-book document, served from [BookHtml]'s file. */
         const val BOOK_PATH = "__book/book.html"
         private const val NONCE = "__yomu_nonce__"
+        private val MARKER_TOKEN = java.util.UUID.randomUUID().toString().replace("-", "")
+        private val HEAD_START_COMMENT = "__YOMU_HS_${MARKER_TOKEN}__"
+        private val HEAD_END_COMMENT = "__YOMU_HE_${MARKER_TOKEN}__"
+        private val HEAD_START_MARKER = "<!--$HEAD_START_COMMENT-->"
+        private val HEAD_END_MARKER = "<!--$HEAD_END_COMMENT-->"
+        private val assetCache = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
 
         /** Content policy of a rendered chapter: own packaged resources only, plus this document's config script. */
         private const val CSP = "default-src 'none'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; " +

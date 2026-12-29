@@ -31,6 +31,10 @@
   var selectionShown = false;
   var anchorOffset = null;
   var ready = false;
+  var configSeq = 0;
+  var configReflowTimer = null;
+  var configLayoutTimer = null;
+  var configAnchor = null;
 
   function json(o) { return JSON.stringify(o); }
   function debounce(fn, ms) { var t = null; return function () { var a = arguments; clearTimeout(t); t = setTimeout(function () { fn.apply(null, a); }, ms); }; }
@@ -60,16 +64,19 @@
   }
   function nodes() {
     if (cache) return cache;
+    var sectioned = isSectioned();
     var list = [], map = new Map(), off = 0, n;
     var sections = [], byChapter = new Map(), secEl = null, sec = null;
     var w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
     while ((n = w.nextNode())) {
       if (skipped(n)) continue;
-      var owner = sectionOfNode(n);
-      if (owner !== secEl) {
-        secEl = owner;
-        sec = owner ? { el: owner, chapter: Number(owner.getAttribute('data-yomu-chapter')), start: off, len: 0 } : null;
-        if (sec) { sections.push(sec); byChapter.set(sec.chapter, sec); }
+      if (sectioned) {
+        var owner = sectionOfNode(n);
+        if (owner !== secEl) {
+          secEl = owner;
+          sec = owner ? { el: owner, chapter: Number(owner.getAttribute('data-yomu-chapter')), start: off, len: 0 } : null;
+          if (sec) { sections.push(sec); byChapter.set(sec.chapter, sec); }
+        }
       }
       var e = { node: n, start: off, len: n.nodeValue.length };
       if (sec) { e.local = off - sec.start; e.chapter = sec.chapter; }
@@ -78,7 +85,7 @@
     }
     // A chapter may have no text at all — a full-page illustration. It still owns a chapter and its page: give it an
     // empty span at its place in the document, or the page map and "chapter N of M" silently skip it.
-    var all = document.body.querySelectorAll('section[data-yomu-chapter]');
+    var all = sectioned ? document.body.querySelectorAll('section[data-yomu-chapter]') : [];
     if (all.length && sections.length !== all.length) {
       var byEl = new Map();
       for (var k = 0; k < sections.length; k++) byEl.set(sections[k].el, sections[k]);
@@ -1573,22 +1580,72 @@
     chapterStep: chapterStep,
     setOption: function (k, v) { cfg[k] = v; },
     setConfig: function (c, css) {
-      var keep = ready ? firstVisibleOffset() : null;
-      var local = ready && isSectioned() ? toLocal(keep) : null;
+      // Preserve the original pre-burst anchor across rapid consecutive font/size/margin/mode changes
+      // so overlapping reflows never drift from the user's reading position.
+      if (ready && configAnchor == null) {
+        var curOff = firstVisibleOffset();
+        configAnchor = { keep: curOff, local: isSectioned() ? toLocal(curOff) : null };
+      }
+      var anchor = configAnchor;
       var prevSel = ready ? selectionInfo() : null;
       var previousBionic = cfg.bionic;
+      var prevPaged = !!cfg.paged;
+      var prevVertical = !!cfg.vertical;
+      var seq = ++configSeq;
+      if (configReflowTimer) { clearTimeout(configReflowTimer); configReflowTimer = null; }
+      if (configLayoutTimer) { clearTimeout(configLayoutTimer); configLayoutTimer = null; }
       cfg = Object.assign(cfg, c || {});
       if (previousBionic !== cfg.bionic) {
         setBionic(!!cfg.bionic);
         if (prevSel && prevSel.text) select(prevSel.start, prevSel.end);
       }
       if (css != null) { var u = document.getElementById('yomu-user'); if (u) u.textContent = css; }
+      var modeChanged = prevPaged !== !!cfg.paged || prevVertical !== !!cfg.vertical;
       applyLayout(); invalidatePages();
-      drawAll();
-      if (local != null) setTimeout(function () { goToOffset(local.offset, false, local.chapter); }, 60);
-      else if (keep != null) setTimeout(function () { goToGlobal(keep, false); }, 60);
-      // A new font, margin or column count changes the page map: the page chip and the chapter ticks follow it.
-      setTimeout(function () { if (ready && isSectioned()) B.onLayout(json(layoutInfo())); }, 160);
+      if (modeChanged && se) {
+        // Clear stale scroll axis left over from the previous presentation mode before re-anchoring.
+        if (cfg.paged && !cfg.vertical) se.scrollTop = 0;
+        else if (!cfg.paged && !cfg.vertical) se.scrollLeft = 0;
+      }
+      var reanchor = function (finalize) {
+        if (seq !== configSeq) return;
+        syncScrollPad();
+        invalidatePages();
+        if (anchor != null) {
+          if (anchor.local != null) goToOffset(anchor.local.offset, false, anchor.local.chapter);
+          else if (anchor.keep != null) goToGlobal(anchor.keep, false);
+        }
+        drawAll();
+        if (finalize) {
+          configAnchor = null;
+          lastReport = '';
+          report();
+          if (ready && isSectioned()) B.onLayout(json(layoutInfo()));
+        }
+      };
+      // Immediate next-frame re-anchor so theme/size/mode switches settle without a 60ms jump.
+      requestAnimationFrame(function () {
+        if (seq !== configSeq) return;
+        var waitingFonts = document.fonts && document.fonts.status === 'loading';
+        reanchor(!waitingFonts);
+        if (waitingFonts) {
+          // Wait (bounded) for custom @font-face metrics before locking the final position and page map.
+          Promise.race([
+            document.fonts.ready,
+            new Promise(function (res) { configReflowTimer = setTimeout(res, 300); })
+          ]).then(function () {
+            if (seq !== configSeq) return;
+            if (configReflowTimer) { clearTimeout(configReflowTimer); configReflowTimer = null; }
+            requestAnimationFrame(function () { reanchor(true); });
+          });
+        } else if (ready && isSectioned()) {
+          // One trailing layout map sync in case column count settled one frame after scrollWidth.
+          configLayoutTimer = setTimeout(function () {
+            configLayoutTimer = null;
+            if (seq === configSeq && ready && isSectioned()) B.onLayout(json(layoutInfo()));
+          }, 40);
+        }
+      });
     },
     setHighlights: function (list) {
       if (cache) { cache.highlightSource = null; cache.highlightRanges = null; }

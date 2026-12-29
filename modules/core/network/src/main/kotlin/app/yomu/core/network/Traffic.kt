@@ -96,9 +96,13 @@ object TrafficMeter {
         ) {
             return TrafficCategory.AUDIO
         }
-        if (host == "api.github.com" || host.contains("dropboxapi.com") ||
-            host.contains("graph.microsoft.com") || host.contains("webdav") ||
-            request.method in setOf("PROPFIND", "MKCOL", "PUT")
+        val isTrackerHost = host.contains("anilist.co") || host.contains("shikimori.") ||
+            host.contains("myanimelist.net") || host.contains("kitsu.") || host.contains("mangaupdates.com")
+        if (!isTrackerHost && (
+                host == "api.github.com" || host.contains("dropboxapi.com") ||
+                    host.contains("graph.microsoft.com") || host.contains("webdav") ||
+                    request.method in setOf("PROPFIND", "MKCOL", "PUT")
+                )
         ) {
             return TrafficCategory.SYNC
         }

@@ -144,6 +144,38 @@ class CatalogRepository(
             size > MAX_SOURCE_TAG_CACHE
     }
 
+    // Lightweight in-memory snapshot caches so TitleScreen renders header + Continue action on frame 0 without flashing skeletons.
+    private val recentEntries = object : LinkedHashMap<Long, CatalogEntry>(128, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, CatalogEntry>?): Boolean = size > 128
+    }
+    private val recentChapters = object : LinkedHashMap<Long, List<ChapterInfo>>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, List<ChapterInfo>>?): Boolean = size > 32
+    }
+    private val recentDisplays = object : LinkedHashMap<Long, ChapterDisplay>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, ChapterDisplay>?): Boolean = size > 32
+    }
+
+    fun peekEntry(id: Long): CatalogEntry? = synchronized(recentEntries) { recentEntries[id] }
+    fun peekChapters(entryId: Long): List<ChapterInfo>? = synchronized(recentChapters) { recentChapters[entryId] }
+    fun peekChapterDisplay(entryId: Long): ChapterDisplay? = synchronized(recentDisplays) { recentDisplays[entryId] }
+
+    private fun cacheEntry(entry: CatalogEntry) {
+        synchronized(recentEntries) { recentEntries[entry.id] = entry }
+    }
+
+    private fun cacheEntries(entries: List<CatalogEntry>) {
+        if (entries.isEmpty()) return
+        synchronized(recentEntries) { for (e in entries) recentEntries[e.id] = e }
+    }
+
+    private fun cacheChapters(entryId: Long, list: List<ChapterInfo>) {
+        synchronized(recentChapters) { recentChapters[entryId] = list }
+    }
+
+    private fun cacheDisplay(entryId: Long, display: ChapterDisplay) {
+        synchronized(recentDisplays) { recentDisplays[entryId] = display }
+    }
+
     private fun getCachedSourceTags(sourceId: Long): List<Pair<String, String?>>? =
         synchronized(sourceTagCache) { sourceTagCache[sourceId] }
 
@@ -169,18 +201,21 @@ class CatalogRepository(
     fun observeFavorites(): Flow<List<CatalogEntry>> = dao.observeFavorites().map { l ->
         l.map { it.item.toDomain(it.unread, it.downloadedCount, it.lastReadAt ?: 0, it.chapterCount) }
     }.onEach { entries ->
+        cacheEntries(entries)
         entries.forEach { rememberCoverHeaders(it.sourceId, it.coverUrl) }
     }
 
     fun observeBySource(sourceId: Long, limit: Int = 30): Flow<List<CatalogEntry>> = dao.observeBySource(sourceId, limit).map { l ->
         l.map { it.item.toDomain(chapterCount = it.chapterCount) }
     }.onEach { entries ->
+        cacheEntries(entries)
         entries.forEach { rememberCoverHeaders(it.sourceId, it.coverUrl) }
     }
 
     fun observeRecentItems(limit: Int = 20): Flow<List<CatalogEntry>> = dao.observeRecent(limit).map { l ->
         l.map { it.toDomain() }
     }.onEach { entries ->
+        cacheEntries(entries)
         entries.forEach { rememberCoverHeaders(it.sourceId, it.coverUrl) }
     }
 
@@ -203,12 +238,13 @@ class CatalogRepository(
     /** Chapter list sort and filters of [entryId]: its own, or the app default. */
     fun observeChapterDisplay(entryId: Long): Flow<ChapterDisplay> =
         kotlinx.coroutines.flow.combine(dao.observeChapterFlags(entryId).distinctUntilChanged(), settings.chapterDisplayDefault.flow) { json, default ->
-            json?.let { runCatching { SettingsJson.decodeFromString(ChapterDisplay.serializer(), it) }.getOrNull() } ?: default
+            (json?.let { runCatching { SettingsJson.decodeFromString(ChapterDisplay.serializer(), it) }.getOrNull() } ?: default)
+                .also { cacheDisplay(entryId, it) }
         }
 
     suspend fun chapterDisplay(entryId: Long): ChapterDisplay =
-        dao.get(entryId)?.chapterFlags?.let { runCatching { SettingsJson.decodeFromString(ChapterDisplay.serializer(), it) }.getOrNull() }
-            ?: settings.chapterDisplayDefault.get()
+        (dao.get(entryId)?.chapterFlags?.let { runCatching { SettingsJson.decodeFromString(ChapterDisplay.serializer(), it) }.getOrNull() }
+            ?: settings.chapterDisplayDefault.get()).also { cacheDisplay(entryId, it) }
 
     suspend fun setChapterDisplay(entryId: Long, display: ChapterDisplay) =
         dao.setChapterFlags(entryId, SettingsJson.encodeToString(ChapterDisplay.serializer(), display))
@@ -274,21 +310,23 @@ class CatalogRepository(
         }
 
     private fun isOnline(): Boolean = network?.isOnline ?: true
-    fun observeEntry(id: Long): Flow<CatalogEntry?> = dao.observe(id).map { it?.toDomain() }
-    fun observeChapters(entryId: Long): Flow<List<ChapterInfo>> = dao.observeChapters(entryId).map { l -> l.map { it.toDomain() } }
+    fun observeEntry(id: Long): Flow<CatalogEntry?> = dao.observe(id).map { it?.toDomain()?.also(::cacheEntry) }
+    fun observeChapters(entryId: Long): Flow<List<ChapterInfo>> = dao.observeChapters(entryId).map { l ->
+        l.map { it.toDomain() }.also { cacheChapters(entryId, it) }
+    }
     fun observeNewCount(): Flow<Int> = dao.observeNewCount()
 
     /** New unread chapters of favourites for the home-screen widget; a local query, no network. */
     fun observeNewChapters(limit: Int = 3): Flow<List<app.yomu.core.database.NewChapterRow>> = dao.observeNewChapterRows(limit)
-    suspend fun entry(id: Long): CatalogEntry? = dao.get(id)?.toDomain()
+    suspend fun entry(id: Long): CatalogEntry? = dao.get(id)?.toDomain()?.also(::cacheEntry)
 
     /** Lightweight local Room lookup without network calls, used to enrich quick preview sheets. */
     suspend fun findCachedItem(sourceId: Long, url: String): CatalogEntry? = withContext(Dispatchers.IO) {
-        dao.find(sourceId, url)?.toDomain()
+        dao.find(sourceId, url)?.toDomain()?.also(::cacheEntry)
     }
     suspend fun hasChapters(entryId: Long): Boolean = dao.hasChapters(entryId)
 
-    suspend fun chapters(entryId: Long): List<ChapterInfo> = dao.chapters(entryId).map { it.toDomain() }
+    suspend fun chapters(entryId: Long): List<ChapterInfo> = dao.chapters(entryId).map { it.toDomain() }.also { cacheChapters(entryId, it) }
     suspend fun chapter(id: Long): ChapterInfo? = dao.chapter(id)?.toDomain()
 
     suspend fun duplicateEditions(entryId: Long): List<CatalogEditionSummary> = withContext(Dispatchers.IO) {
@@ -344,7 +382,14 @@ class CatalogRepository(
     suspend fun upsert(sourceId: Long, item: SItem): Long {
         withContext(Dispatchers.IO) { rememberCoverHeaders(sourceId, item.thumbnailUrl) }
         // Keep full-row metadata updates atomic with respect to favourites and reading settings.
-        return db.withTransaction { upsertItem(sourceId, item) }
+        val id = db.withTransaction { upsertItem(sourceId, item) }
+        if (item.links.isNotEmpty()) {
+            val sorted = SearchRanking.sortLinks(item.links)
+            if (sorted.isNotEmpty()) {
+                bookLinksCache[Triple(id, sourceId, item.url)] = System.currentTimeMillis() to sorted
+            }
+        }
+        return id
     }
 
     private suspend fun upsertItem(sourceId: Long, item: SItem): Long {
@@ -1238,6 +1283,17 @@ class CatalogRepository(
 
     private val bookLinksCache = java.util.concurrent.ConcurrentHashMap<Triple<Long, Long, String>, Pair<Long, List<SBookLink>>>()
 
+    /** Synchronous cache peek so book pages open on frame 0 without a loading spinner when links are known. */
+    fun peekBookLinks(entryId: Long): List<SBookLink>? {
+        val now = System.currentTimeMillis()
+        for ((key, value) in bookLinksCache) {
+            if (key.first == entryId && value.second.isNotEmpty() && now - value.first < BOOK_LINKS_TTL_MS) {
+                return value.second
+            }
+        }
+        return null
+    }
+
     /** Download links of a catalog book: duplicates removed, preferred formats first (EPUB, FB2, MOBI/AZW3, PDF…). */
     suspend fun bookLinks(entryId: Long): List<SBookLink> {
         val e = dao.get(entryId) ?: error("Entry not found")
@@ -1251,20 +1307,27 @@ class CatalogRepository(
         var detailsMs = 0L
         var linksMs = 0L
         val links = sourceCall(e.sourceId, stage = "links") {
-            val details = if (item.links.isNotEmpty() || (item.initialized && !item.memo.isNullOrBlank())) {
-                item
+            // Try direct link resolution first (most book sources resolve from url/memo without an extra getDetails roundtrip).
+            val t1 = android.os.SystemClock.elapsedRealtime()
+            val direct = source.getDownloadLinks(item)
+            linksMs = android.os.SystemClock.elapsedRealtime() - t1
+            if (direct.isNotEmpty() || item.initialized) {
+                direct
             } else {
                 val t0 = android.os.SystemClock.elapsedRealtime()
                 val fetched = withTimeoutOrNull(BOOK_DETAILS_TIMEOUT_MS) {
                     runCatching { source.getDetails(item) }.getOrElse { if (it is CancellationException) throw it else item }
                 } ?: item
                 detailsMs = android.os.SystemClock.elapsedRealtime() - t0
-                fetched
+                if (fetched === item) {
+                    emptyList()
+                } else {
+                    val t2 = android.os.SystemClock.elapsedRealtime()
+                    val resolved = source.getDownloadLinks(fetched.copy(links = fetched.links.ifEmpty { item.links }))
+                    linksMs += android.os.SystemClock.elapsedRealtime() - t2
+                    resolved
+                }
             }
-            val t1 = android.os.SystemClock.elapsedRealtime()
-            val resolved = source.getDownloadLinks(details.copy(links = details.links.ifEmpty { item.links }))
-            linksMs = android.os.SystemClock.elapsedRealtime() - t1
-            resolved
         }
         val sorted = SearchRanking.sortLinks(links)
         timber.log.Timber.d("bookLinks: source=%d detailsMs=%d linksMs=%d count=%d", e.sourceId, detailsMs, linksMs, sorted.size)
@@ -1350,6 +1413,8 @@ class CatalogRepository(
         }
         val fromTabs = tabs.onlineTabsOf(plan.fromEntryId)
         val targetTabs = tabs.onlineTabsOf(targetId)
+        val fromChaptersById = dao.chapters(plan.fromEntryId).associateBy { it.id }
+        val migratedReadAt = HashMap<Long, Long>()
         val updates = plan.matches.mapNotNull { match ->
             val new = match.target?.let { byUrl[it.url] } ?: return@mapNotNull null
             val read = if (MigrationCategory.PROGRESS in selected) match.from.read else new.read
@@ -1359,6 +1424,11 @@ class CatalogRepository(
                 // A different release may paginate differently: keep the read status, drop the page, say so in the plan.
                 match.pagePositionSafe -> match.from.lastPageRead
                 else -> 0
+            }
+            if (MigrationCategory.PROGRESS in selected) {
+                fromChaptersById[match.from.id]?.lastReadAt?.let { ts ->
+                    migratedReadAt[new.id] = maxOf(ts, new.lastReadAt ?: 0L)
+                }
             }
             JournalChapter(
                 targetId = new.id,
@@ -1392,7 +1462,14 @@ class CatalogRepository(
         writeJournal(journal)
         try {
             db.withTransaction {
-                updates.forEach { dao.setChapterState(it.targetId, it.appliedRead, it.appliedBookmarked, it.appliedPage) }
+                updates.forEach {
+                    val readAt = migratedReadAt[it.targetId]
+                    if (readAt != null) {
+                        dao.setChapterStateWithHistory(it.targetId, it.appliedRead, it.appliedBookmarked, it.appliedPage, readAt)
+                    } else {
+                        dao.setChapterState(it.targetId, it.appliedRead, it.appliedBookmarked, it.appliedPage)
+                    }
+                }
                 if (MigrationCategory.FAVORITE in selected) {
                     val now = System.currentTimeMillis()
                     dao.setFavorite(targetId, true, targetBefore.categoryId, now)
@@ -1492,6 +1569,19 @@ class CatalogRepository(
     fun invalidatePages(chapterId: Long) {
         pageListCache.remove(PageCacheKey(chapterId, false))
         pageListCache.remove(PageCacheKey(chapterId, true))
+    }
+
+    /** Non-suspending check for whether [chapterId] already has a fresh in-memory page list. */
+    fun hasCachedPages(chapterId: Long): Boolean {
+        val cacheKey = PageCacheKey(chapterId, app.yomu.core.network.DataSaver.active)
+        val cached = pageListCache[cacheKey] ?: return false
+        return System.currentTimeMillis() - cached.storedAtMs < PAGE_LIST_TTL_MS
+    }
+
+    /** Non-suspending check for whether [chapterId] already has fresh in-memory novel HTML. */
+    fun hasCachedNovelContent(chapterId: Long): Boolean {
+        val cached = novelContentCache[chapterId] ?: return false
+        return System.currentTimeMillis() - cached.storedAtMs < NOVEL_CONTENT_TTL_MS
     }
 
     suspend fun pages(chapterId: Long, useCache: Boolean = true, forcePort443: Boolean = false): Pair<CatalogSource, List<Page>> {
@@ -1611,6 +1701,7 @@ class OnlinePageSource(
 ) : PageSource {
     private val context = context.applicationContext
     private val dir = app.yomu.data.book.PageSources.cacheDirFor(context, cacheKey)
+    private val sizes = java.util.concurrent.ConcurrentHashMap<Int, ImageSize>()
     @Volatile
     private var pages: List<Page> = initialPages
     private val refreshLock = kotlinx.coroutines.sync.Mutex()
@@ -1622,6 +1713,14 @@ class OnlinePageSource(
 
     override fun peekFile(index: Int): File? =
         if (index in 0 until count) File(dir, "%05d.img".format(index)).takeIf { it.isFile && it.length() > 0 } else null
+
+    override fun peekSize(index: Int): ImageSize? = sizes[index]
+
+    override fun invalidate(index: Int) {
+        if (index !in 0 until count) return
+        sizes.remove(index)
+        runCatching { File(dir, "%05d.img".format(index)).delete() }
+    }
 
     override suspend fun previewFile(index: Int): File? = withContext(Dispatchers.IO) {
         File(dir, "%05d.img".format(index)).takeIf { it.isFile && it.length() > 0 }
@@ -1682,20 +1781,10 @@ class OnlinePageSource(
 
     /** Only a page already on the device is measured: choosing a split must not download the whole chapter. */
     override suspend fun size(index: Int): ImageSize? = withContext(Dispatchers.IO) {
+        sizes[index]?.let { return@withContext it }
         val out = File(dir, "%05d.img".format(index))
         if (!out.exists() || out.length() == 0L) return@withContext null
-        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(out.path, options)
-        if (options.outWidth <= 0 || options.outHeight <= 0) return@withContext null
-        val orientation = runCatching {
-            androidx.exifinterface.media.ExifInterface(out.path)
-                .getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_ORIENTATION, androidx.exifinterface.media.ExifInterface.ORIENTATION_NORMAL)
-        }.getOrDefault(androidx.exifinterface.media.ExifInterface.ORIENTATION_NORMAL)
-        val swapped = orientation == androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_90 ||
-            orientation == androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_270 ||
-            orientation == androidx.exifinterface.media.ExifInterface.ORIENTATION_TRANSPOSE ||
-            orientation == androidx.exifinterface.media.ExifInterface.ORIENTATION_TRANSVERSE
-        if (swapped) ImageSize(options.outHeight, options.outWidth) else ImageSize(options.outWidth, options.outHeight)
+        app.yomu.data.book.readImageSizeWithExif(out)?.also { sizes[index] = it }
     }
 
     override fun close() = Unit

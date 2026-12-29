@@ -77,6 +77,7 @@ class TrackerTitleViewModel(
     }
 
     private var loadJob: Job? = null
+    private val sectionJobs = mutableMapOf<TrackerSection, Job>()
 
     fun load() {
         if (loadJob?.isActive == true) return
@@ -99,7 +100,11 @@ class TrackerTitleViewModel(
 
     private suspend fun fetchDetails(showLoading: Boolean) {
         if (showLoading) _details.value = TrackerDetailsState.Loading
-        runCatching { metadata.trackerTitle(service, remoteId) }
+        runCatching {
+            kotlinx.coroutines.withTimeout(15_000L) {
+                metadata.trackerTitle(service, remoteId)
+            }
+        }
             .onSuccess { title ->
                 if (title == null) {
                     if (showLoading) {
@@ -111,7 +116,21 @@ class TrackerTitleViewModel(
                 val track = if (signedIn) runCatching { metadata.trackFor(service, remoteId) }.getOrNull() else null
                 val book = if (local == null) runCatching { metadata.localBookId(service, remoteId) }.getOrNull() else null
                 _details.value = TrackerDetailsState.Ready(title, local, track, book)
-                title.sections.forEach { section -> loadSection(section, page = 1) }
+                if (TrackerSection.CHARACTERS in title.sections) {
+                    val bundled = title.initialCharacters
+                    if (bundled != null) _characters.value = TrackerSectionState.Ready(bundled.items, 1, bundled.hasMore)
+                    else loadSection(TrackerSection.CHARACTERS, page = 1)
+                }
+                if (TrackerSection.STAFF in title.sections) {
+                    val bundled = title.initialStaff
+                    if (bundled != null) _staff.value = TrackerSectionState.Ready(bundled.items, 1, bundled.hasMore)
+                    else loadSection(TrackerSection.STAFF, page = 1)
+                }
+                if (TrackerSection.RECOMMENDATIONS in title.sections) {
+                    val bundled = title.initialRecommendations
+                    if (bundled != null) _recommendations.value = TrackerSectionState.Ready(bundled.items, 1, bundled.hasMore)
+                    else loadSection(TrackerSection.RECOMMENDATIONS, page = 1)
+                }
             }
             .onFailure {
                 if (it is CancellationException) throw it
@@ -128,15 +147,16 @@ class TrackerTitleViewModel(
 
     private fun fetchSection(section: TrackerSection, append: Boolean) {
         when (section) {
-            TrackerSection.CHARACTERS -> fetch(_characters, append, { it.id }) { metadata.trackerPeople(service, remoteId, section, it) }
-            TrackerSection.STAFF -> fetch(_staff, append, { it.id }) { metadata.trackerPeople(service, remoteId, section, it) }
-            TrackerSection.RECOMMENDATIONS -> fetch(_recommendations, append, { it.id }) {
+            TrackerSection.CHARACTERS -> fetch(section, _characters, append, { it.id }) { metadata.trackerPeople(service, remoteId, section, it) }
+            TrackerSection.STAFF -> fetch(section, _staff, append, { it.id }) { metadata.trackerPeople(service, remoteId, section, it) }
+            TrackerSection.RECOMMENDATIONS -> fetch(section, _recommendations, append, { it.id }) {
                 metadata.trackerRecommendations(service, remoteId, it)
             }
         }
     }
 
     private fun <T> fetch(
+        section: TrackerSection,
         state: MutableStateFlow<TrackerSectionState<T>>,
         append: Boolean,
         keyOf: (T) -> Long,
@@ -146,16 +166,17 @@ class TrackerTitleViewModel(
         if (shown != null && (!shown.hasMore || shown.loadingMore)) return
         val page = (shown?.page ?: 0) + 1
         state.value = shown?.copy(loadingMore = true, moreError = null) ?: TrackerSectionState.Loading
-        viewModelScope.launch(ScreenErrors) {
+        sectionJobs.remove(section)?.cancel()
+        sectionJobs[section] = viewModelScope.launch(ScreenErrors) {
             state.value = try {
-                val result = request(page)
+                val result = kotlinx.coroutines.withTimeout(15_000L) { request(page) }
                 val existing = shown?.items.orEmpty()
                 val merged = (existing + result.items).distinctBy(keyOf)
                 val hasMore = result.hasMore && (existing.isEmpty() || merged.size > existing.size)
                 TrackerSectionState.Ready(merged, page, hasMore)
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 shown?.copy(loadingMore = false, moreError = e) ?: TrackerSectionState.Failed(e)
             }
         }

@@ -86,6 +86,7 @@ internal fun Element.childrenLocal(local: String): List<Element> = children().fi
 
 object EpubParser {
     private const val MAX_METADATA_BYTES = 16L * 1024 * 1024
+    private val WHITESPACE_REGEX = Regex("\\s+")
 
     fun parseXml(bytes: ByteArray, baseUri: String = ""): Document = Jsoup.parse(bytes.inputStream(), null, baseUri, Parser.xmlParser())
 
@@ -116,11 +117,16 @@ object EpubParser {
             .filter { it.attr("linear") != "no" || true }
             .mapNotNull { ref ->
                 byId[ref.attr("idref")]?.let { item ->
-                    val props = ref.attr("properties").split(Regex("\\s+"))
-                    val layout = when {
-                        "rendition:layout-pre-paginated" in props -> true
-                        "rendition:layout-reflowable" in props -> false
-                        else -> null
+                    val rawProps = ref.attr("properties")
+                    val layout = if (rawProps.isEmpty()) {
+                        null
+                    } else {
+                        val props = rawProps.split(WHITESPACE_REGEX)
+                        when {
+                            "rendition:layout-pre-paginated" in props -> true
+                            "rendition:layout-reflowable" in props -> false
+                            else -> null
+                        }
                     }
                     item.copy(layoutOverride = layout)
                 }
@@ -207,7 +213,8 @@ object EpubParser {
         val out = mutableListOf<TocItem>()
         fun walk(parent: Element, level: Int) {
             parent.childrenLocal("navPoint").forEach { np ->
-                val title = np.firstLocal("text")?.text()?.trim().orEmpty()
+                val title = (np.childrenLocal("navLabel").firstOrNull()?.childrenLocal("text")?.firstOrNull()
+                    ?: np.firstLocal("text"))?.text()?.trim().orEmpty()
                 val src = np.childrenLocal("content").firstOrNull()?.attr("src").orEmpty()
                 val idx = pkg.spineIndexOf(EpubPaths.resolve(ncxPath, src))
                 if (title.isNotEmpty() && idx >= 0) out += TocItem(title, idx, src.substringAfter('#', "").ifEmpty { null }, level)

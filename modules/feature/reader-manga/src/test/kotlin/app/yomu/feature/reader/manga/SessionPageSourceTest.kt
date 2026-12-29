@@ -15,9 +15,12 @@ class SessionPageSourceTest {
 
     private class FakeSource(private val tag: String, override val count: Int) : PageSource {
         var closed = false
+        val invalidated = mutableListOf<Int>()
         override fun name(index: Int): String = "$tag/$index"
         override suspend fun file(index: Int): File = File("$tag-$index")
         override suspend fun size(index: Int): ImageSize = ImageSize(100 + index, 200)
+        override fun peekSize(index: Int): ImageSize? = ImageSize(100 + index, 200).takeIf { index in 0 until count }
+        override fun invalidate(index: Int) { invalidated += index }
         override fun close() {
             closed = true
         }
@@ -177,5 +180,33 @@ class SessionPageSourceTest {
         assertEquals(8, controller.preloadAhead)
         controller.preloadLimit = -1
         assertEquals(0, controller.preloadAhead)
+    }
+
+    @Test
+    fun `peekSize and invalidatePage delegate to the owning chapter source`() {
+        val s = session()
+        val controller = MangaController(s)
+        assertEquals(ImageSize(101, 200), controller.peekSize(4))
+        controller.noteSize(4, ImageSize(900, 1200))
+        assertEquals(ImageSize(900, 1200), controller.peekSize(4))
+        controller.invalidatePage(4)
+        assertEquals(listOf(1), (s.chapters[1].source as FakeSource).invalidated)
+        assertNull(controller.pageSizes[4])
+    }
+
+    @Test
+    fun `restoreWindow preserves measured viewport metrics for preloader cache alignment`() {
+        val old = MangaController(session())
+        old.page = 4
+        old.pageViewportWidthPx = 540
+        old.pageViewportHeightPx = 1200
+        old.webtoonContentWidthPx = 1000
+        old.dualPageActive = true
+        val next = MangaController(SessionPageSource(old.session!!.chapters.drop(1)))
+        next.restoreWindow(old)
+        assertEquals(540, next.pageViewportWidthPx)
+        assertEquals(1200, next.pageViewportHeightPx)
+        assertEquals(1000, next.webtoonContentWidthPx)
+        assertTrue(next.dualPageActive)
     }
 }

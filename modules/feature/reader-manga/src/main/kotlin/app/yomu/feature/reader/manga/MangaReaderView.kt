@@ -1,5 +1,7 @@
 package app.yomu.feature.reader.manga
 
+import android.content.ComponentCallbacks2
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapRegionDecoder
@@ -333,9 +335,31 @@ fun MangaReaderView(
     val reduceMotion = LocalReduceMotion.current
     val context = LocalContext.current
     val metrics = context.resources.displayMetrics
+    DisposableEffect(controller, context) {
+        val app = context.applicationContext
+        val callbacks = object : ComponentCallbacks2 {
+            override fun onTrimMemory(level: Int) { controller.onTrimMemory(level) }
+            override fun onConfigurationChanged(newConfig: Configuration) = Unit
+            @Deprecated("Deprecated in Java")
+            override fun onLowMemory() { controller.tileCache.evictAll() }
+        }
+        app.registerComponentCallbacks(callbacks)
+        onDispose { app.unregisterComponentCallbacks(callbacks) }
+    }
     // Preloads the next pages, a few at a time and nearest first. Turning a page does not restart fetches in flight;
     // pages left far behind are skipped, failed ones are tried again when the reader gets near them.
-    LaunchedEffect(controller) {
+    // Re-keyed on visual presentation settings so switching Paged <-> Webtoon, crop, split, scale or rotation
+    // immediately pre-warms Coil / tileCache for the new mode instead of reusing stale started indices.
+    LaunchedEffect(
+        controller,
+        s.direction,
+        s.cropBorders,
+        s.scale,
+        s.splitPages,
+        s.dualPageLandscape,
+        s.rotateWidePages,
+        s.webtoonSidePadding,
+    ) {
         val loader = context.imageLoader
         val gate = Semaphore(PRELOAD_PARALLEL)
         val started = HashSet<Int>()
@@ -344,7 +368,7 @@ fun MangaReaderView(
             // Wi-Fi only: skip the speculative work entirely while metered; turning a page re-evaluates the network.
             if (!preloadAllowed()) return@collect
             // Give the visible page first dibs on sockets and bitmap decode before launching speculative prefetches.
-            if (controller.pageSizes[page] == null) {
+            if (controller.peekSize(page) == null) {
                 kotlinx.coroutines.withTimeoutOrNull(180L) {
                     snapshotFlow { controller.pageSizes[page] != null }.first { it }
                 }
@@ -369,27 +393,56 @@ fun MangaReaderView(
                         if (i < now - 1 || i > now + controller.preloadAhead + PRELOAD_SLACK) return@withPermit false
                         try {
                             val file = controller.file(i)
-                            val size = controller.pageSizes[i] ?: readPageSize(file)
+                            val size = controller.peekSize(i) ?: readPageSize(file)
                             controller.noteSize(i, size)
                             val settings = controller.settings
                             val rtl = settings.direction == MangaDirection.RTL
-                            val rotation = if (settings.direction == MangaDirection.WEBTOON) {
-                                WidePageRotation.NONE
-                            } else {
-                                MangaFit.widePageRotation(size?.width ?: 0, size?.height ?: 0, settings.rotateWidePages, rtl)
-                            }
-                            val target = size?.let {
-                                if (settings.direction == MangaDirection.WEBTOON) {
-                                    val width = metrics.widthPixels * (1f - settings.webtoonSidePadding.coerceIn(0, 30) / 50f)
-                                    stripDecodeSize(it, width.roundToInt())
+                            if (settings.direction == MangaDirection.WEBTOON) {
+                                val widthPx = controller.webtoonContentWidthPx.takeIf { it > 0 }
+                                    ?: (metrics.widthPixels * (1f - settings.webtoonSidePadding.coerceIn(0, 30) / 50f)).roundToInt().coerceAtLeast(1)
+                                if (size != null && needsWebtoonTiling(size, settings.cropBorders)) {
+                                    // Pre-decode region tiles directly into tileCache instead of decoding an unused Coil bitmap.
+                                    val maxTileH = webtoonMaxTileHeight(size.width)
+                                    val cacheKey = controller.tileCache.key(file, widthPx, maxTileH)
+                                    val decoded = controller.tileCache.getOrDecode(cacheKey) {
+                                        decodeWebtoonTiles(file, size, widthPx, MangaFit.tileRanges(size.height, maxTileH))
+                                    }
+                                    if (decoded != null) {
+                                        true
+                                    } else {
+                                        val target = stripDecodeSize(size, widthPx)
+                                        loader.execute(request(context, file, settings.cropBorders, target = target)) is coil3.request.SuccessResult
+                                    }
                                 } else {
-                                    val vw = if (rotation == WidePageRotation.NONE) metrics.widthPixels else metrics.heightPixels
-                                    val vh = if (rotation == WidePageRotation.NONE) metrics.heightPixels else metrics.widthPixels
-                                    MangaFit.decodeSize(it.width, it.height, vw, vh, settings.scale)
+                                    val target = size?.let { stripDecodeSize(it, widthPx) } ?: ImageSize(widthPx.coerceIn(1, 2048), 4096)
+                                    loader.execute(request(context, file, settings.cropBorders, target = target)) is coil3.request.SuccessResult
+                                }
+                            } else {
+                                val dual = controller.dualPageActive
+                                val rawVw = controller.pageViewportWidthPx.takeIf { it > 0 }
+                                    ?: if (dual) (metrics.widthPixels / 2).coerceAtLeast(1) else metrics.widthPixels
+                                val rawVh = controller.pageViewportHeightPx.takeIf { it > 0 } ?: metrics.heightPixels
+                                val splitActive = !dual && settings.splitPages != app.yomu.domain.reader.PageSplit.OFF &&
+                                    size != null && MangaFit.isWide(size.width, size.height)
+                                if (splitActive) {
+                                    // Preload both split halves with the exact SplitPageTransformation & 2x decode size used by PageImage.
+                                    val halfImage = ImageSize(size!!.width / 2, size.height)
+                                    val target = MangaFit.decodeSize(halfImage.width, halfImage.height, rawVw, rawVh, settings.scale)
+                                    val firstRight = settings.splitPages == app.yomu.domain.reader.PageSplit.RIGHT_TO_LEFT
+                                    val firstHalf = MangaPage(i, half = if (firstRight) 1 else 0, split = true)
+                                    val secondHalf = MangaPage(i, half = if (firstRight) 0 else 1, split = true)
+                                    val ok1 = loader.execute(request(context, file, settings.cropBorders, half = firstHalf, target = target)) is coil3.request.SuccessResult
+                                    val ok2 = loader.execute(request(context, file, settings.cropBorders, half = secondHalf, target = target)) is coil3.request.SuccessResult
+                                    ok1 && ok2
+                                } else {
+                                    val rotation = MangaFit.widePageRotation(size?.width ?: 0, size?.height ?: 0, settings.rotateWidePages, rtl)
+                                    val vw = if (rotation == WidePageRotation.NONE) rawVw else rawVh
+                                    val vh = if (rotation == WidePageRotation.NONE) rawVh else rawVw
+                                    val target = size?.let { MangaFit.decodeSize(it.width, it.height, vw, vh, settings.scale) }
+                                    // Wait for the decoder too, so the semaphore bounds in-flight bitmaps.
+                                    loader.execute(request(context, file, settings.cropBorders, rotation = rotation, target = target)) is coil3.request.SuccessResult
                                 }
                             }
-                            // Wait for the decoder too, so the semaphore bounds in-flight bitmaps.
-                            loader.execute(request(context, file, settings.cropBorders, rotation = rotation, target = target)) is coil3.request.SuccessResult
                         } catch (cancelled: kotlinx.coroutines.CancellationException) {
                             throw cancelled
                         } catch (_: Exception) {
@@ -431,9 +484,11 @@ fun MangaReaderView(
         val session = controller.session
         val externalPrev = hasPrevChapter && session == null
         if (s.direction == MangaDirection.WEBTOON) {
+            SideEffect { controller.dualPageActive = false }
             Webtoon(controller, listener, externalPrev, controller.endLeadsSomewhere(hasNextChapter), animationSpeed)
         } else {
             val useSpreads = landscape && s.dualPageLandscape && s.direction != MangaDirection.VERTICAL
+            SideEffect { controller.dualPageActive = useSpreads }
             // A spread never mixes two chapters: pairing is computed per chapter and shifted to the flat index, so a
             // chapter boundary stays a boundary whatever the page counts are.
             val spreads = if (useSpreads) controller.spreadGroups(s.coverAlone) else null
@@ -696,7 +751,8 @@ private fun PageImage(
     val s = controller.settings
     val context = LocalContext.current
     var file by remember(controller, index) { mutableStateOf(controller.peekFile(index)) }
-    var pageSize by remember(controller, index) { mutableStateOf(controller.pageSizes[index]) }
+    var pageSize by remember(controller, index) { mutableStateOf(controller.peekSize(index)) }
+    var sizeReady by remember(controller, index) { mutableStateOf(pageSize != null) }
     var error by remember(controller, index) { mutableStateOf<Throwable?>(null) }
     var attempt by remember(controller, index) { mutableIntStateOf(0) }
     LaunchedEffect(controller, index, attempt) {
@@ -705,16 +761,18 @@ private fun PageImage(
         if (peeked != null) {
             file = peeked
             if (pageSize == null) {
-                val measured = controller.pageSizes[index] ?: readPageSize(peeked)
+                val measured = controller.peekSize(index) ?: readPageSize(peeked)
                 pageSize = measured
                 controller.noteSize(index, measured)
             }
+            sizeReady = true
             return@LaunchedEffect
         }
         loadPage(controller, index, onFile = {
-            val size = controller.pageSizes[index] ?: readPageSize(it)
+            val size = controller.peekSize(index) ?: readPageSize(it)
             pageSize = size
             controller.noteSize(index, size)
+            sizeReady = true
             file = it
         }, onError = { error = it })
     }
@@ -723,19 +781,27 @@ private fun PageImage(
     BoxWithConstraints(modifier.onGloballyPositioned { coords = it }, contentAlignment = Alignment.Center) {
         val boxSize = IntSize(constraints.maxWidth.coerceAtLeast(1), constraints.maxHeight.coerceAtLeast(1))
         size = boxSize
+        SideEffect {
+            if (boxSize.width > 1 && boxSize.height > 1) {
+                controller.pageViewportWidthPx = boxSize.width
+                controller.pageViewportHeightPx = boxSize.height
+            }
+        }
         val f = file
         when {
             error != null -> PageError(
                 error,
                 onBackground(s),
                 onRetry = {
-                    file?.let { runCatching { it.delete() } }
+                    controller.invalidatePage(index)
                     file = null
+                    pageSize = null
+                    sizeReady = false
                     attempt++
                 },
                 onMenu = listener::onMenu,
             )
-            f == null -> ExpressiveLoadingIndicator()
+            f == null || !sizeReady -> ExpressiveLoadingIndicator()
             else -> {
                 val rtl = s.direction == MangaDirection.RTL
                 val rotation = MangaFit.widePageRotation(
@@ -1192,7 +1258,9 @@ private fun Webtoon(controller: MangaController, listener: MangaListener, hasPre
             }
         }
     }
-    val filter = ImageFilters.matrix(s)?.let { ColorFilter.colorMatrix(it) }
+    val filter = remember(s.brightness, s.contrast, s.grayscale, s.invert) {
+        ImageFilters.matrix(s)?.let { ColorFilter.colorMatrix(it) }
+    }
     val images = remember(controller) { mutableMapOf<Int, LayoutCoordinates>() }
     var stripCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     DisposableEffect(controller) {
@@ -1382,10 +1450,13 @@ private fun Webtoon(controller: MangaController, listener: MangaListener, hasPre
             },
     ) {
         val boxSize = IntSize(constraints.maxWidth, constraints.maxHeight)
+        val sidePadding = maxWidth * (s.webtoonSidePadding.coerceIn(0, 30) / 100f)
+        val stripDensity = LocalDensity.current
+        val stripContentWidthPx = with(stripDensity) { (maxWidth.roundToPx() - 2 * sidePadding.roundToPx()).coerceAtLeast(1) }
         SideEffect {
             if (viewportSize != boxSize) viewportSize = boxSize
+            if (stripContentWidthPx > 1) controller.webtoonContentWidthPx = stripContentWidthPx
         }
-        val sidePadding = maxWidth * (s.webtoonSidePadding.coerceIn(0, 30) / 100f)
         LazyColumn(
             state = state,
             modifier = Modifier
@@ -1425,6 +1496,7 @@ private fun Webtoon(controller: MangaController, listener: MangaListener, hasPre
                     }
                     index != null -> {
                         var file by remember(controller, index) { mutableStateOf(controller.peekFile(index)) }
+                        var sizeReady by remember(controller, index) { mutableStateOf(controller.peekSize(index) != null) }
                         var error by remember(controller, index) { mutableStateOf<Throwable?>(null) }
                         var attempt by remember(controller, index) { mutableIntStateOf(0) }
                         LaunchedEffect(controller, index, attempt) {
@@ -1432,18 +1504,24 @@ private fun Webtoon(controller: MangaController, listener: MangaListener, hasPre
                             val peeked = if (attempt == 0) controller.peekFile(index) else null
                             if (peeked != null) {
                                 file = peeked
-                                if (controller.pageSizes[index] == null) controller.noteSize(index, readPageSize(peeked))
+                                if (controller.pageSizes[index] == null) {
+                                    controller.noteSize(index, controller.peekSize(index) ?: readPageSize(peeked))
+                                }
+                                sizeReady = true
                                 return@LaunchedEffect
                             }
                             loadPage(controller, index, onFile = {
-                                if (controller.pageSizes[index] == null) controller.noteSize(index, readPageSize(it))
+                                if (controller.pageSizes[index] == null) {
+                                    controller.noteSize(index, controller.peekSize(index) ?: readPageSize(it))
+                                }
+                                sizeReady = true
                                 file = it
                             }, onError = { error = it })
                         }
                         val f = file
-                        val pageSize = controller.pageSizes[index]
+                        val pageSize = controller.pageSizes[index] ?: controller.peekSize(index)
                         val density = LocalDensity.current
-                        val widthPx = with(density) { (maxWidth.roundToPx() - 2 * sidePadding.roundToPx()).coerceAtLeast(1) }
+                        val widthPx = stripContentWidthPx
                         // Keep the same bounds through loading, decoding, failure, retry and recycling.
                         val pageModifier = if (pageSize != null) {
                             Modifier.fillMaxWidth().height(with(density) { stripHeight(widthPx, pageSize).toDp() })
@@ -1456,22 +1534,20 @@ private fun Webtoon(controller: MangaController, listener: MangaListener, hasPre
                                     error,
                                     onBackground(s),
                                     onRetry = {
-                                        file?.let { runCatching { it.delete() } }
+                                        controller.invalidatePage(index)
                                         file = null
+                                        sizeReady = false
                                         attempt++
                                     },
                                     onMenu = listener::onMenu,
                                 )
                             }
-                        } else if (f == null) {
+                        } else if (f == null || !sizeReady) {
                             Box(pageModifier, contentAlignment = Alignment.Center) {
                                 ExpressiveLoadingIndicator()
                             }
                         } else {
-                            val maxDim = deviceMaxBitmapDimension()
-                            val needsTiling = !s.cropBorders &&
-                                pageSize != null &&
-                                (pageSize.height > maxDim || pageSize.width.toLong() * pageSize.height > MangaFit.MAX_DECODE_PIXELS)
+                            val needsTiling = pageSize != null && needsWebtoonTiling(pageSize, s.cropBorders)
                             var coordinates by remember(index) { mutableStateOf<LayoutCoordinates?>(null) }
                             var loaded by remember(f, pageSize, widthPx, s.cropBorders) { mutableStateOf(false) }
                             DisposableEffect(images, index, loaded, coordinates) {
@@ -1479,13 +1555,14 @@ private fun Webtoon(controller: MangaController, listener: MangaListener, hasPre
                                 onDispose { images.remove(index) }
                             }
                             Box(pageModifier.onGloballyPositioned { coordinates = it }) {
-                                if (needsTiling && pageSize != null) {
+                                if (needsTiling) {
                                     TiledWebtoonImage(
                                         context = context,
+                                        tileCache = controller.tileCache,
                                         file = f,
-                                        pageSize = pageSize,
+                                        pageSize = pageSize!!,
                                         widthPx = widthPx,
-                                        maxTileHeight = minOf(maxDim, (MangaFit.MAX_DECODE_PIXELS / pageSize.width.coerceAtLeast(1)).coerceAtLeast(2048)),
+                                        maxTileHeight = webtoonMaxTileHeight(pageSize.width),
                                         colorFilter = filter,
                                         modifier = Modifier.fillMaxSize(),
                                         onLoaded = { loaded = true },
@@ -1527,6 +1604,60 @@ private fun Webtoon(controller: MangaController, listener: MangaListener, hasPre
 /** Short number shown on a rail marker, taken from the chapter title (a dot when it has none). */
 private fun chapterMarker(title: String): String = Regex("\\d+").findAll(title).lastOrNull()?.value ?: "•"
 
+internal fun needsWebtoonTiling(pageSize: ImageSize, cropBorders: Boolean): Boolean =
+    !cropBorders && (pageSize.height > deviceMaxBitmapDimension() ||
+        pageSize.width.toLong() * pageSize.height > MangaFit.MAX_DECODE_PIXELS)
+
+internal fun webtoonMaxTileHeight(imageWidth: Int): Int =
+    minOf(deviceMaxBitmapDimension(), (MangaFit.MAX_DECODE_PIXELS / imageWidth.coerceAtLeast(1)).coerceAtLeast(2048))
+
+private suspend fun decodeWebtoonTiles(
+    file: File,
+    pageSize: ImageSize,
+    widthPx: Int,
+    ranges: List<IntRange>,
+): List<Bitmap>? = withContext(Dispatchers.IO) {
+    runCatching {
+        // BitmapRegionDecoder uses raw unrotated coordinates; fall back to AsyncImage if EXIF rotation is present.
+        val orientation = runCatching {
+            android.media.ExifInterface(file.path)
+                .getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, android.media.ExifInterface.ORIENTATION_NORMAL)
+        }.getOrDefault(android.media.ExifInterface.ORIENTATION_NORMAL)
+        if (orientation != android.media.ExifInterface.ORIENTATION_NORMAL &&
+            orientation != android.media.ExifInterface.ORIENTATION_UNDEFINED
+        ) {
+            return@runCatching null
+        }
+        val decoder = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            BitmapRegionDecoder.newInstance(file.absolutePath)
+        } else {
+            @Suppress("DEPRECATION")
+            BitmapRegionDecoder.newInstance(file.absolutePath, false)
+        }
+        val bitmaps = ArrayList<Bitmap>(ranges.size)
+        try {
+            val targetW = (widthPx * 1.5f).roundToInt().coerceAtLeast(1)
+            var sample = 1
+            while (pageSize.width / (sample * 2) >= targetW) sample *= 2
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            for (band in ranges) {
+                val rect = AndroidRect(0, band.first, pageSize.width, band.last + 1)
+                val bmp = decoder.decodeRegion(rect, opts) ?: throw IllegalStateException("Region decode returned null")
+                bitmaps += bmp
+            }
+            bitmaps
+        } catch (t: Throwable) {
+            bitmaps.forEach { if (!it.isRecycled) it.recycle() }
+            throw t
+        } finally {
+            decoder.recycle()
+        }
+    }.getOrNull()
+}
+
 /**
  * Decodes a tall webtoon page (> GPU max texture height or > 12 MP) as vertical tiles via [BitmapRegionDecoder]
  * so the horizontal width stays sharp without exceeding GL_MAX_TEXTURE_SIZE. Falls back to [AsyncImage] if the
@@ -1535,6 +1666,7 @@ private fun chapterMarker(title: String): String = Regex("\\d+").findAll(title).
 @Composable
 private fun TiledWebtoonImage(
     context: android.content.Context,
+    tileCache: WebtoonTileCache,
     file: File,
     pageSize: ImageSize,
     widthPx: Int,
@@ -1545,56 +1677,19 @@ private fun TiledWebtoonImage(
     onError: (Throwable) -> Unit,
 ) {
     val ranges = remember(pageSize.height, maxTileHeight) { MangaFit.tileRanges(pageSize.height, maxTileHeight) }
-    var tiles by remember(file, ranges, widthPx) { mutableStateOf<List<Bitmap>?>(null) }
-    var fallback by remember(file, ranges, widthPx) { mutableStateOf(false) }
+    val cacheKey = remember(file, widthPx, maxTileHeight) { tileCache.key(file, widthPx, maxTileHeight) }
+    var tiles by remember(cacheKey) { mutableStateOf(tileCache.get(cacheKey)) }
+    var fallback by remember(cacheKey) { mutableStateOf(false) }
 
-    LaunchedEffect(file, ranges, widthPx) {
+    LaunchedEffect(cacheKey, ranges) {
         fallback = false
-        val decoded = withContext(Dispatchers.IO) {
-            runCatching {
-                // BitmapRegionDecoder uses raw unrotated coordinates; fall back to AsyncImage if EXIF rotation is present.
-                val orientation = runCatching {
-                    android.media.ExifInterface(file.path)
-                        .getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, android.media.ExifInterface.ORIENTATION_NORMAL)
-                }.getOrDefault(android.media.ExifInterface.ORIENTATION_NORMAL)
-                if (orientation != android.media.ExifInterface.ORIENTATION_NORMAL &&
-                    orientation != android.media.ExifInterface.ORIENTATION_UNDEFINED
-                ) {
-                    throw IllegalStateException("EXIF rotated image uses AsyncImage")
-                }
-                val decoder = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                    BitmapRegionDecoder.newInstance(file.absolutePath)
-                } else {
-                    @Suppress("DEPRECATION")
-                    BitmapRegionDecoder.newInstance(file.absolutePath, false)
-                }
-                val bitmaps = ArrayList<Bitmap>(ranges.size)
-                try {
-                    val targetW = (widthPx * 1.5f).roundToInt().coerceAtLeast(1)
-                    var sample = 1
-                    while (pageSize.width / (sample * 2) >= targetW) sample *= 2
-                    val opts = BitmapFactory.Options().apply {
-                        inSampleSize = sample
-                        inPreferredConfig = Bitmap.Config.RGB_565
-                    }
-                    for (band in ranges) {
-                        val rect = AndroidRect(0, band.first, pageSize.width, band.last + 1)
-                        val bmp = decoder.decodeRegion(rect, opts) ?: throw IllegalStateException("Region decode returned null")
-                        bitmaps += bmp
-                    }
-                    bitmaps
-                } catch (t: Throwable) {
-                    bitmaps.forEach { if (!it.isRecycled) it.recycle() }
-                    throw t
-                } finally {
-                    decoder.recycle()
-                }
-            }
+        val decoded = tileCache.getOrDecode(cacheKey) {
+            decodeWebtoonTiles(file, pageSize, widthPx, ranges)
         }
-        decoded.onSuccess { list ->
-            tiles = list
+        if (decoded != null) {
+            tiles = decoded
             onLoaded()
-        }.onFailure {
+        } else {
             fallback = true
         }
     }

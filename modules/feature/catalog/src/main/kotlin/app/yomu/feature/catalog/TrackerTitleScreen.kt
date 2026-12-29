@@ -32,7 +32,14 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Fullscreen
+import androidx.compose.material.icons.outlined.HourglassEmpty
 import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.Share
+import kotlinx.coroutines.launch
 import app.yomu.core.ui.components.ExpressiveLoadingIndicator
 import app.yomu.core.ui.components.YomuPullToRefresh
 import app.yomu.core.ui.components.YomuTextButton
@@ -285,6 +292,7 @@ private fun TrackerTitleContent(
                         )
                         PeopleRow(
                             state = staff,
+                            isStaff = true,
                             onRetry = { onRetrySection(TrackerSection.STAFF, 1) },
                             onLoadMore = { onMore(TrackerSection.STAFF) },
                         )
@@ -461,9 +469,29 @@ internal fun PeopleRow(
     state: TrackerSectionState<TrackerPerson>,
     onRetry: () -> Unit,
     onLoadMore: () -> Unit,
+    isStaff: Boolean = false,
+    onFindInSources: ((String) -> Unit)? = null,
 ) {
+    var selectedPerson by remember { mutableStateOf<TrackerPerson?>(null) }
     var previewPerson by remember { mutableStateOf<TrackerPerson?>(null) }
     val haptic = app.yomu.core.ui.components.rememberHaptic()
+    selectedPerson?.let { person ->
+        PersonDetailSheet(
+            person = person,
+            isStaff = isStaff,
+            onViewFullImage = {
+                selectedPerson = null
+                if (!person.imageUrl.isNullOrBlank()) previewPerson = person
+            },
+            onFindInSources = onFindInSources?.let { find ->
+                {
+                    selectedPerson = null
+                    find(person.name)
+                }
+            },
+            onDismiss = { selectedPerson = null },
+        )
+    }
     previewPerson?.let { person ->
         if (!person.imageUrl.isNullOrBlank()) {
             app.yomu.core.ui.components.FullscreenImageViewer(
@@ -490,18 +518,20 @@ internal fun PeopleRow(
                             Modifier
                                 .width(84.dp)
                                 .combinedClickable(
-                                    onClick = {},
+                                    onClick = { selectedPerson = person },
                                     onLongClick = {
                                         if (!person.imageUrl.isNullOrBlank()) {
                                             haptic.perform()
                                             previewPerson = person
+                                        } else {
+                                            selectedPerson = person
                                         }
                                     },
                                     onLongClickLabel = stringResource(app.yomu.core.ui.R.string.image_view_full),
                                 ),
                             verticalArrangement = Arrangement.spacedBy(Dimens.xxs),
                         ) {
-                            PersonAvatar(person.imageUrl, person.name, Modifier.width(84.dp))
+                            PersonAvatar(person.imageUrl, person.name, Modifier.width(84.dp), isStaff = isStaff)
                             Text(person.name, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             person.role?.takeIf { it.isNotBlank() }?.let { role ->
                                 Text(
@@ -563,7 +593,12 @@ internal fun RecommendationsRow(
                                 },
                             verticalArrangement = Arrangement.spacedBy(Dimens.xxs),
                         ) {
-                            CoverImage(item.coverUrl, item.title, Modifier.width(112.dp))
+                            CoverImage(
+                                item.coverUrl,
+                                item.title,
+                                Modifier.width(112.dp),
+                                placeholderStyle = app.yomu.core.ui.components.CoverPlaceholderStyle.MANGA,
+                            )
                             Text(item.title, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
@@ -636,6 +671,7 @@ internal fun TrackerSectionSheet(
     onOpenRecommendation: (Long) -> Unit,
     onDismiss: () -> Unit,
     onOpenRecommendationItem: ((TrackerRecommendation) -> Unit)? = null,
+    onFindInSources: ((String) -> Unit)? = null,
 ) {
     val activeReady: TrackerSectionState.Ready<*>? = when (section) {
         TrackerSection.CHARACTERS -> characters as? TrackerSectionState.Ready
@@ -643,6 +679,36 @@ internal fun TrackerSectionSheet(
         TrackerSection.RECOMMENDATIONS -> recommendations as? TrackerSectionState.Ready
     }
     val subtitleCount = activeReady?.let { if (it.hasMore) "${it.items.size}+" else it.items.size.toString() }
+    var selectedPerson by remember { mutableStateOf<TrackerPerson?>(null) }
+    var previewPerson by remember { mutableStateOf<TrackerPerson?>(null) }
+
+    selectedPerson?.let { person ->
+        PersonDetailSheet(
+            person = person,
+            isStaff = section == TrackerSection.STAFF,
+            onViewFullImage = {
+                selectedPerson = null
+                if (!person.imageUrl.isNullOrBlank()) previewPerson = person
+            },
+            onFindInSources = onFindInSources?.let { find ->
+                {
+                    selectedPerson = null
+                    onDismiss()
+                    find(person.name)
+                }
+            },
+            onDismiss = { selectedPerson = null },
+        )
+    }
+    previewPerson?.let { person ->
+        if (!person.imageUrl.isNullOrBlank()) {
+            app.yomu.core.ui.components.FullscreenImageViewer(
+                model = person.imageUrl,
+                contentDescription = person.name,
+                onDismiss = { previewPerson = null },
+            )
+        }
+    }
 
     YomuSheet(onDismiss = onDismiss) {
         SheetTitle(
@@ -666,12 +732,14 @@ internal fun TrackerSectionSheet(
                 state = characters,
                 onRetry = onRetry,
                 onLoadMore = onLoadMore,
+                onPersonClick = { selectedPerson = it },
                 modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
             )
             TrackerSection.STAFF -> StaffListSheetBody(
                 state = staff,
                 onRetry = onRetry,
                 onLoadMore = onLoadMore,
+                onPersonClick = { selectedPerson = it },
                 modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
             )
             TrackerSection.RECOMMENDATIONS -> RecommendationsGridSheetBody(
@@ -691,6 +759,7 @@ private fun PeopleGridSheetBody(
     state: TrackerSectionState<TrackerPerson>,
     onRetry: () -> Unit,
     onLoadMore: () -> Unit,
+    onPersonClick: (TrackerPerson) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     when (state) {
@@ -707,7 +776,10 @@ private fun PeopleGridSheetBody(
                 verticalArrangement = Arrangement.spacedBy(Dimens.m),
             ) {
                 items(state.items, key = { it.id }) { person ->
-                    Column(verticalArrangement = Arrangement.spacedBy(Dimens.xxs)) {
+                    Column(
+                        Modifier.clickable { onPersonClick(person) },
+                        verticalArrangement = Arrangement.spacedBy(Dimens.xxs),
+                    ) {
                         PersonAvatar(person.imageUrl, person.name, Modifier.fillMaxWidth())
                         Text(person.name, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         person.role?.takeIf { it.isNotBlank() }?.let { role ->
@@ -736,6 +808,7 @@ private fun StaffListSheetBody(
     state: TrackerSectionState<TrackerPerson>,
     onRetry: () -> Unit,
     onLoadMore: () -> Unit,
+    onPersonClick: (TrackerPerson) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     when (state) {
@@ -751,11 +824,15 @@ private fun StaffListSheetBody(
             ) {
                 items(state.items, key = { it.id }) { person ->
                     Row(
-                        Modifier.fillMaxWidth(),
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(MaterialTheme.shapes.medium)
+                            .clickable { onPersonClick(person) }
+                            .padding(vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(Dimens.m),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        PersonAvatar(person.imageUrl, person.name, Modifier.width(52.dp))
+                        PersonAvatar(person.imageUrl, person.name, Modifier.width(52.dp), isStaff = true)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Dimens.xxs)) {
                             Text(person.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             person.role?.takeIf { it.isNotBlank() }?.let { role ->
@@ -774,6 +851,173 @@ private fun StaffListSheetBody(
                     item(key = "sheet-more") {
                         SheetLoadMoreFooter(state.loadingMore, state.moreError, onLoadMore)
                     }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Interactive character / author detail sheet: portrait preview, download to gallery, copy name,
+ * search works in sources, and open on tracker.
+ */
+@Composable
+internal fun PersonDetailSheet(
+    person: TrackerPerson,
+    isStaff: Boolean,
+    onViewFullImage: () -> Unit,
+    onFindInSources: (() -> Unit)?,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val haptic = app.yomu.core.ui.components.rememberHaptic()
+    var saving by remember { mutableStateOf(false) }
+    val hasImage = !person.imageUrl.isNullOrBlank() && !LocalHideCovers.current
+    val savedMsg = stringResource(CoreR.string.image_saved_to_gallery)
+    val saveFailedMsg = stringResource(CoreR.string.image_save_failed)
+    val shareTitle = stringResource(CoreR.string.share)
+    val shareFailedMsg = stringResource(CoreR.string.image_share_failed)
+    val trackerUrl = person.siteUrl?.takeIf { it.startsWith("https://") }
+        ?: "https://anilist.co/${if (isStaff) "staff" else "character"}/${person.id}"
+
+    YomuSheet(onDismiss = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Dimens.l, vertical = Dimens.s),
+            verticalArrangement = Arrangement.spacedBy(Dimens.m),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PersonAvatar(
+                    imageUrl = person.imageUrl,
+                    name = person.name,
+                    isStaff = isStaff,
+                    modifier = Modifier
+                        .width(88.dp)
+                        .clickable(enabled = hasImage) {
+                            haptic.tick()
+                            onViewFullImage()
+                        },
+                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = person.name,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    person.nativeName?.takeIf { it.isNotBlank() && it != person.name }?.let { native ->
+                        Text(
+                            text = native,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    person.role?.takeIf { it.isNotBlank() }?.let { role ->
+                        Text(
+                            text = formatRole(role),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    person.favourites?.takeIf { it > 0 }?.let { fav ->
+                        Text(
+                            text = stringResource(CoreR.string.tracker_favourites_count, fav),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            if (hasImage) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                ) {
+                    app.yomu.core.ui.components.GlassButton(
+                        onClick = {
+                            if (saving) return@GlassButton
+                            saving = true
+                            scope.launch {
+                                val ok = try {
+                                    app.yomu.core.ui.components.saveImageToGallery(context, person.imageUrl!!, person.name)
+                                } finally {
+                                    saving = false
+                                }
+                                android.widget.Toast.makeText(context, if (ok) savedMsg else saveFailedMsg, android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        accent = true,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(
+                            if (saving) Icons.Outlined.HourglassEmpty else Icons.Outlined.Download,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp).padding(end = 4.dp),
+                        )
+                        Text(stringResource(CoreR.string.image_save_to_gallery), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    app.yomu.core.ui.components.GlassIconButton(onClick = onViewFullImage) {
+                        Icon(Icons.Outlined.Fullscreen, stringResource(CoreR.string.image_view_full))
+                    }
+                    app.yomu.core.ui.components.GlassIconButton(
+                        onClick = {
+                            if (saving) return@GlassIconButton
+                            saving = true
+                            scope.launch {
+                                val ok = try {
+                                    app.yomu.core.ui.components.shareImage(context, person.imageUrl!!, person.name, shareTitle)
+                                } finally {
+                                    saving = false
+                                }
+                                if (!ok) android.widget.Toast.makeText(context, shareFailedMsg, android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                    ) {
+                        Icon(Icons.Outlined.Share, stringResource(CoreR.string.share))
+                    }
+                }
+            }
+
+            androidx.compose.foundation.layout.FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+                verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+            ) {
+                app.yomu.core.ui.components.YomuTextButton(
+                    onClick = {
+                        haptic.perform()
+                        app.yomu.core.ui.components.copyText(context, person.name, person.name)
+                    },
+                ) {
+                    Icon(Icons.Outlined.ContentCopy, null, Modifier.size(16.dp).padding(end = 4.dp))
+                    Text(stringResource(CoreR.string.copy))
+                }
+                if (onFindInSources != null) {
+                    app.yomu.core.ui.components.YomuTextButton(onClick = onFindInSources) {
+                        Icon(ActionIcons.Search, null, Modifier.size(16.dp).padding(end = 4.dp))
+                        Text(stringResource(CoreR.string.search))
+                    }
+                }
+                app.yomu.core.ui.components.YomuTextButton(
+                    onClick = {
+                        onDismiss()
+                        app.yomu.core.common.Share.openUrl(context, trackerUrl)
+                    },
+                ) {
+                    Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, Modifier.size(16.dp).padding(end = 4.dp))
+                    Text(stringResource(R.string.tracker_page_open))
                 }
             }
         }
@@ -843,34 +1087,23 @@ private fun SheetLoadMoreFooter(loading: Boolean, error: Throwable?, onLoadMore:
 }
 
 @Composable
-internal fun PersonAvatar(imageUrl: String?, name: String, modifier: Modifier = Modifier) {
-    if (imageUrl != null && !LocalHideCovers.current) {
-        CoverImage(imageUrl, name, modifier.clip(MaterialTheme.shapes.medium))
+internal fun PersonAvatar(
+    imageUrl: String?,
+    name: String,
+    modifier: Modifier = Modifier,
+    isStaff: Boolean = false,
+) {
+    val style = if (isStaff) {
+        app.yomu.core.ui.components.CoverPlaceholderStyle.AUTHOR
     } else {
-        val tint = coverPlaceholderColor(name)
-        Box(
-            modifier
-                .aspectRatio(2f / 3f)
-                .clip(MaterialTheme.shapes.medium)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            tint.copy(alpha = 0.28f),
-                            MaterialTheme.colorScheme.surfaceContainerHigh,
-                        ),
-                    ),
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = personInitials(name),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-            )
-        }
+        app.yomu.core.ui.components.CoverPlaceholderStyle.CHARACTER
     }
+    CoverImage(
+        model = if (!LocalHideCovers.current) imageUrl else null,
+        title = name,
+        modifier = modifier.clip(MaterialTheme.shapes.medium),
+        placeholderStyle = style,
+    )
 }
 
 private fun personInitials(name: String): String {

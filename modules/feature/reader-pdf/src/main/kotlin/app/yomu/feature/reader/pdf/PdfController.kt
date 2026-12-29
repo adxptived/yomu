@@ -17,7 +17,10 @@ import app.yomu.domain.model.Highlight
 import app.yomu.domain.model.PdfSettings
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
@@ -67,7 +70,9 @@ class PdfController(val pdf: PdfSource) {
     private val margins = LruCache<Int, RectF>(256)
     private val ratioCache = LruCache<String, Float>(256)
     private val linkCache = LruCache<Int, List<PdfLink>>(128)
+    private val marginLocks = Array(16) { Mutex() }
     private val renderLock = Mutex()
+    private val activeVisibleRenders = MutableStateFlow(0)
 
     fun goTo(index: Int) {
         requests.trySend(index.coerceIn(0, (pageCount - 1).coerceAtLeast(0)))
@@ -92,7 +97,12 @@ class PdfController(val pdf: PdfSource) {
     /** Crop applied to [index]: manual margins or detected ones in auto mode. */
     suspend fun crop(index: Int): RectF {
         val s = settings
-        if (s.autoCrop) return margins.get(index) ?: runCatching { pdf.detectMargins(index) }.getOrDefault(RectF()).also { margins.put(index, it) }
+        if (s.autoCrop) {
+            margins.get(index)?.let { return it }
+            return marginLocks[index and (marginLocks.size - 1)].withLock {
+                margins.get(index) ?: runCatching { pdf.detectMargins(index) }.getOrDefault(RectF()).also { margins.put(index, it) }
+            }
+        }
         val m = s.manualCrop
         return RectF(m.left, m.top, m.right, m.bottom)
     }
@@ -139,25 +149,37 @@ class PdfController(val pdf: PdfSource) {
         return ((h * vh) / (w * vw)).also { ratioCache.put(key, it) }
     }
 
-    suspend fun bitmap(index: Int, width: Int): Bitmap {
+    suspend fun bitmap(index: Int, width: Int, highPriority: Boolean = true): Bitmap {
         val c = crop(index)
         val renderWidth = width.coerceIn(64, 4096)
         val key = cacheKey(index, renderWidth, c)
         cache.get(key)?.let { return it }
-        return renderLock.withLock {
-            // Render in RGB_565 (night = false); night mode is composited on GPU in PdfReaderView (2x cache capacity, 0ms CPU).
-            cache.get(key) ?: pdf.render(index, renderWidth, c, night = false).also { cache.put(key, it) }
+        if (!highPriority && activeVisibleRenders.value > 0) {
+            activeVisibleRenders.first { it == 0 }
+        }
+        if (highPriority) activeVisibleRenders.update { it + 1 }
+        return try {
+            renderLock.withLock {
+                // Render in RGB_565 (night = false); night mode is composited on GPU in PdfReaderView (2x cache capacity, 0ms CPU).
+                cache.get(key) ?: pdf.render(index, renderWidth, c, night = false).also { cache.put(key, it) }
+            }
+        } finally {
+            if (highPriority) activeVisibleRenders.update { (it - 1).coerceAtLeast(0) }
         }
     }
 
-    /** Background prefetch for adjacent pages; skips pages already cached and never throws. */
+    /** Background prefetch for adjacent pages; yields to visible renders, skips cached pages and never throws. */
     suspend fun prefetch(index: Int, width: Int) {
         if (index !in 0 until pageCount || width <= 0) return
+        currentCoroutineContext().ensureActive()
+        if (activeVisibleRenders.value > 0) activeVisibleRenders.first { it == 0 }
         val c = runCatching { crop(index) }.getOrNull() ?: return
         val renderWidth = width.coerceIn(64, 4096)
         val key = cacheKey(index, renderWidth, c)
         if (cache.get(key) != null) return
         runCatching {
+            if (activeVisibleRenders.value > 0) activeVisibleRenders.first { it == 0 }
+            currentCoroutineContext().ensureActive()
             renderLock.withLock {
                 if (cache.get(key) == null) {
                     val bmp = pdf.render(index, renderWidth, c, night = false)

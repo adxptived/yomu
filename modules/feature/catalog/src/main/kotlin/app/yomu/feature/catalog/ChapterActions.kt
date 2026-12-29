@@ -7,7 +7,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -64,7 +67,7 @@ internal fun chapterSwipeThreshold(width: Float, density: Float, deleting: Boole
 internal fun ChapterActions(
     deleting: Boolean,
     enabled: Boolean,
-    start: SwipeAction,
+    start: SwipeAction?,
     end: SwipeAction?,
     modifier: Modifier = Modifier,
     content: @Composable (swipingEnd: Boolean) -> Unit,
@@ -75,13 +78,14 @@ internal fun ChapterActions(
     val scope = rememberCoroutineScope()
     val currentStart by rememberUpdatedState(start)
     val currentEnd by rememberUpdatedState(end)
-    var offset by remember(enabled, start.label, end?.label) { mutableFloatStateOf(0f) }
-    var progress by remember(enabled, start.label, end?.label) { mutableFloatStateOf(0f) }
+    val currentDeleting by rememberUpdatedState(deleting)
+    var offset by remember(enabled, start?.label, end?.label) { mutableFloatStateOf(0f) }
+    var progress by remember(enabled, start?.label, end?.label) { mutableFloatStateOf(0f) }
 
     Box(
         modifier.fillMaxWidth().clipToBounds()
-            .pointerInput(enabled, start.label, end?.label, rtl, reduce) {
-                if (!enabled) return@pointerInput
+            .pointerInput(enabled, start?.label, end?.label, rtl, reduce) {
+                if (!enabled || (start == null && end == null)) return@pointerInput
                 var returning: Job? = null
                 var travel = 0f
                 fun settle() {
@@ -99,32 +103,64 @@ internal fun ChapterActions(
                         }
                     }
                 }
-                detectHorizontalDragGestures(
-                    onDragStart = {
-                        returning?.cancel()
-                        travel = 0f
-                        offset = 0f
-                        progress = 0f
-                    },
-                    onDragCancel = { settle() },
-                    onDragEnd = {
-                        val action = if (travel > 0f) currentStart else currentEnd
-                        val committed = progress >= 1f
-                        settle()
-                        if (committed) action?.onTrigger()
-                    },
-                ) { _, delta ->
-                    travel += if (rtl) -delta else delta
-                    if (currentEnd == null) travel = travel.coerceAtLeast(0f)
-                    val threshold = chapterSwipeThreshold(size.width.toFloat(), density, travel < 0f && deleting)
-                    val distance = abs(travel)
-                    val fraction = (distance / threshold).coerceAtMost(1f)
-                    if (fraction == 1f && progress < 1f) haptic.tick()
-                    progress = fraction
-                    // Resist over-travel so the chapter remains identifiable even on a long swipe.
-                    val shift = distance.coerceAtMost(threshold) +
-                        ((distance - threshold).coerceAtLeast(0f) * 0.16f).coerceAtMost(28.dp.toPx())
-                    offset = if (travel < 0f) -shift else shift
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var overSlop = 0f
+                    val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
+                        val logical = if (rtl) -over else over
+                        val allowed = (logical > 0f && currentStart != null) || (logical < 0f && currentEnd != null)
+                        if (allowed) {
+                            change.consume()
+                            overSlop = over
+                        }
+                    }
+                    if (drag == null) return@awaitEachGesture
+                    val logicalFirst = if (rtl) -overSlop else overSlop
+                    if ((logicalFirst > 0f && currentStart == null) || (logicalFirst < 0f && currentEnd == null)) {
+                        return@awaitEachGesture
+                    }
+                    returning?.cancel()
+                    travel = 0f
+                    offset = 0f
+                    progress = 0f
+                    fun applyDelta(delta: Float) {
+                        travel += if (rtl) -delta else delta
+                        if (currentStart == null) travel = travel.coerceAtMost(0f)
+                        if (currentEnd == null) travel = travel.coerceAtLeast(0f)
+                        val threshold = chapterSwipeThreshold(size.width.toFloat(), density, travel < 0f && currentDeleting)
+                        val distance = abs(travel)
+                        val fraction = (distance / threshold).coerceAtMost(1f)
+                        if (fraction == 1f && progress < 1f) haptic.tick()
+                        progress = fraction
+                        // Resist over-travel so the chapter remains identifiable even on a long swipe.
+                        val shift = distance.coerceAtMost(threshold) +
+                            ((distance - threshold).coerceAtLeast(0f) * 0.16f).coerceAtMost(28.dp.toPx())
+                        offset = if (travel < 0f) -shift else shift
+                    }
+                    applyDelta(overSlop)
+                    var settled = false
+                    try {
+                        val completed = horizontalDrag(drag.id) { change ->
+                            val delta = change.position.x - change.previousPosition.x
+                            change.consume()
+                            applyDelta(delta)
+                        }
+                        if (completed) {
+                            val action = if (travel > 0f) currentStart else currentEnd
+                            val committed = progress >= 1f
+                            settled = true
+                            settle()
+                            if (committed) action?.onTrigger()
+                        } else {
+                            settled = true
+                            settle()
+                        }
+                    } finally {
+                        if (!settled) {
+                            offset = 0f
+                            progress = 0f
+                        }
+                    }
                 }
             },
     ) {

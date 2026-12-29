@@ -67,6 +67,7 @@ object ErrorLog {
         TimeFormat.install(context)
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            runCatching { AntiCrash.recordCrash() }
             runCatching { write("crash", buildReport(versionName, thread.name, error, stage = stage)) }
             previous?.uncaughtException(thread, error)
         }

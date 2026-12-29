@@ -122,7 +122,7 @@ class UncaughtErrorInterceptor : Interceptor {
 }
 
 /** Shared host-level Retry-After deadlines so sibling requests respect server 429/503 backoffs too. */
-internal object HostBackoff {
+object HostBackoff {
     private val untilMs = ConcurrentHashMap<String, Long>()
 
     fun record(host: String, delayMs: Long) {
@@ -171,15 +171,6 @@ class RetryInterceptor(private val maxRetries: Int = 2, private val baseDelayMs:
             attempt++
         }
         throw lastError ?: IOException("Retry failed")
-    }
-
-    private fun parseRetryAfterMs(header: String?): Long? {
-        val raw = header?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        raw.toLongOrNull()?.let { secs -> return (secs * 1000L).coerceAtLeast(0L) }
-        return runCatching {
-            val instant = java.time.ZonedDateTime.parse(raw, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME).toInstant()
-            (instant.toEpochMilli() - System.currentTimeMillis()).coerceAtLeast(0L)
-        }.getOrNull()
     }
 
     private fun jitteredDelay(base: Long): Long =
@@ -409,12 +400,20 @@ class NetworkClients(context: Context) {
         .addInterceptor(SaveDataInterceptor())
         .addInterceptor(TrafficMeter.cacheHitInterceptor)
         .addInterceptor(okhttp3.brotli.BrotliInterceptor)
-        // Retries are owned by SourceCalls.retrying() (single retry layer) so retries never multiply or bypass RateLimit.
+        // Retries are owned by SourceCalls.retrying() / Tracker (single retry layer) so retries never multiply or bypass RateLimit.
+        // Observe 429/503 Retry-After headers across all requests so HostBackoff coordinates sibling calls on the same host.
+        .addInterceptor(HostBackoffObserverInterceptor())
         // MangaDex /at-home/server has a stricter 40 req/min limit than the 5 req/s general API limit.
         .addInterceptor(RateLimitInterceptor(permits = 38, periodMs = 60_000, hosts = setOf("api.mangadex.org"), pathPrefix = "/at-home/server/"))
         // The MangaDex API allows about 5 requests per second; its image server (covers) is not held to that limit.
         .addInterceptor(RateLimitInterceptor(permits = 5, periodMs = 1000, hosts = setOf("mangadex.org"), except = setOf(MANGADEX_UPLOADS)))
         .addInterceptor(RateLimitInterceptor(permits = 25, periodMs = 1000, hosts = setOf(MANGADEX_UPLOADS)))
+        // Client-side rate limiters for tracker APIs with strict upstream quotas.
+        .addInterceptor(RateLimitInterceptor(permits = 85, periodMs = 60_000, hosts = setOf("graphql.anilist.co")))
+        .addInterceptor(RateLimitInterceptor(permits = 4, periodMs = 1000, hosts = setOf("shikimori.io", "shikimori.one")))
+        .addInterceptor(RateLimitInterceptor(permits = 5, periodMs = 1000, hosts = setOf("api.myanimelist.net")))
+        .addInterceptor(RateLimitInterceptor(permits = 5, periodMs = 1000, hosts = setOf("kitsu.io", "kitsu.app")))
+        .addInterceptor(RateLimitInterceptor(permits = 4, periodMs = 1000, hosts = setOf("api.mangaupdates.com")))
         // HostHeaders runs as a network interceptor so cross-host redirects never leak Host A's Referer to Host B.
         .addNetworkInterceptor(HostHeadersInterceptor())
         .addNetworkInterceptor(TrafficMeter.interceptor)
@@ -423,9 +422,8 @@ class NetworkClients(context: Context) {
             app.yomu.core.common.CacheHooks.registerHttpEvictor { created.cache?.evictAll() }
         }
 
-    /** Client without cache, without callTimeout, and without RetryInterceptor for large downloads (which manage their own retries). */
+    /** Client without cache and without callTimeout for large downloads (which manage their own retries). */
     val downloadClient: OkHttpClient = client.newBuilder()
-        .apply { interceptors().removeAll { it is RetryInterceptor } }
         .addInterceptor(TrafficCategoryInterceptor(TrafficCategory.DOWNLOADS))
         .cache(null)
         .callTimeout(0, TimeUnit.SECONDS)
@@ -435,6 +433,32 @@ class NetworkClients(context: Context) {
     private companion object {
         const val MAX_REQUESTS_PER_HOST = 12
         const val MANGADEX_UPLOADS = "uploads.mangadex.org"
+    }
+}
+
+/** Parses an HTTP `Retry-After` header (delta-seconds or RFC 1123 HTTP-date) into milliseconds to wait. */
+fun parseRetryAfterMs(header: String?): Long? {
+    val raw = header?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    raw.toLongOrNull()?.let { secs -> return (secs * 1000L).coerceAtLeast(0L) }
+    return runCatching {
+        val instant = java.time.ZonedDateTime.parse(raw, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME).toInstant()
+        (instant.toEpochMilli() - System.currentTimeMillis()).coerceAtLeast(0L)
+    }.getOrNull()
+}
+
+/** Records 429/503 Retry-After headers into [HostBackoff] so sibling requests share the server's cooldown window. */
+internal class HostBackoffObserverInterceptor : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val request = chain.request()
+        val response = chain.proceed(request)
+        if (response.code == 429 || response.code == 503) {
+            val waitMs = parseRetryAfterMs(response.header("Retry-After"))
+                ?: if (response.code == 429) 5_000L else null
+            if (waitMs != null && waitMs > 0L) {
+                HostBackoff.record(request.url.host, waitMs)
+            }
+        }
+        return response
     }
 }
 

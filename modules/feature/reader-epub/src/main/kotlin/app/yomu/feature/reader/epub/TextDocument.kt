@@ -39,6 +39,9 @@ interface TextDocument : Closeable {
     /** Bytes of a resource (image, CSS, font) by path, or null. */
     fun resource(path: String): ByteArray?
 
+    /** Streaming access to a resource when available, avoiding full heap copies for large images/media. */
+    fun openResource(path: String): java.io.InputStream? = resource(path)?.let { java.io.ByteArrayInputStream(it) }
+
     fun totalProgression(chapter: Int, progression: Float): Float =
         ChapterProgress(chapterCount, ::weight).totalProgression(chapter, progression)
 
@@ -113,6 +116,13 @@ class EpubTextDocument(private val container: ResourceContainer, val pkg: EpubPa
     private val titles = java.util.TreeMap<Int, String>().apply {
         for (item in pkg.toc) putIfAbsent(item.chapter, item.title)
     }
+    // Cache small shared book resources (CSS & embedded fonts) across chapter loads to avoid repeated ZIP decompression.
+    private val resourceCache = ByteLruCache(MAX_RESOURCE_CACHE_BYTES)
+
+    private fun isCacheableResource(path: String): Boolean = when (path.substringAfterLast('.', "").lowercase()) {
+        "css", "ttf", "otf", "woff", "woff2" -> true
+        else -> false
+    }
 
     override fun isFixedLayout(index: Int): Boolean = pkg.spine.getOrNull(index)?.layoutOverride ?: pkg.fixedLayout
     override fun isImageChapter(index: Int): Boolean = pkg.spine.getOrNull(index)?.isImage == true
@@ -134,11 +144,63 @@ class EpubTextDocument(private val container: ResourceContainer, val pkg: EpubPa
         } else decodeHtmlBytes(bytes)
     }
 
-    override fun resource(path: String): ByteArray? = container.read(path)
+    override fun resource(path: String): ByteArray? {
+        resourceCache.get(path)?.let { return it }
+        val bytes = container.read(path) ?: return null
+        if (isCacheableResource(path) && bytes.size <= MAX_CACHED_RESOURCE_BYTES) {
+            resourceCache.put(path, bytes)
+        }
+        return bytes
+    }
 
-    override fun close() = container.close()
+    override fun openResource(path: String): java.io.InputStream? {
+        resourceCache.get(path)?.let { return java.io.ByteArrayInputStream(it) }
+        if (isCacheableResource(path)) {
+            val size = container.size(path)
+            if (size in 1..MAX_CACHED_RESOURCE_BYTES) {
+                return resource(path)?.let { java.io.ByteArrayInputStream(it) }
+            }
+        }
+        return container.open(path)
+    }
+
+    override fun close() {
+        resourceCache.clear()
+        container.close()
+    }
+
+    private class ByteLruCache(private val maxBytes: Int) {
+        private val map = LinkedHashMap<String, ByteArray>(16, 0.75f, true)
+        private var bytes = 0
+
+        @Synchronized
+        fun get(key: String): ByteArray? = map[key]
+
+        @Synchronized
+        fun put(key: String, value: ByteArray) {
+            val prev = map.put(key, value)
+            if (prev != null) bytes -= prev.size
+            bytes += value.size
+            val it = map.entries.iterator()
+            while (bytes > maxBytes && it.hasNext()) {
+                val eldest = it.next()
+                bytes -= eldest.value.size
+                it.remove()
+            }
+        }
+
+        @Synchronized
+        fun clear() {
+            map.clear()
+            bytes = 0
+        }
+    }
 
     companion object {
+        private const val MAX_RESOURCE_CACHE_BYTES = 8 * 1024 * 1024
+        private const val MAX_CACHED_RESOURCE_BYTES = 2 * 1024 * 1024
+        private val CHARSET_REGEX = Regex("""(?:encoding|charset)\s*=\s*["']?([A-Za-z0-9._-]+)""", RegexOption.IGNORE_CASE)
+
         fun open(container: ResourceContainer): EpubTextDocument = try {
             EpubTextDocument(container, EpubParser.parse(container, needCover = false))
         } catch (t: Throwable) {
@@ -154,7 +216,7 @@ class EpubTextDocument(private val container: ResourceContainer, val pkg: EpubPa
                 if (b0 == 0xFF && b1 == 0xFE) return String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)
             }
             val head = String(bytes, 0, minOf(bytes.size, 512), Charsets.ISO_8859_1)
-            val match = Regex("""(?:encoding|charset)\s*=\s*["']?([A-Za-z0-9._-]+)""", RegexOption.IGNORE_CASE).find(head)
+            val match = CHARSET_REGEX.find(head)
             val charset = match?.groupValues?.getOrNull(1)?.let { name ->
                 runCatching { java.nio.charset.Charset.forName(name) }.getOrNull()
             } ?: Charsets.UTF_8

@@ -306,8 +306,16 @@ class ReaderViewModel(
 
     // ------------------------------------------------------------------ settings
     private val bookOverride = MutableStateFlow(BookReaderSettings())
-    val textSettings: StateFlow<TextReaderSettings> = combine(settings.textSettings.flow, bookOverride) { g, o -> o.text ?: g }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, TextReaderSettings())
+    // Optimistic in-memory global settings eliminate DataStore disk round-trip latency and rapid-tap races.
+    private val pendingGlobalText = MutableStateFlow<TextReaderSettings?>(null)
+    private val pendingGlobalManga = MutableStateFlow<MangaSettings?>(null)
+    private val pendingGlobalPdf = MutableStateFlow<PdfSettings?>(null)
+    private var textWriteJob: Job? = null
+    private var mangaWriteJob: Job? = null
+    private var pdfWriteJob: Job? = null
+    val textSettings: StateFlow<TextReaderSettings> = combine(settings.textSettings.flow, pendingGlobalText, bookOverride) { g, p, o ->
+        o.text ?: p ?: g
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, TextReaderSettings())
     private val appDark = MutableStateFlow(false)
     fun setAppDark(dark: Boolean) { appDark.value = dark }
     private val landscape = MutableStateFlow(false)
@@ -332,10 +340,12 @@ class ReaderViewModel(
         }
         if (s.autoNight && night) s.copy(theme = s.nightTheme) else s
     }.stateIn(viewModelScope, SharingStarted.Eagerly, TextReaderSettings())
-    val mangaSettings: StateFlow<MangaSettings> = combine(settings.mangaSettings.flow, bookOverride) { g, o -> o.manga ?: g }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, MangaSettings())
-    val pdfSettings: StateFlow<PdfSettings> = combine(settings.pdfSettings.flow, bookOverride) { g, o -> o.pdf ?: g }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, PdfSettings())
+    val mangaSettings: StateFlow<MangaSettings> = combine(settings.mangaSettings.flow, pendingGlobalManga, bookOverride) { g, p, o ->
+        o.manga ?: p ?: g
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, MangaSettings())
+    val pdfSettings: StateFlow<PdfSettings> = combine(settings.pdfSettings.flow, pendingGlobalPdf, bookOverride) { g, p, o ->
+        o.pdf ?: p ?: g
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, PdfSettings())
     val common: StateFlow<CommonReaderSettings> = settings.commonReader.stateIn(viewModelScope)
 
     /** Global manga toggles (not per-book): Wi-Fi-only preload and the long-strip chapter rail. */
@@ -793,6 +803,7 @@ class ReaderViewModel(
         try {
             val b = books.getBook(id) ?: throw AppError.CorruptedFile("Book $id not found")
             book = b
+            loadJumpHistory(id)
             linkedEditionId.value = LinkedEditions.linkedId(b.readerSettingsJson)
             _title.value = b.title
             _imageCanvas.value = !b.format.isText
@@ -908,6 +919,9 @@ class ReaderViewModel(
                             }
                         } else {
                             0 to null
+                        }
+                        if (!c.wholeBook) {
+                            c.prewarmChapter(initialTarget?.first ?: 0)
                         }
                         currentCoroutineContext().ensureActive()
                         _position.value = ReaderPosition(chapterCount = doc.chapterCount)
@@ -1202,9 +1216,21 @@ class ReaderViewModel(
                     else -> 2
                 }
             }
+            // On initial open, avoid firing and immediately cancelling remote neighbour requests (which wastes
+            // rate-limit quota and forces duplicate re-fetches in scheduleWindowShift). Load only the target
+            // chapter plus neighbours that are already downloaded or cached in memory; remote neighbours follow
+            // cleanly via scheduleWindowShift once the current chapter is on screen.
+            val fetchNow = if (shifting == null) {
+                orderedToFetch.filter { id ->
+                    id == chapterId ||
+                        chapters.firstOrNull { it.id == id }?.let { sourceResolver.routeOf(it) == SourceConnectionResolver.Route.DOWNLOADED } == true ||
+                        catalog.hasCachedPages(id)
+                }
+            } else {
+                orderedToFetch
+            }
             val results = coroutineScope {
-                val completed = java.util.concurrent.ConcurrentHashMap<Long, Result<MangaChapter?>>()
-                val deferreds = orderedToFetch.map { id ->
+                val deferreds = fetchNow.map { id ->
                     id to async {
                         val info = chapters.firstOrNull { it.id == id } ?: return@async Result.success(null)
                         runCatching {
@@ -1215,22 +1241,9 @@ class ReaderViewModel(
                             }
                             MangaChapter(id, info.name, pages).also { opened.add(it) }
                         }.onFailure { if (it is CancellationException) throw it }
-                            .also { completed[id] = it }
                     }
                 }
-                if (shifting == null) {
-                    // Initial open: wait for the target chapter immediately; allow only an instant 15ms window
-                    // for already-cached/local neighbours so remote N-1/N+1 never stall first-page display.
-                    deferreds.firstOrNull { it.first == chapterId }?.second?.await()
-                    val neighbourDeferreds = deferreds.filter { it.first != chapterId }.map { it.second }
-                    if (neighbourDeferreds.isNotEmpty()) {
-                        kotlinx.coroutines.withTimeoutOrNull(15L) { neighbourDeferreds.forEach { it.await() } }
-                        neighbourDeferreds.forEach { if (!it.isCompleted) it.cancel() }
-                    }
-                    completed.entries.map { it.key to it.value }
-                } else {
-                    deferreds.map { (id, d) -> id to d.await() }
-                }
+                deferreds.map { (id, d) -> id to d.await() }
             }
             for ((id, attempt) in results) {
                 if (attempt.isFailure) {
@@ -1451,32 +1464,27 @@ class ReaderViewModel(
                 else -> 2
             }
         }
-        // Fetch the requested chapter immediately and allow neighbours a short grace window if already cached/fast,
-        // so opening an online novel is never blocked waiting on N-1 / N+1 over mobile networks.
-        val targetInfo = chapters.firstOrNull { it.id == chapterId } ?: return false
+        // On initial open, load only the target chapter plus already-downloaded/cached neighbours so remote
+        // neighbour fetches never get started, cancelled after 15ms, and re-fetched. Deferred remote neighbours
+        // are prefetched cleanly in the background right after the current chapter displays.
+        val fetchNow = if (shifting == null) {
+            orderedToFetch.filter { id ->
+                id == chapterId ||
+                    chapters.firstOrNull { it.id == id }?.let { sourceResolver.routeOf(it) == SourceConnectionResolver.Route.DOWNLOADED } == true ||
+                    catalog.hasCachedNovelContent(id)
+            }
+        } else {
+            orderedToFetch
+        }
         val fetched = coroutineScope {
-            val completedNeighbours = java.util.concurrent.ConcurrentHashMap<Long, Triple<Long, ChapterInfo, Result<String>>>()
-            val deferredById = orderedToFetch.mapNotNull { id ->
+            fetchNow.mapNotNull { id ->
                 val info = chapters.firstOrNull { it.id == id } ?: return@mapNotNull null
-                id to async {
+                async {
                     val attempt = runCatching { catalog.novelContent(id) }
                         .onFailure { if (it is CancellationException) throw it }
-                    val res = Triple(id, info, attempt)
-                    if (id != chapterId) completedNeighbours[id] = res
-                    res
+                    Triple(id, info, attempt)
                 }
-            }
-            val primaryDeferred = deferredById.firstOrNull { it.first == chapterId }?.second
-            val primaryResult = primaryDeferred?.await() ?: Triple(chapterId, targetInfo, Result.failure(AppError.CorruptedFile("The chapter has no text")))
-            val neighbourDeferreds = deferredById.filter { it.first != chapterId }.map { it.second }
-            if (neighbourDeferreds.isNotEmpty()) {
-                // Allow only an instant 15ms window for already-cached/local neighbours so remote fetches never block reading.
-                kotlinx.coroutines.withTimeoutOrNull(15L) {
-                    neighbourDeferreds.forEach { d -> d.await() }
-                }
-                neighbourDeferreds.forEach { d -> if (!d.isCompleted) d.cancel() }
-            }
-            listOf(primaryResult) + completedNeighbours.values
+            }.map { it.await() }
         }
         for ((id, info, attempt) in fetched) {
             val html = attempt.getOrNull()
@@ -1549,6 +1557,7 @@ class ReaderViewModel(
         _toc.value = chapters.mapIndexed { i, chapter -> TocItem(chapter.name, i) }
         val validOffset = resolvedOffset?.takeIf { it > 0 && it < doc.weight(local) }
         initialTarget = local to validOffset?.let { EpubTarget.Offset(it) }
+        controller.prewarmChapter(local)
         applyChapterHeader(ch)
         controller.hasPrevChapter = hasPrevChapter.value
         controller.hasNextChapter = hasNextChapter.value
@@ -2697,9 +2706,52 @@ class ReaderViewModel(
     private val _jumpHistory = MutableStateFlow<List<JumpBack>>(emptyList())
     val jumpHistory: StateFlow<List<JumpBack>> = _jumpHistory
 
-    private fun syncJumpState() {
+    private fun jumpHistoryFile(id: Long): File = File(context.filesDir, "jump_history/book_$id.json")
+
+    private suspend fun loadJumpHistory(id: Long) {
+        if (id <= 0L) return
+        val saved = withContext(Dispatchers.IO) {
+            val file = jumpHistoryFile(id)
+            if (!file.isFile) return@withContext null
+            runCatching {
+                file.readLines().mapNotNull { line ->
+                    val sep = line.indexOf('|')
+                    if (sep <= 0) return@mapNotNull null
+                    val page = line.substring(0, sep).toIntOrNull() ?: return@mapNotNull null
+                    val locator = SettingsJson.decodeFromString(Locator.serializer(), line.substring(sep + 1))
+                    JumpBack(locator, page)
+                }
+            }.getOrNull()
+        } ?: return
+        jumpStack.clear()
+        saved.takeLast(JUMP_STACK_MAX).forEach { jumpStack.addLast(it) }
+        syncJumpState(persist = false)
+    }
+
+    private fun persistJumpHistory() {
+        val id = args.bookId
+        if (id <= 0L || _preview.value) return
+        val snapshot = jumpStack.toList().takeLast(20)
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val file = jumpHistoryFile(id)
+                if (snapshot.isEmpty()) {
+                    file.delete()
+                } else {
+                    file.parentFile?.mkdirs()
+                    val encoded = snapshot.joinToString("\n") { jb ->
+                        "${jb.page}|${SettingsJson.encodeToString(Locator.serializer(), jb.locator)}"
+                    }
+                    file.writeText(encoded)
+                }
+            }
+        }
+    }
+
+    private fun syncJumpState(persist: Boolean = true) {
         _jumpBack.value = jumpStack.lastOrNull()
         _jumpHistory.value = jumpStack.toList().asReversed()
+        if (persist) persistJumpHistory()
     }
 
     /** Page of the whole book and page count, from the exact pages of this chapter and the sizes of the others. */
@@ -3214,32 +3266,92 @@ class ReaderViewModel(
         }
     }
 
-    fun updateText(transform: (TextReaderSettings) -> TextReaderSettings) = viewModelScope.launch(ScreenErrors) {
-        val before = textSettings.value
+    fun updateText(transform: (TextReaderSettings) -> TextReaderSettings) {
+        val local = perBook.value
+        val before = if (local) (bookOverride.value.text ?: textSettings.value) else (pendingGlobalText.value ?: textSettings.value)
         val after = transform(before)
-        if (after == before) return@launch
-        push(SettingsChange.Text(before, perBook.value))
-        writeText(after, perBook.value)
+        if (after == before) return
+        push(SettingsChange.Text(before, local))
+        if (local) {
+            bookOverride.value = bookOverride.value.copy(text = after)
+            textWriteJob?.cancel()
+            textWriteJob = viewModelScope.launch(ScreenErrors) { saveOverride(bookOverride.value) }
+        } else {
+            pendingGlobalText.value = after
+            textWriteJob?.cancel()
+            textWriteJob = viewModelScope.launch(ScreenErrors) {
+                try {
+                    withContext(NonCancellable) { settings.textSettings.set(after) }
+                } finally {
+                    if (pendingGlobalText.value == after) pendingGlobalText.value = null
+                }
+            }
+        }
     }
 
     private suspend fun writeText(value: TextReaderSettings, local: Boolean = perBook.value) {
-        if (local) saveOverride(bookOverride.value.copy(text = value)) else settings.textSettings.set(value)
+        textWriteJob?.cancel()
+        if (local) {
+            saveOverride(bookOverride.value.copy(text = value))
+        } else {
+            pendingGlobalText.value = value
+            try {
+                withContext(NonCancellable) { settings.textSettings.set(value) }
+            } finally {
+                if (pendingGlobalText.value == value) pendingGlobalText.value = null
+            }
+        }
     }
 
     private suspend fun writeManga(value: MangaSettings, local: Boolean = perBook.value) {
-        if (local) saveOverride(bookOverride.value.copy(manga = value)) else settings.mangaSettings.set(value)
+        mangaWriteJob?.cancel()
+        if (local) {
+            saveOverride(bookOverride.value.copy(manga = value))
+        } else {
+            pendingGlobalManga.value = value
+            try {
+                withContext(NonCancellable) { settings.mangaSettings.set(value) }
+            } finally {
+                if (pendingGlobalManga.value == value) pendingGlobalManga.value = null
+            }
+        }
     }
 
     private suspend fun writePdf(value: PdfSettings, local: Boolean = perBook.value) {
-        if (local) saveOverride(bookOverride.value.copy(pdf = value)) else settings.pdfSettings.set(value)
+        pdfWriteJob?.cancel()
+        if (local) {
+            saveOverride(bookOverride.value.copy(pdf = value))
+        } else {
+            pendingGlobalPdf.value = value
+            try {
+                withContext(NonCancellable) { settings.pdfSettings.set(value) }
+            } finally {
+                if (pendingGlobalPdf.value == value) pendingGlobalPdf.value = null
+            }
+        }
     }
 
-    fun updateManga(transform: (MangaSettings) -> MangaSettings) = viewModelScope.launch(ScreenErrors) {
-        val before = mangaSettings.value
+    fun updateManga(transform: (MangaSettings) -> MangaSettings) {
+        val local = perBook.value
+        val before = if (local) (bookOverride.value.manga ?: mangaSettings.value) else (pendingGlobalManga.value ?: mangaSettings.value)
         val after = transform(before)
-        if (after == before) return@launch
-        push(SettingsChange.Manga(before, perBook.value))
-        writeManga(after)
+        if (after == before) return
+        push(SettingsChange.Manga(before, local))
+        if (local) {
+            bookOverride.value = bookOverride.value.copy(manga = after)
+            mangaWriteJob?.cancel()
+            mangaWriteJob = viewModelScope.launch(ScreenErrors) { saveOverride(bookOverride.value) }
+        } else {
+            pendingGlobalManga.value = after
+            mangaWriteJob?.cancel()
+            mangaWriteJob = viewModelScope.launch(ScreenErrors) {
+                try {
+                    withContext(NonCancellable) { settings.mangaSettings.set(after) }
+                } finally {
+                    if (pendingGlobalManga.value == after) pendingGlobalManga.value = null
+                }
+            }
+        }
         // Changed where taps go: show the new zones right away.
         if (after.tapZones != TapZoneLayout.DISABLED &&
             (after.tapZones != before.tapZones || after.invertTapZones != before.invertTapZones || after.direction != before.direction)
@@ -3248,12 +3360,27 @@ class ReaderViewModel(
         }
     }
 
-    fun updatePdf(transform: (PdfSettings) -> PdfSettings) = viewModelScope.launch(ScreenErrors) {
-        val before = pdfSettings.value
+    fun updatePdf(transform: (PdfSettings) -> PdfSettings) {
+        val local = perBook.value
+        val before = if (local) (bookOverride.value.pdf ?: pdfSettings.value) else (pendingGlobalPdf.value ?: pdfSettings.value)
         val after = transform(before)
-        if (after == before) return@launch
-        push(SettingsChange.Pdf(before, perBook.value))
-        writePdf(after)
+        if (after == before) return
+        push(SettingsChange.Pdf(before, local))
+        if (local) {
+            bookOverride.value = bookOverride.value.copy(pdf = after)
+            pdfWriteJob?.cancel()
+            pdfWriteJob = viewModelScope.launch(ScreenErrors) { saveOverride(bookOverride.value) }
+        } else {
+            pendingGlobalPdf.value = after
+            pdfWriteJob?.cancel()
+            pdfWriteJob = viewModelScope.launch(ScreenErrors) {
+                try {
+                    withContext(NonCancellable) { settings.pdfSettings.set(after) }
+                } finally {
+                    if (pendingGlobalPdf.value == after) pendingGlobalPdf.value = null
+                }
+            }
+        }
     }
 
     /**

@@ -69,12 +69,14 @@ class UpdateDownloadWorker(context: Context, params: WorkerParameters) : Corouti
         val release = updates.pendingRelease() ?: return Result.success()
         // From the background the system may refuse a foreground service: the download then runs as plain work.
         runCatching { setForeground(progressInfo(release.version, null)) }
+            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
         val progress = MutableStateFlow<Float?>(null)
         val result = coroutineScope {
             // Whole percents only: the notification is not redrawn for every chunk.
             val shown = launch {
                 progress.map { p -> p?.let { (it * 100).toInt() } }.distinctUntilChanged().collect { percent ->
                     runCatching { setForeground(progressInfo(release.version, percent?.let { it / 100f })) }
+                        .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
                 }
             }
             updates.runDownload(release) { p -> progress.value = p }.also { shown.cancel() }
@@ -98,14 +100,16 @@ class UpdateDownloadWorker(context: Context, params: WorkerParameters) : Corouti
     }
 
     /** On screen: the installer right away. In the background: a notification that opens it. */
-    private fun deliver(file: File, release: ReleaseInfo) {
+    private suspend fun deliver(file: File, release: ReleaseInfo) {
         val ctx = applicationContext
+        val checked = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { UpdateDownloader.checkPackage(ctx, file) }
+        }
         ContextCompat.getMainExecutor(ctx).execute {
             if (ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
                 updates.install(file)
                 return@execute
             }
-            val checked = runCatching { UpdateDownloader.checkPackage(ctx, file) }
             if (checked.isFailure) {
                 updates.install(file) // reports the failure in the settings like a tap on "Install" would
                 notify(ctx.getString(R.string.notif_update_failed, release.version), checked.exceptionOrNull()?.message, null)
@@ -136,7 +140,8 @@ class UpdateDownloadWorker(context: Context, params: WorkerParameters) : Corouti
 
         /** Network trouble is worth another try; a wrong checksum, a missing file or a refused request is not. */
         fun retryable(e: Throwable): Boolean =
-            e is IOException && e !is UpdateChecksumException && !(e.message.orEmpty().matches(Regex("HTTP 4\\d\\d.*"))) &&
+            e is IOException && e !is UpdateChecksumException && e !is UpdateStorageException &&
+                !(e.message.orEmpty().matches(Regex("HTTP 4\\d\\d.*"))) &&
                 e.message?.startsWith("The release has no APK") != true
     }
 }

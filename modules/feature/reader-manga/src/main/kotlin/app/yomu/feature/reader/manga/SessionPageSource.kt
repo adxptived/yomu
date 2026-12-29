@@ -69,6 +69,13 @@ class SessionPageSource(val chapters: List<MangaChapter>) : PageSource {
     override fun peekFile(index: Int): File? =
         sourceOf(index)?.let { (source, local) -> source.peekFile(local) }
 
+    override fun peekSize(index: Int): app.yomu.domain.reader.ImageSize? =
+        sourceOf(index)?.let { (source, local) -> source.peekSize(local) }
+
+    override fun invalidate(index: Int) {
+        sourceOf(index)?.let { (source, local) -> source.invalidate(local) }
+    }
+
     override suspend fun file(index: Int): File {
         if (index !in 0 until count) throw IndexOutOfBoundsException("Page $index is not in the reading window")
         return sourceOf(index)?.let { (source, local) -> source.file(local) }

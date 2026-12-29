@@ -511,8 +511,10 @@ class AppUpdates(
         _state.value = UpdateState.Downloading(release, null)
         val bg = background
         if (bg != null) {
-            savePending(release)
-            bg.start(release)
+            scope.launch(Dispatchers.IO) {
+                savePending(release)
+                bg.start(release)
+            }
             return
         }
         job = scope.launch {
@@ -551,7 +553,7 @@ class AppUpdates(
         val bg = background
         if (bg != null) {
             bg.cancel()
-            clearPending()
+            scope.launch(Dispatchers.IO) { clearPending() }
             _state.value = UpdateState.Available(s.release)
         } else {
             job?.cancel()
@@ -575,6 +577,16 @@ class AppUpdates(
 
     fun clearPending() {
         pendingFile().delete()
+    }
+
+    /** Removes leftover APK files from `cacheDir/updates` once no update download is pending. */
+    fun cleanupStaleApks() {
+        if (pendingFile().isFile) return
+        val dir = UpdateDownloader.dir(context)
+        if (!dir.isDirectory) return
+        runCatching {
+            dir.listFiles()?.forEach { it.delete() }
+        }
     }
 
     private fun savePending(release: ReleaseInfo) {
@@ -761,6 +773,9 @@ class AppUpdates(
     }
 }
 
+/** Raised when an APK download cannot be started because free storage is insufficient. */
+class UpdateStorageException(message: String) : IOException(message)
+
 /** Downloads an update APK into the cache and checks it against SHA256SUMS.txt of its release. */
 object UpdateDownloader {
     private const val APK_MIME = "application/vnd.android.package-archive"
@@ -817,6 +832,10 @@ object UpdateDownloader {
             }
             val code = c.responseCode
             if (code !in 200..299) throw IOException("HTTP $code")
+            val contentType = c.contentType?.lowercase().orEmpty()
+            if (contentType.contains("text/html")) {
+                throw IOException("Unexpected HTML response instead of APK (check network/portal)")
+            }
             val total: Long?
             if (offset > 0 && code == HttpURLConnection.HTTP_PARTIAL) {
                 total = rangeTotal(c.getHeaderField("Content-Range"), offset)
@@ -828,6 +847,14 @@ object UpdateDownloader {
                 if (code != HttpURLConnection.HTTP_OK) throw IOException("Unexpected HTTP $code for update")
                 offset = 0 // Server ignored Range: replace the partial file, never append a full response.
                 total = c.contentLengthLong.takeIf { it > 0 } ?: release.apkSize.takeIf { it > 0 }
+            }
+            val remainingBytes = total?.let { (it - offset).coerceAtLeast(0L) } ?: 0L
+            if (remainingBytes > 0L) {
+                val needed = remainingBytes + 32L * 1024L * 1024L
+                val available = dir.usableSpace
+                if (available in 1L until needed) {
+                    throw UpdateStorageException("Not enough free storage to download update (${needed / (1024 * 1024)} MB needed)")
+                }
             }
             onProgress(total?.let { (offset.toFloat() / it).coerceIn(0f, 1f) })
             var done = offset
@@ -886,6 +913,7 @@ object UpdateDownloader {
     /** Inspect package identity and signing certificates before invoking Android's own verifier/installer. */
     @Suppress("DEPRECATION")
     fun checkPackage(context: Context, file: File) {
+        if (!file.isFile) throw IOException("Update file was removed from cache — tap to download again")
         val pm = context.packageManager
         val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
         val archive = pm.getPackageArchiveInfo(file.absolutePath, flags) ?: throw IOException("Invalid or unsigned update APK")

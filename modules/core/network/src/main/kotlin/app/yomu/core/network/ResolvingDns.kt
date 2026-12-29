@@ -50,38 +50,65 @@ class ResolvingDns internal constructor(
     private val cache = object : LinkedHashMap<String, CachedEntry>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedEntry>?): Boolean = size > MAX_CACHE_ENTRIES
     }
+    private val inFlight = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.CompletableFuture<List<InetAddress>>>()
 
-    /** Clears cached DNS entries (e.g., after Wi-Fi/cellular network change). */
-    fun clearCache() = synchronized(cacheLock) { cache.clear() }
+    /** Clears cached DNS entries and failure cooldowns (e.g., after Wi-Fi/cellular network change). */
+    fun clearCache() {
+        synchronized(cacheLock) { cache.clear() }
+        failedProvider = null
+        failedUntilMs = 0L
+    }
 
     override fun lookup(hostname: String): List<InetAddress> {
         val chosen = provider()
         if (chosen == DohProvider.OFF || !isPublicName(hostname)) return systemDns.lookup(hostname)
         val nowMs = System.nanoTime() / 1_000_000L
-        val key = "${chosen.name}:$hostname"
+        val key = "${chosen.name}:${hostname.lowercase()}"
         synchronized(cacheLock) {
             cache[key]?.takeIf { it.expiresAtMs > nowMs }?.let { return it.addresses }
         }
         if (chosen == failedProvider && nowMs < failedUntilMs) {
             return systemDns.lookup(hostname)
         }
-        return runCatching { dnsFor(chosen).lookup(hostname) }
-            .onSuccess { list ->
-                if (list.isNotEmpty()) {
-                    synchronized(cacheLock) { cache[key] = CachedEntry(list, nowMs + CACHE_TTL_MS) }
-                }
+        // Deduplicate concurrent cold DoH lookups for the same host (e.g., 12 parallel cover requests).
+        val fresh = java.util.concurrent.CompletableFuture<List<InetAddress>>()
+        val existing = inFlight.putIfAbsent(key, fresh)
+        if (existing != null) {
+            return try {
+                existing.get(10, java.util.concurrent.TimeUnit.SECONDS)
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw java.net.UnknownHostException("DNS lookup interrupted for $hostname")
+            } catch (_: Exception) {
+                systemDns.lookup(hostname)
             }
-            .onFailure { err ->
-                // Only trip the global 60s DoH cooldown on transport/HTTP errors reaching the resolver,
-                // NOT on a clean NXDOMAIN UnknownHostException for one dead domain.
-                val isTransportFailure = err !is java.net.UnknownHostException ||
-                    (err.cause != null && err.cause !is java.net.UnknownHostException)
-                if (isTransportFailure) {
-                    failedProvider = chosen
-                    failedUntilMs = System.nanoTime() / 1_000_000L + FAILURE_COOLDOWN_MS
+        }
+        return try {
+            val result = runCatching { dnsFor(chosen).lookup(hostname) }
+                .onSuccess { list ->
+                    if (list.isNotEmpty()) {
+                        synchronized(cacheLock) { cache[key] = CachedEntry(list, System.nanoTime() / 1_000_000L + CACHE_TTL_MS) }
+                    }
                 }
-            }
-            .getOrElse { systemDns.lookup(hostname) }
+                .onFailure { err ->
+                    // Only trip the global 60s DoH cooldown on transport/HTTP errors reaching the resolver,
+                    // NOT on a clean NXDOMAIN UnknownHostException for one dead domain.
+                    val isTransportFailure = err !is java.net.UnknownHostException ||
+                        (err.cause != null && err.cause !is java.net.UnknownHostException)
+                    if (isTransportFailure) {
+                        failedProvider = chosen
+                        failedUntilMs = System.nanoTime() / 1_000_000L + FAILURE_COOLDOWN_MS
+                    }
+                }
+                .getOrElse { systemDns.lookup(hostname) }
+            fresh.complete(result)
+            result
+        } catch (t: Throwable) {
+            fresh.completeExceptionally(t)
+            throw t
+        } finally {
+            inFlight.remove(key, fresh)
+        }
     }
 
     @Synchronized
@@ -121,7 +148,8 @@ class ResolvingDns internal constructor(
         if (IPV4_REGEX.matches(name)) return false
         if (!name.contains('.')) return false
         if (name.endsWith(".ts.net")) return false
-        return name.split('.').none { it in PRIVATE_SUFFIXES }
+        val tld = name.substringAfterLast('.')
+        return tld !in PRIVATE_SUFFIXES
     }
 
     private companion object {

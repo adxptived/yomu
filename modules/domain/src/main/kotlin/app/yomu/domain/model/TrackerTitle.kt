@@ -23,6 +23,17 @@ data class TrackerTitleDetails(
     val tags: List<String> = emptyList(),
     /** Sections this provider can answer; a section outside it is hidden, not shown empty. */
     val sections: Set<TrackerSection> = emptySet(),
+    val chapters: Int? = null,
+    val volumes: Int? = null,
+    val popularity: Int? = null,
+    val favourites: Int? = null,
+    val country: String? = null,
+    val relatedAnime: List<RelatedTitle> = emptyList(),
+    /** Optional pre-fetched page-1 data bundled in the details response (eliminates 4 extra API calls on open). */
+    val initialRelated: List<RelatedTitle>? = null,
+    val initialCharacters: TrackerPage<TrackerPerson>? = null,
+    val initialStaff: TrackerPage<TrackerPerson>? = null,
+    val initialRecommendations: TrackerPage<TrackerRecommendation>? = null,
 )
 
 /** A character or a staff member of a title; [role] is the service's own word for the part. */
@@ -31,6 +42,9 @@ data class TrackerPerson(
     val name: String,
     val imageUrl: String? = null,
     val role: String? = null,
+    val nativeName: String? = null,
+    val siteUrl: String? = null,
+    val favourites: Int? = null,
 )
 
 /** A title the service recommends next to this one. */

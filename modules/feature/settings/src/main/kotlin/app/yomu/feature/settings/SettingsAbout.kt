@@ -1,6 +1,7 @@
 package app.yomu.feature.settings
 
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.text.format.Formatter
 import androidx.compose.foundation.Image
@@ -129,6 +130,7 @@ internal fun ColumnScope.AboutSection(vm: SettingsViewModel) {
     val (version, code) = remember { appVersion(context) }
     val skipped by vm.settings.skipUpdateVersion.state()
     var showLibraries by remember { mutableStateOf(false) }
+    var reportKind by remember { mutableStateOf<app.yomu.core.ui.components.IssueReportKind?>(null) }
     val open: (String) -> Unit = { url -> runCatching { uri.openUri(url) } }
 
     AboutHeader(version, code)
@@ -151,7 +153,11 @@ internal fun ColumnScope.AboutSection(vm: SettingsViewModel) {
         PreferenceItem(stringResource(R.string.set_about_author), "${ProjectLinks.AUTHOR} · github.com/adxptived", icon = Icons.Outlined.Person, onClick = { open(ProjectLinks.AUTHOR_URL) })
         PreferenceItem(stringResource(R.string.set_about_source), "github.com/adxptived/yomu", icon = Icons.Outlined.Source, onClick = { open(ProjectLinks.REPO_URL) })
         PreferenceItem(stringResource(R.string.set_about_releases), stringResource(R.string.set_about_releases_sum), icon = Icons.Outlined.NewReleases, onClick = { open(ProjectLinks.RELEASES_URL) })
-        PreferenceItem(stringResource(R.string.set_about_issues), stringResource(R.string.set_about_issues_sum), icon = Icons.Outlined.BugReport, onClick = { open(ProjectLinks.ISSUES_URL) })
+        PreferenceItem(stringResource(R.string.set_about_issues), stringResource(R.string.set_about_issues_sum), icon = Icons.Outlined.BugReport, onClick = { reportKind = app.yomu.core.ui.components.IssueReportKind.BUG })
+        PreferenceItem(stringResource(CoreR.string.report_feature_title), stringResource(CoreR.string.report_feature_sum), icon = Icons.Outlined.NewReleases, onClick = { reportKind = app.yomu.core.ui.components.IssueReportKind.FEATURE })
+    }
+    reportKind?.let { kind ->
+        app.yomu.core.ui.components.IssueReportDialog(kind = kind, onDismiss = { reportKind = null })
     }
 
     PreferenceHeader(stringResource(R.string.set_about_legal))
@@ -359,6 +365,20 @@ fun UpdateDialog(release: ReleaseInfo, updates: AppUpdates) {
                     }
                     hints.forEach { hint ->
                         Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = Dimens.xs))
+                    }
+                    if (mustAllow && Build.VERSION.SDK_INT >= 26) {
+                        YomuTextButton(
+                            onClick = {
+                                val intent = Intent(
+                                    android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                    android.net.Uri.parse("package:${context.packageName}"),
+                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                runCatching { context.startActivity(intent) }
+                            },
+                            modifier = Modifier.padding(top = Dimens.xs),
+                        ) {
+                            Text(stringResource(R.string.set_update_open_install_settings))
+                        }
                     }
                 }
                 GlassTopBarBackground(

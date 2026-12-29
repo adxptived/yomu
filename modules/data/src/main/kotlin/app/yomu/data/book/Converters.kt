@@ -230,8 +230,10 @@ object Fb2Converter {
             date = titleInfo?.firstLocal("date")?.text(),
         )
         val builder = EpubBuilder(meta)
+        val root = doc.children().firstOrNull { it.tagName().substringAfterLast(':').equals("FictionBook", true) }
         val binaries = HashMap<String, String>()
-        doc.allLocal("binary").forEach { bin ->
+        val binaryNodes = root?.childrenLocal("binary")?.takeIf { it.isNotEmpty() } ?: doc.allLocal("binary")
+        binaryNodes.forEach { bin ->
             val id = bin.attr("id")
             val type = bin.attr("content-type").ifBlank { "image/jpeg" }
             val data = runCatching { Base64.getMimeDecoder().decode(bin.text()) }.getOrNull() ?: return@forEach
@@ -240,7 +242,7 @@ object Fb2Converter {
         val coverId = titleInfo?.firstLocal("coverpage")?.firstLocal("image")?.let { href(it) }?.removePrefix("#")
         val cover = coverId?.let { id -> builder.resources.firstOrNull { it.href == binaries[id] } }
         builder.coverHref = cover?.href
-        val bodies = doc.allLocal("body")
+        val bodies = root?.childrenLocal("body")?.takeIf { it.isNotEmpty() } ?: doc.allLocal("body")
         val main = bodies.firstOrNull { it.attr("name").isBlank() } ?: bodies.firstOrNull() ?: throw AppError.CorruptedFile("FB2 without body")
         val notes = bodies.filter { it !== main }
         val notesHref = if (notes.isNotEmpty()) "text/notes.xhtml" else null
@@ -255,11 +257,13 @@ object Fb2Converter {
             builder.addChapter(meta.title, render(main, ctx, 1), alreadyXhtml = true)
         } else {
             val intro = StringBuilder()
-            main.children().filter { !it.tagName().endsWith("section") }.forEach { intro.append(render(it, ctx, 1)) }
+            main.children().filter { !it.tagName().endsWith("section") }.forEach { renderInto(it, ctx, 1, intro) }
             sections.forEachIndexed { i, s ->
                 val title = s.childrenLocal("title").firstOrNull()?.text()?.trim().orEmpty().ifBlank { "${i + 1}" }
-                val html = (if (i == 0) intro.toString() else "") + render(s, ctx, 1)
-                builder.addChapter(title, html, alreadyXhtml = true)
+                val sb = StringBuilder(if (i == 0) intro.length + 1024 else 1024)
+                if (i == 0) sb.append(intro)
+                renderInto(s, ctx, 1, sb)
+                builder.addChapter(title, sb.toString(), alreadyXhtml = true)
                 // Nested sections are kept inside the chapter but listed in the table of contents only at top level.
             }
         }
@@ -269,7 +273,7 @@ object Fb2Converter {
                     nb.childrenLocal("title").firstOrNull()?.let { append("<h2>").append(Xhtml.escape(it.text())).append("</h2>") }
                     nb.allLocal("section").forEach { s ->
                         append("<aside epub:type=\"footnote\" id=\"").append(Xhtml.escape(s.attr("id"))).append("\">")
-                        s.children().forEach { append(render(it, ctx, 3)) }
+                        s.children().forEach { renderInto(it, ctx, 3, this) }
                         append("</aside>")
                     }
                 }
@@ -283,54 +287,82 @@ object Fb2Converter {
 
     private fun href(el: Element): String = el.attributes().firstOrNull { it.key.endsWith("href") }?.value.orEmpty()
 
-    private fun render(node: Node, ctx: Ctx, depth: Int): String {
-        if (node is TextNode) return Xhtml.escape(node.wholeText)
-        if (node !is Element) return ""
-        val children = { node.childNodes().joinToString("") { render(it, ctx, depth + 1) } }
-        return when (node.tagName().substringAfterLast(':')) {
+    private fun render(node: Node, ctx: Ctx, depth: Int): String = buildString(1024) {
+        renderInto(node, ctx, depth, this)
+    }
+
+    private fun renderInto(node: Node, ctx: Ctx, depth: Int, sb: StringBuilder) {
+        if (node is TextNode) {
+            sb.append(Xhtml.escape(node.wholeText))
+            return
+        }
+        if (node !is Element) return
+        fun appendChildren(nextDepth: Int = depth + 1) {
+            for (c in node.childNodes()) renderInto(c, ctx, nextDepth, sb)
+        }
+        fun wrap(openTag: String, closeTag: String) {
+            sb.append(openTag)
+            appendChildren()
+            sb.append(closeTag)
+        }
+        when (node.tagName().substringAfterLast(':')) {
             "section" -> {
-                val id = node.attr("id").takeIf { it.isNotBlank() }?.let { " id=\"${Xhtml.escape(it)}\"" }.orEmpty()
-                "<section$id>" + node.childNodes().joinToString("") { render(it, ctx, depth + 1) } + "</section>"
+                sb.append("<section")
+                val id = node.attr("id")
+                if (id.isNotBlank()) sb.append(" id=\"").append(Xhtml.escape(id)).append('"')
+                sb.append('>')
+                appendChildren()
+                sb.append("</section>")
             }
             "title" -> {
                 val level = depth.coerceIn(1, 4) + 1
-                "<h$level>" + node.childrenLocal("p").joinToString("<br/>") { it.childNodes().joinToString("") { c -> render(c, ctx, depth) } } + "</h$level>"
+                sb.append("<h").append(level).append('>')
+                val titlePs = node.childrenLocal("p")
+                titlePs.forEachIndexed { idx, p ->
+                    if (idx > 0) sb.append("<br/>")
+                    for (c in p.childNodes()) renderInto(c, ctx, depth, sb)
+                }
+                sb.append("</h").append(level).append('>')
             }
-            "p" -> "<p>${children()}</p>"
-            "subtitle" -> "<p class=\"subtitle\">${children()}</p>"
-            "empty-line" -> "<p class=\"center\">&#160;</p>"
-            "emphasis" -> "<em>${children()}</em>"
-            "strong" -> "<strong>${children()}</strong>"
-            "strikethrough" -> "<s>${children()}</s>"
-            "sub" -> "<sub>${children()}</sub>"
-            "sup" -> "<sup>${children()}</sup>"
-            "code" -> "<code>${children()}</code>"
-            "epigraph" -> "<blockquote class=\"epigraph\">${children()}</blockquote>"
-            "cite" -> "<blockquote class=\"cite\">${children()}</blockquote>"
-            "text-author" -> "<p class=\"subtitle\">${children()}</p>"
-            "poem" -> "<div class=\"poem\">${children()}</div>"
-            "stanza" -> "<div class=\"stanza\">${children()}</div>"
-            "v" -> "<p class=\"v\">${children()}</p>"
-            "table" -> "<table>${children()}</table>"
-            "tr" -> "<tr>${children()}</tr>"
-            "td" -> "<td>${children()}</td>"
-            "th" -> "<th>${children()}</th>"
+            "p" -> wrap("<p>", "</p>")
+            "subtitle" -> wrap("<p class=\"subtitle\">", "</p>")
+            "empty-line" -> sb.append("<p class=\"center\">&#160;</p>")
+            "emphasis" -> wrap("<em>", "</em>")
+            "strong" -> wrap("<strong>", "</strong>")
+            "strikethrough" -> wrap("<s>", "</s>")
+            "sub" -> wrap("<sub>", "</sub>")
+            "sup" -> wrap("<sup>", "</sup>")
+            "code" -> wrap("<code>", "</code>")
+            "epigraph" -> wrap("<blockquote class=\"epigraph\">", "</blockquote>")
+            "cite" -> wrap("<blockquote class=\"cite\">", "</blockquote>")
+            "text-author" -> wrap("<p class=\"subtitle\">", "</p>")
+            "poem" -> wrap("<div class=\"poem\">", "</div>")
+            "stanza" -> wrap("<div class=\"stanza\">", "</div>")
+            "v" -> wrap("<p class=\"v\">", "</p>")
+            "table" -> wrap("<table>", "</table>")
+            "tr" -> wrap("<tr>", "</tr>")
+            "td" -> wrap("<td>", "</td>")
+            "th" -> wrap("<th>", "</th>")
             "image" -> {
                 val id = href(node).removePrefix("#")
-                ctx.binaries[id]?.let { "<div class=\"center\"><img src=\"../$it\" alt=\"\"/></div>" }.orEmpty()
+                ctx.binaries[id]?.let { sb.append("<div class=\"center\"><img src=\"../").append(it).append("\" alt=\"\"/></div>") }
             }
             "a" -> {
                 val target = href(node)
                 if (target.startsWith("#") && ctx.notesHref != null && target.removePrefix("#") in ctx.noteIds) {
-                    "<a epub:type=\"noteref\" href=\"${ctx.notesHref.removePrefix("text/")}${Xhtml.escape(target)}\">${children()}</a>"
+                    sb.append("<a epub:type=\"noteref\" href=\"").append(ctx.notesHref.removePrefix("text/")).append(Xhtml.escape(target)).append("\">")
+                    appendChildren()
+                    sb.append("</a>")
                 } else if (target.startsWith("http")) {
-                    "<a href=\"${Xhtml.escape(target)}\">${children()}</a>"
+                    sb.append("<a href=\"").append(Xhtml.escape(target)).append("\">")
+                    appendChildren()
+                    sb.append("</a>")
                 } else {
-                    children()
+                    appendChildren()
                 }
             }
-            "annotation" -> "<div class=\"cite\">${children()}</div>"
-            else -> children()
+            "annotation" -> wrap("<div class=\"cite\">", "</div>")
+            else -> appendChildren()
         }
     }
 

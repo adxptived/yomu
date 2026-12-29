@@ -181,21 +181,32 @@ class InternetArchiveSource(private val api: String = "https://archive.org") : H
     override suspend fun getLatest(page: Int) = query("collection:(opensource)", "publicdate desc", page)
     override suspend fun search(query: String, filters: FilterList, page: Int) = query(query, "downloads desc", page)
 
-    override suspend fun getDownloadLinks(book: SItem): List<SBookLink> {
-        val id = book.url.substringAfterLast("/details/").substringBefore('/')
-        val meta = json.parseToJsonElement(getText("$api/metadata/$id")).jsonObject
-        return (meta["files"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>().filter { f ->
-            val format = f.str("format").orEmpty()
-            (format == "EPUB" || format == "Text PDF" || format == "DjVuTXT") && f.str("private") != "true"
-        }.mapNotNull { f ->
-            val file = f.str("name")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            val mime = when {
-                file.endsWith(".epub") -> "application/epub+zip"
-                file.endsWith(".pdf") -> "application/pdf"
-                else -> "text/plain"
-            }
-            SBookLink("$api/download/$id/${file.split('/').joinToString("/") { enc(it).replace("+", "%20") }}", mime, file, f.str("size")?.toLongOrNull())
+    override suspend fun getDownloadLinks(book: SItem): List<SBookLink> =
+        fetchInternetArchiveLinks(api, book, json, ::getText)
+}
+
+internal suspend fun fetchInternetArchiveLinks(
+    api: String,
+    book: SItem,
+    json: kotlinx.serialization.json.Json,
+    fetchText: suspend (String) -> String,
+): List<SBookLink> {
+    val id = book.url.substringAfterLast("/details/").substringBefore('/')
+    // Fetch only /files sub-endpoint (5-10x smaller and faster than full /metadata/$id)
+    val root = runCatching { json.parseToJsonElement(fetchText("$api/metadata/$id/files")).jsonObject }
+        .getOrElse { json.parseToJsonElement(fetchText("$api/metadata/$id")).jsonObject }
+    val files = (root["result"] as? JsonArray) ?: (root["files"] as? JsonArray) ?: return emptyList()
+    return files.filterIsInstance<JsonObject>().filter { f ->
+        val format = f.str("format").orEmpty()
+        (format == "EPUB" || format == "Text PDF" || format == "DjVuTXT") && f.str("private") != "true"
+    }.mapNotNull { f ->
+        val file = f.str("name")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val mime = when {
+            file.endsWith(".epub") -> "application/epub+zip"
+            file.endsWith(".pdf") -> "application/pdf"
+            else -> "text/plain"
         }
+        SBookLink("$api/download/$id/${file.split('/').joinToString("/") { enc(it).replace("+", "%20") }}", mime, file, f.str("size")?.toLongOrNull())
     }
 }
 
@@ -206,7 +217,6 @@ class OpenLibrarySource(private val api: String = "https://openlibrary.org") : H
     override val baseUrl = api
     override val content = SourceContent.BOOK
     override val supportsLatest = false
-    private val archive = InternetArchiveSource()
 
     override fun getFilterList(): FilterList = FilterList(
         Filter.Select(
@@ -247,7 +257,8 @@ class OpenLibrarySource(private val api: String = "https://openlibrary.org") : H
     override suspend fun getPopular(page: Int) = list("subject:classics", page)
     override suspend fun getLatest(page: Int) = getPopular(page)
     override suspend fun search(query: String, filters: FilterList, page: Int) = list(query, page, selectedLanguage(filters))
-    override suspend fun getDownloadLinks(book: SItem) = archive.getDownloadLinks(book)
+    override suspend fun getDownloadLinks(book: SItem): List<SBookLink> =
+        fetchInternetArchiveLinks("https://archive.org", book, json, ::getText)
 }
 
 /** Wikisource texts exported to EPUB by the official WS Export tool. */

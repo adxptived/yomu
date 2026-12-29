@@ -6,6 +6,6 @@ import org.koin.dsl.module
 
 val settingsModule = module {
     single { AppUpdates(androidContext(), get(), background = WorkUpdateBackground(androidContext())) }
-    viewModel { SettingsViewModel(androidContext(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+    viewModel { SettingsViewModel(androidContext(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), integrityChecker = get(), trashStore = get(), database = get()) }
     viewModel { RecommendationsSettingsViewModel(get(), get(), get(), get()) }
 }

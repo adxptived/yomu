@@ -13,7 +13,7 @@ function openBook(pageAnimation, reduceMotion = false, width = 400) {
     style: {}, scrollLeft: 0, scrollWidth: Math.round(width * 5),
     getBoundingClientRect: () => ({ width, height: 800 }),
   };
-  const pad = { style: {}, parentNode: root };
+  const pad = { style: {}, parentNode: root, remove() {} };
   const window = {
     __yomuConfig: { paged: true, pageAnimation, reduceMotion },
     innerWidth: Math.round(width), innerHeight: 800, addEventListener() {},
@@ -85,3 +85,18 @@ for (const mode of ['SLIDE', 'FADE']) {
     assert.equal(root.scrollLeft, 400);
   });
 }
+
+test('rapid setConfig cancels stale timers and switches paged <-> scroll cleanly', () => {
+  const { api, root, advance } = openBook('SLIDE', true, 400);
+  api.goToPage(2);
+  assert.equal(root.scrollLeft, 800);
+  // Rapidly toggle typography and presentation mode in-place without reloading the document.
+  api.setConfig({ paged: true, marginH: 24 }, 'body{font-size:110%;}');
+  api.setConfig({ paged: false, marginH: 24 }, 'body{font-size:120%;}');
+  assert.equal(root.scrollLeft, 0);
+  advance(200);
+  api.setConfig({ paged: true, marginH: 20 }, 'body{font-size:100%;}');
+  advance(200);
+  api.goToPage(3);
+  assert.equal(root.scrollLeft, 1200);
+});

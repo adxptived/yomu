@@ -57,7 +57,7 @@ class TrackerManager(
         MangaUpdatesTracker(store, keys, client),
     ),
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + app.yomu.core.common.AntiCrash.backgroundHandler)
     private val mutex = Mutex()
 
     fun tracker(service: TrackService): Tracker = trackers.first { it.service == service }
@@ -130,7 +130,7 @@ class TrackerManager(
         val old = db.tracks().get(itemId, service.id)
         val entity = saved.toEntity(itemId, old?.id ?: 0, now).copy(accountId = account)
         if (old == null) db.tracks().insert(entity) else db.tracks().update(entity)
-        db.tracks().get(itemId, service.id)!!
+        db.tracks().get(itemId, service.id) ?: entity
     }
 
     /** Local files have no reliable service chapter numbering: preserve remote progress, do not infer it from pages. */
@@ -145,7 +145,7 @@ class TrackerManager(
         val old = db.tracks().getBook(bookId, service.id)
         val row = saved.toEntity(null, old?.id ?: 0, System.currentTimeMillis(), bookId).copy(accountId = account)
         if (old == null) db.tracks().insert(row) else db.tracks().update(row)
-        db.tracks().getBook(bookId, service.id)!!
+        db.tracks().getBook(bookId, service.id) ?: row
     }
 
     suspend fun refreshBook(bookId: Long) {
@@ -295,15 +295,21 @@ class TrackerManager(
         if (fresh != track) db.tracks().update(fresh.copy(updatedAt = System.currentTimeMillis()))
     }
 
-    /** After reading or marking chapters as read: moves the title's entries forward (in the background). */
+    private val chapterReadJobs = java.util.concurrent.ConcurrentHashMap<Long, kotlinx.coroutines.Job>()
+
+    /** After reading or marking chapters as read: moves the title's entries forward (coalesced per title). */
     fun onChaptersRead(itemId: Long) {
-        scope.launch {
+        chapterReadJobs.remove(itemId)?.cancel()
+        val job = scope.launch {
+            kotlinx.coroutines.delay(CHAPTER_READ_COALESCE_MS)
             runCatching {
                 if (settings?.incognito?.flow?.first() == true) return@runCatching
                 if (settings != null && !settings.trackAutoUpdate.get()) return@runCatching
                 advance(itemId)
-            }.onFailure { Timber.w(it, "Tracking update") }
+            }.onFailure { if (it !is CancellationException) Timber.w(it, "Tracking update") }
         }
+        chapterReadJobs[itemId] = job
+        job.invokeOnCompletion { chapterReadJobs.remove(itemId, job) }
     }
 
     /**
@@ -425,6 +431,17 @@ class TrackerManager(
                 target
             }
         }
+        if (failed.isNotEmpty() && localRead > 0f) {
+            // Preserve local progress as pending on any service that failed to respond so TrackSyncWorker retries it.
+            val now = System.currentTimeMillis()
+            for (track in tracks) {
+                val service = TrackService.of(track.service) ?: continue
+                if (service in failed && localRead > track.lastChapterRead) {
+                    db.tracks().update(track.copy(lastChapterRead = localRead, pending = true, updatedAt = now))
+                }
+            }
+            context?.let { TrackSyncWorker.schedule(it) }
+        }
         return AlignResult(plan.target, written, applied, plan.deferred, failed)
     }
 
@@ -441,11 +458,26 @@ class TrackerManager(
      * signed-out service wait for the sign-in (which sends them), so the background retry does not run for them forever.
      */
     suspend fun pushPending(): Int = mutex.withLock {
-        db.tracks().pending().forEach { push(it, reconcileQueuedProgress = true) }
+        val failedServices = HashSet<TrackService>()
+        var anyRetryableFailure = false
+        for (track in db.tracks().pending()) {
+            val service = TrackService.of(track.service) ?: continue
+            if (service in failedServices) continue
+            val ok = push(track, reconcileQueuedProgress = true, scheduleOnFailure = false)
+            if (!ok) {
+                failedServices += service
+                if (canSend(track, service)) anyRetryableFailure = true
+            }
+        }
+        if (anyRetryableFailure) context?.let { TrackSyncWorker.schedule(it) }
         db.tracks().pending().count { track -> TrackService.of(track.service)?.let { canSend(track, it) } == true }
     }
 
-    private suspend fun push(track: TrackEntity, reconcileQueuedProgress: Boolean = false): Boolean {
+    private suspend fun push(
+        track: TrackEntity,
+        reconcileQueuedProgress: Boolean = false,
+        scheduleOnFailure: Boolean = true,
+    ): Boolean {
         val service = TrackService.of(track.service) ?: return false
         val t = tracker(service)
         if (!canSend(track, service)) return false
@@ -464,12 +496,12 @@ class TrackerManager(
         } catch (e: CancellationException) {
             throw e
         } catch (e: TrackerException) {
-            if (e.unauthorized) t.changeAccount { t.logout() } else context?.let { TrackSyncWorker.schedule(it) }
+            if (e.unauthorized) t.changeAccount { t.logout() } else if (scheduleOnFailure) context?.let { TrackSyncWorker.schedule(it) }
             Timber.w(e, "Tracking ${service.displayName}")
             false
         } catch (e: Exception) {
             Timber.w(e, "Tracking ${service.displayName}")
-            context?.let { TrackSyncWorker.schedule(it) }
+            if (scheduleOnFailure) context?.let { TrackSyncWorker.schedule(it) }
             false
         }
     }
@@ -540,3 +572,5 @@ class TrackSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
         }
     }
 }
+
+private const val CHAPTER_READ_COALESCE_MS = 350L

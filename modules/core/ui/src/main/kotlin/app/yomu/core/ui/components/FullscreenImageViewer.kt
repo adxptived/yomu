@@ -137,6 +137,7 @@ fun FullscreenImageViewer(
     }
 
     val isZoomedIn = (zoomState.zoomFraction ?: 0f) > 0.02f
+    val currentOnDismiss by androidx.compose.runtime.rememberUpdatedState(onDismiss)
     val dismissProgress = (abs(offsetY.value) / (dismissThresholdPx * 2.2f)).coerceIn(0f, 1f)
     val backdropAlpha = (1f - dismissProgress * 0.75f).coerceIn(0.25f, 1f)
 
@@ -153,7 +154,7 @@ fun FullscreenImageViewer(
                     detectVerticalDragGestures(
                         onDragEnd = {
                             if (abs(offsetY.value) >= dismissThresholdPx) {
-                                onDismiss()
+                                currentOnDismiss()
                             } else {
                                 scope.launch {
                                     if (reduceMotion) offsetY.snapTo(0f)
@@ -283,8 +284,11 @@ fun FullscreenImageViewer(
                                     if (busy || currentModel == null) return@GlassPill
                                     busy = true
                                     scope.launch {
-                                        val ok = saveImageToGallery(context, currentModel, currentTitle)
-                                        busy = false
+                                        val ok = try {
+                                            saveImageToGallery(context, currentModel, currentTitle)
+                                        } finally {
+                                            busy = false
+                                        }
                                         Toast.makeText(context, if (ok) savedMsg else saveFailedMsg, Toast.LENGTH_SHORT).show()
                                     }
                                 },
@@ -321,8 +325,11 @@ fun FullscreenImageViewer(
                                     if (busy || currentModel == null) return@GlassPill
                                     busy = true
                                     scope.launch {
-                                        val ok = shareImage(context, currentModel, currentTitle, shareTitle)
-                                        busy = false
+                                        val ok = try {
+                                            shareImage(context, currentModel, currentTitle, shareTitle)
+                                        } finally {
+                                            busy = false
+                                        }
                                         if (!ok) {
                                             Toast.makeText(context, shareFailedMsg, Toast.LENGTH_SHORT).show()
                                         }
@@ -355,11 +362,11 @@ fun FullscreenImageViewer(
     }
 }
 
-private fun resolveImageSize(context: Context, model: Any): Pair<Int, Int>? {
+private suspend fun resolveImageSize(context: Context, model: Any): Pair<Int, Int>? = withContext(Dispatchers.IO) {
     if (model is File && model.exists()) {
         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(model.absolutePath, opts)
-        if (opts.outWidth > 0 && opts.outHeight > 0) return opts.outWidth to opts.outHeight
+        if (opts.outWidth > 0 && opts.outHeight > 0) return@withContext opts.outWidth to opts.outHeight
     }
     if (model is Uri) {
         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -368,15 +375,14 @@ private fun resolveImageSize(context: Context, model: Any): Pair<Int, Int>? {
                 BitmapFactory.decodeStream(it, null, opts)
             }
         }
-        if (opts.outWidth > 0 && opts.outHeight > 0) return opts.outWidth to opts.outHeight
+        if (opts.outWidth > 0 && opts.outHeight > 0) return@withContext opts.outWidth to opts.outHeight
     }
-    return runCatching {
+    runCatching {
         val loader = SingletonImageLoader.get(context)
         val req = ImageRequest.Builder(context)
             .data(model)
-            .allowHardware(false)
             .build()
-        val result = kotlinx.coroutines.runBlocking { loader.execute(req) }
+        val result = loader.execute(req)
         if (result is SuccessResult) {
             val w = result.image.width
             val h = result.image.height
@@ -410,7 +416,7 @@ private fun sanitizeFileName(raw: String): String {
     return (cleaned.ifBlank { "yomu_image" }).take(60)
 }
 
-private suspend fun saveImageToGallery(context: Context, model: Any, title: String): Boolean =
+suspend fun saveImageToGallery(context: Context, model: Any, title: String): Boolean =
     withContext(Dispatchers.IO) {
         val bitmap = loadBitmap(context, model) ?: return@withContext false
         val name = "${sanitizeFileName(title)}_${System.currentTimeMillis()}.png"
@@ -443,7 +449,7 @@ private suspend fun saveImageToGallery(context: Context, model: Any, title: Stri
         }.getOrDefault(false)
     }
 
-private suspend fun shareImage(context: Context, model: Any, title: String, chooserTitle: String): Boolean =
+suspend fun shareImage(context: Context, model: Any, title: String, chooserTitle: String): Boolean =
     withContext(Dispatchers.IO) {
         val bitmap = loadBitmap(context, model) ?: return@withContext false
         val file = runCatching {

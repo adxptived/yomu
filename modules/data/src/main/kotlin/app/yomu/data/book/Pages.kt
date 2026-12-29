@@ -9,13 +9,18 @@ import app.yomu.data.backup.BookFileSync
 import app.yomu.domain.model.Book
 import app.yomu.domain.model.BookFormat
 import app.yomu.domain.reader.ImageSize
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.Closeable
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /** Concurrent reader sessions can share a cache directory, but never a file being written. */
 private inline fun File.publishPage(write: (File) -> Unit) {
@@ -42,6 +47,10 @@ interface PageSource : Closeable {
     suspend fun previewFile(index: Int): File? = null
     /** Non-suspending fast path returning an already-cached local page file for frame-0 rendering. */
     fun peekFile(index: Int): File? = null
+    /** Non-suspending fast path returning an already-known image size for frame-0 sizing without double decode. */
+    fun peekSize(index: Int): ImageSize? = null
+    /** Evicts only a derived/cached copy of page [index] on retry; never deletes a user or downloaded source file. */
+    fun invalidate(index: Int) = Unit
 
     /**
      * Pixel size of page [index] when it can be read without fetching the page; null when the page is not available
@@ -78,7 +87,12 @@ class ArchivePageSource(
     private val cacheDir: File,
     private val folderProofs: List<FolderPageProof>? = null,
 ) : PageSource {
-    private val lock = Mutex()
+    // Plain folders without sync proofs can serve their files directly without copying into cacheDir.
+    private val directDir: DirContainer? = if (folderProofs == null) container as? DirContainer else null
+    // ZipFile uses positional FileChannel reads (thread-safe); RAR/7z/TAR/SAF containers serialize reads.
+    private val concurrentContainer: Boolean = container is ZipContainer || container is DirContainer
+    private val containerLock = Mutex()
+    private val pageLocks = Array(64) { Mutex() }
     private val sizes = java.util.concurrent.ConcurrentHashMap<Int, ImageSize>()
     override val count: Int get() = pages.size
     override fun name(index: Int): String = pages[index]
@@ -90,8 +104,24 @@ class ArchivePageSource(
         return File(cacheDir, "%05d.%s".format(index, ext))
     }
 
-    override fun peekFile(index: Int): File? =
-        if (index in pages.indices) pageFile(index).takeIf { it.isFile && it.length() > 0 } else null
+    override fun peekFile(index: Int): File? {
+        if (index !in pages.indices) return null
+        directDir?.let { dir ->
+            return dir.directFile(pages[index])?.takeIf { it.isFile && it.length() > 0 }
+        }
+        return pageFile(index).takeIf { it.isFile && it.length() > 0 }
+    }
+
+    override fun peekSize(index: Int): ImageSize? = sizes[index]
+
+    override fun invalidate(index: Int) {
+        if (index !in pages.indices) return
+        sizes.remove(index)
+        // Never delete the original file in a direct folder or downloaded chapter directory.
+        if (directDir == null) {
+            runCatching { pageFile(index).delete() }
+        }
+    }
 
     /**
      * Reads the image header straight from the archive, so the split decision does not have to unpack every page.
@@ -100,14 +130,16 @@ class ArchivePageSource(
      */
     override suspend fun size(index: Int): ImageSize? = withContext(Dispatchers.IO) {
         sizes[index]?.let { return@withContext it }
-        val existing = pageFile(index).takeIf { it.isFile && it.length() > 0 }
+        val existing = peekFile(index)
         if (existing != null) {
             return@withContext readImageSizeWithExif(existing)?.also { sizes[index] = it }
         }
         val measured = if (container is RarContainer || container is SevenZContainer || container is TarContainer) {
             runCatching { readImageSizeWithExif(file(index)) }.getOrNull()
+        } else if (concurrentContainer) {
+            runCatching { container.open(pages[index])?.use { input -> bounds(input) } }.getOrNull()
         } else {
-            lock.withLock {
+            containerLock.withLock {
                 runCatching { container.open(pages[index])?.use { input -> bounds(input) } }.getOrNull()
             }
         }
@@ -117,24 +149,35 @@ class ArchivePageSource(
 
     override suspend fun file(index: Int): File = withContext(Dispatchers.IO) {
         val name = pages[index]
+        directDir?.let { dir ->
+            return@withContext dir.directFile(name)?.takeIf { it.isFile } ?: error("Missing page $name")
+        }
         val out = pageFile(index)
-        if (out.exists() && out.length() > 0) return@withContext out
-        lock.withLock {
-            if (!(out.exists() && out.length() > 0)) {
-                out.publishPage { tmp ->
-                    (container.open(name) ?: error("Missing page $name")).use { input ->
-                        tmp.outputStream().use { output ->
-                            val proof = folderProofs?.get(index)
-                            if (proof == null) input.copyTo(output) else BookFileSync.copyVerified(input, output, proof.sha256, proof.size)
+        if (out.isFile && out.length() > 0) return@withContext out
+        pageLocks[index and (pageLocks.size - 1)].withLock {
+            if (!(out.isFile && out.length() > 0)) {
+                val extract: suspend () -> Unit = {
+                    out.publishPage { tmp ->
+                        (container.open(name) ?: error("Missing page $name")).use { input ->
+                            tmp.outputStream().use { output ->
+                                val proof = folderProofs?.get(index)
+                                if (proof == null) input.copyTo(output, bufferSize = COPY_BUFFER_BYTES)
+                                else BookFileSync.copyVerified(input, output, proof.sha256, proof.size)
+                            }
                         }
                     }
                 }
+                if (concurrentContainer) extract() else containerLock.withLock { extract() }
             }
         }
         out
     }
 
     override fun close() = container.close()
+
+    private companion object {
+        const val COPY_BUFFER_BYTES = 64 * 1024
+    }
 }
 
 class PdfPageSource(private val pdf: PdfSource, private val width: Int, private val cacheDir: File, private val crop: RectF? = null) : PageSource {
@@ -144,6 +187,14 @@ class PdfPageSource(private val pdf: PdfSource, private val width: Int, private 
     override fun name(index: Int): String = "${index + 1}"
     override fun peekFile(index: Int): File? =
         if (index in 0 until count) File(cacheDir, "p%05d_%d.jpg".format(index, width)).takeIf { it.isFile && it.length() > 0 } else null
+
+    override fun peekSize(index: Int): ImageSize? = sizes[index]
+
+    override fun invalidate(index: Int) {
+        if (index in 0 until count) {
+            runCatching { File(cacheDir, "p%05d_%d.jpg".format(index, width)).delete() }
+        }
+    }
 
     /** The page's aspect ratio at the width it is rendered with; pdfium knows it without rendering. */
     override suspend fun size(index: Int): ImageSize? = sizes[index] ?: runCatching {
@@ -176,24 +227,43 @@ class PdfPageSource(private val pdf: PdfSource, private val width: Int, private 
 object PageSources {
     private const val MAX_CACHE_BYTES = 250L * 1024 * 1024
     private const val MIN_KEEP_DIRS = 6
+    private const val PRUNE_COOLDOWN_MS = 15_000L
+
+    private val pruneScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val pruning = AtomicBoolean(false)
+    private val lastPruneMs = AtomicLong(0L)
 
     private fun dirSize(dir: File): Long =
         dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
-    fun cacheDirFor(context: Context, key: String): File = File(context.cacheDir, "pages/$key").also { dir ->
-        dir.mkdirs()
-        dir.setLastModified(System.currentTimeMillis())
-        // Size-bounded LRU (250 MiB) while keeping at least the most recent chapters/books so online windows
-        // (N-1, N, N+1) and recently opened local comics never evict each other mid-read.
-        val siblings = dir.parentFile?.listFiles()?.filter { it != dir && it.isDirectory }
+    internal fun pruneCacheRoot(parent: File, keepDir: File) {
+        val siblings = parent.listFiles()?.filter { it != keepDir && it.isDirectory }
             ?.sortedByDescending { it.lastModified() }.orEmpty()
-        var totalBytes = dirSize(dir)
+        var totalBytes = if (keepDir.isDirectory) dirSize(keepDir) else 0L
         siblings.forEachIndexed { idx, other ->
             val sz = dirSize(other)
             if (idx >= MIN_KEEP_DIRS && totalBytes + sz > MAX_CACHE_BYTES) {
                 other.deleteRecursively()
             } else {
                 totalBytes += sz
+            }
+        }
+    }
+
+    fun cacheDirFor(context: Context, key: String): File = File(context.cacheDir, "pages/$key").also { dir ->
+        dir.mkdirs()
+        val now = System.currentTimeMillis()
+        dir.setLastModified(now)
+        // Run size-bounded LRU eviction asynchronously so opening a book or chapter never stalls on walkTopDown().
+        val parent = dir.parentFile ?: return@also
+        if (now - lastPruneMs.get() >= PRUNE_COOLDOWN_MS && pruning.compareAndSet(false, true)) {
+            lastPruneMs.set(now)
+            pruneScope.launch {
+                try {
+                    pruneCacheRoot(parent, dir)
+                } finally {
+                    pruning.set(false)
+                }
             }
         }
     }
@@ -250,7 +320,8 @@ object PageSources {
                     if (folderProofs != null && (book.format != BookFormat.FOLDER || entries != folderProofs.map { it.path })) {
                         throw java.io.IOException("Image folder changed while opening; synchronize before reading")
                     }
-                    if (book.format == BookFormat.FOLDER) {
+                    // Direct DirContainer reads live files without copying into cacheDir; only SAF or verified folders use cacheDir.
+                    if (book.format == BookFormat.FOLDER && (c !is DirContainer || folderProofs != null)) {
                         val stamp = buildString {
                             append(entries.size)
                             entries.forEach { entry -> append('|').append(entry).append(':').append(c.size(entry)) }

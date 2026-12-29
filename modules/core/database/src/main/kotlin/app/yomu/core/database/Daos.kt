@@ -56,6 +56,9 @@ interface BookDao {
     @Query("SELECT * FROM books WHERE uri = :uri LIMIT 1")
     suspend fun byUri(uri: String): BookEntity?
 
+    @Query("SELECT id FROM books WHERE LOWER(TRIM(title)) = :cleanTitle LIMIT 1")
+    suspend fun findIdByTitle(cleanTitle: String): Long?
+
     @Query("UPDATE books SET uri = :uri, isLinked = :isLinked WHERE id = :id")
     suspend fun setUri(id: Long, uri: String, isLinked: Boolean)
 
@@ -822,6 +825,10 @@ interface CatalogDao {
     @Query("UPDATE chapters SET read = :read, bookmarked = :bookmarked, lastPageRead = :page WHERE id = :id")
     suspend fun setChapterState(id: Long, read: Boolean, bookmarked: Boolean, page: Int)
 
+    /** Migration with history: also carries the reading timestamp so History preserves migrated entries. */
+    @Query("UPDATE chapters SET read = :read, bookmarked = :bookmarked, lastPageRead = :page, lastReadAt = COALESCE(:lastReadAt, lastReadAt) WHERE id = :id")
+    suspend fun setChapterStateWithHistory(id: Long, read: Boolean, bookmarked: Boolean, page: Int, lastReadAt: Long?)
+
     @Query("UPDATE chapters SET downloaded = :downloaded, localPath = :path WHERE id = :id")
     suspend fun setDownloaded(id: Long, downloaded: Boolean, path: String?): Int
 
@@ -945,6 +952,12 @@ interface DownloadDao {
 
     @Query("SELECT * FROM downloads WHERE status IN (:statuses)")
     suspend fun withStatus(statuses: Collection<String>): List<DownloadTaskEntity>
+
+    @Query("SELECT * FROM downloads WHERE itemId = :entryId AND kind = 'BOOK' ORDER BY id DESC LIMIT 5")
+    fun observeBookTasksForEntry(entryId: Long): Flow<List<DownloadTaskEntity>>
+
+    @Query("SELECT * FROM downloads WHERE itemId = :entryId AND kind = 'BOOK' AND status = 'DONE' AND destPath IS NOT NULL ORDER BY id DESC LIMIT 5")
+    suspend fun doneBookTasksForEntry(entryId: Long): List<DownloadTaskEntity>
 
     @Query("SELECT * FROM downloads WHERE kind = 'BOOK' AND url = :url AND status = 'FAILED' LIMIT 1")
     suspend fun failedForUrl(url: String): DownloadTaskEntity?

@@ -21,7 +21,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 
-class AnnotationRepositoryImpl(private val db: YomuDatabase) : AnnotationRepository {
+class AnnotationRepositoryImpl(
+    private val db: YomuDatabase,
+    private val trash: app.yomu.data.backup.TrashStore? = null,
+) : AnnotationRepository {
     suspend fun <T> importTransaction(block: suspend () -> T): T = db.withTransaction { block() }
 
     /** Called inside importTransaction. Keep only the current batch of duplicate keys in memory. */
@@ -64,6 +67,7 @@ class AnnotationRepositoryImpl(private val db: YomuDatabase) : AnnotationReposit
     suspend fun getHighlight(id: Long): Highlight? = dao.highlight(id)?.toDomain()
 
     override suspend fun deleteHighlight(id: Long) {
+        trash?.let { store -> dao.highlight(id)?.let(store::recordHighlight) }
         dao.deleteNotesOfHighlight(id)
         dao.deleteHighlight(id)
     }
@@ -73,14 +77,20 @@ class AnnotationRepositoryImpl(private val db: YomuDatabase) : AnnotationReposit
         return if (note.id == 0L) dao.insertNote(e) else e.id.also { dao.updateNote(e) }
     }
 
-    override suspend fun deleteNote(id: Long) = dao.deleteNote(id)
+    override suspend fun deleteNote(id: Long) {
+        trash?.let { store -> dao.note(id)?.let(store::recordNote) }
+        dao.deleteNote(id)
+    }
 
     override suspend fun saveBookmark(bookmark: Bookmark): Long {
         val e = bookmark.toEntity()
         return if (bookmark.id == 0L) dao.insertBookmark(e) else e.id.also { dao.updateBookmark(e) }
     }
 
-    override suspend fun deleteBookmark(id: Long) = dao.deleteBookmark(id)
+    override suspend fun deleteBookmark(id: Long) {
+        trash?.let { store -> dao.bookmark(id)?.let(store::recordBookmark) }
+        dao.deleteBookmark(id)
+    }
 
     override suspend fun bookAnnotations(bookId: Long): BookAnnotations? {
         val book = db.books().get(bookId) ?: return null

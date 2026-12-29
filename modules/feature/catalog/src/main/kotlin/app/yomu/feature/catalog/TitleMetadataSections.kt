@@ -1,7 +1,18 @@
 package app.yomu.feature.catalog
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.LinkOff
+import androidx.compose.material.icons.outlined.LiveTv
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.text.font.FontWeight
+import app.yomu.core.ui.R as CoreR
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.core.Animatable
@@ -56,6 +67,13 @@ import app.yomu.domain.model.TrackerTitleDetails
 
 private const val SECTION_PREVIEW_COUNT = 4
 
+private fun formatCompactCount(count: Int): String = when {
+    count >= 1_000_000 -> String.format(java.util.Locale.US, "%.1fM", count / 1_000_000f)
+    count >= 10_000 -> String.format(java.util.Locale.US, "%.1fK", count / 1_000f)
+    count >= 1_000 -> String.format(java.util.Locale.US, "%.1fK", count / 1_000f)
+    else -> count.toString()
+}
+
 @Composable
 internal fun MetadataSummaryCard(
     meta: ExternalMetadata,
@@ -71,8 +89,8 @@ internal fun MetadataSummaryCard(
             .padding(horizontal = Dimens.l, vertical = Dimens.xs),
     ) {
         Column(
-            modifier = Modifier.padding(Dimens.l),
-            verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+            modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.m),
+            verticalArrangement = Arrangement.spacedBy(Dimens.s),
         ) {
             val colors = MaterialTheme.colorScheme
             val subtitle = listOfNotNull(
@@ -92,22 +110,28 @@ internal fun MetadataSummaryCard(
                     modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.labelLarge,
                     color = colors.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 details?.score?.let { score ->
-                    Surface(shape = CircleShape, color = colors.primary.copy(alpha = 0.12f), contentColor = colors.primary) {
+                    Surface(
+                        shape = CircleShape,
+                        color = colors.primary.copy(alpha = 0.14f),
+                        contentColor = colors.primary,
+                    ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = Dimens.s, vertical = Dimens.xs),
+                            modifier = Modifier.padding(horizontal = Dimens.s, vertical = 3.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Icon(YomuStar, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Text("${score.toInt()}%", style = MaterialTheme.typography.labelLarge)
+                            Icon(YomuStar, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Text("${score.toInt()}%", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
                 if (onOpenTrackerPage != null) {
                     GlassIconButton(onClick = onOpenTrackerPage) {
-                        Icon(Icons.AutoMirrored.Outlined.OpenInNew, stringResource(R.string.tracker_page_open))
+                        Icon(Icons.AutoMirrored.Outlined.OpenInNew, stringResource(R.string.tracker_page_open), Modifier.size(18.dp))
                     }
                 }
             }
@@ -115,28 +139,151 @@ internal fun MetadataSummaryCard(
                 horizontalArrangement = Arrangement.spacedBy(Dimens.m),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CoverImage(details?.coverUrl ?: meta.coverUrl, meta.title, Modifier.width(52.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
-                    Text(meta.title, style = MaterialTheme.typography.titleMedium)
+                CoverImage(
+                    details?.coverUrl ?: meta.coverUrl,
+                    meta.title,
+                    Modifier.width(50.dp),
+                    placeholderStyle = app.yomu.core.ui.components.CoverPlaceholderStyle.MANGA,
+                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        meta.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     meta.altTitle?.takeIf { it.isNotBlank() && it != meta.title }?.let {
-                        Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                     if (subtitle.isNotBlank()) {
-                        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        Text(
+                            subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    val volCh = listOfNotNull(
+                        details?.volumes?.let { stringResource(CoreR.string.tracker_volumes_count, it) },
+                        details?.chapters?.let { stringResource(CoreR.string.tracker_chapters_count, it) },
+                    ).joinToString(" · ")
+                    val pop = details?.popularity
+                    val fav = details?.favourites
+                    if (volCh.isNotBlank() || pop != null || fav != null) {
+                        androidx.compose.foundation.layout.FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            if (volCh.isNotBlank()) {
+                                Text(volCh, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                            }
+                            if (pop != null) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    Icon(Icons.Outlined.Groups, null, Modifier.size(13.dp), tint = colors.onSurfaceVariant)
+                                    Text(formatCompactCount(pop), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                                }
+                            }
+                            if (fav != null) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    Icon(Icons.Outlined.FavoriteBorder, null, Modifier.size(13.dp), tint = colors.primary)
+                                    Text(formatCompactCount(fav), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                                }
+                            }
+                        }
                     }
                 }
             }
-            if (onChange != null) {
-                GlassActionRow(
-                    secondary = { MetadataResetButton(onReset, title = meta.title, provider = meta.provider, labeled = true) },
-                    primary = {
-                        GlassButton(onClick = onChange, accent = true) {
-                            Text(stringResource(R.string.metadata_change))
+            val animeList = details?.relatedAnime.orEmpty()
+            if (animeList.isNotEmpty()) {
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
+                Column(verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(Icons.Outlined.LiveTv, null, Modifier.size(15.dp), tint = colors.primary)
+                        Text(
+                            stringResource(CoreR.string.tracker_related_anime),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.onSurface,
+                        )
+                    }
+                    androidx.compose.foundation.layout.FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+                        verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+                    ) {
+                        animeList.take(4).forEach { anime ->
+                            Surface(
+                                onClick = { app.yomu.core.common.Share.openUrl(ctx, anime.url) },
+                                shape = MaterialTheme.shapes.small,
+                                color = colors.surfaceContainerHigh,
+                                border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f)),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(Icons.Outlined.PlayArrow, null, Modifier.size(14.dp), tint = colors.primary)
+                                    Text(
+                                        anime.title,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colors.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    Icon(
+                                        Icons.AutoMirrored.Outlined.OpenInNew,
+                                        contentDescription = stringResource(R.string.tracker_page_open),
+                                        modifier = Modifier.size(13.dp),
+                                        tint = colors.primary.copy(alpha = 0.85f),
+                                    )
+                                }
+                            }
                         }
-                    },
-                )
-            } else {
-                MetadataResetButton(onReset, title = meta.title, provider = meta.provider, labeled = true)
+                    }
+                }
+            }
+            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                app.yomu.core.ui.components.YomuTextButton(onClick = onReset) {
+                    Icon(Icons.Outlined.LinkOff, null, Modifier.size(16.dp).padding(end = 2.dp), tint = colors.onSurfaceVariant)
+                    Text(
+                        stringResource(R.string.metadata_unlink),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+                if (onChange != null) {
+                    app.yomu.core.ui.components.YomuTextButton(onClick = onChange) {
+                        Icon(Icons.Outlined.SwapHoriz, null, Modifier.size(16.dp).padding(end = 2.dp), tint = colors.primary)
+                        Text(
+                            stringResource(R.string.metadata_change),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.primary,
+                        )
+                    }
+                }
             }
         }
     }
@@ -149,6 +296,8 @@ internal fun TitlePeopleSection(
     onMore: () -> Unit,
     onRetry: () -> Unit,
     onLoadMore: () -> Unit,
+    isStaff: Boolean = false,
+    onFindInSources: ((String) -> Unit)? = null,
 ) {
     if (state == null) return
     val ready = state as? TrackerSectionState.Ready
@@ -173,6 +322,8 @@ internal fun TitlePeopleSection(
             state = state,
             onRetry = onRetry,
             onLoadMore = onLoadMore,
+            isStaff = isStaff,
+            onFindInSources = onFindInSources,
         )
     }
 }
@@ -200,16 +351,17 @@ internal fun TitleRelatedSection(
             .padding(top = Dimens.s),
         verticalArrangement = Arrangement.spacedBy(Dimens.xs),
     ) {
+        val uniqueRelated = remember(related) { related.distinctBy { it.relation to it.id } }
         YomuSectionHeader(
             title = stringResource(R.string.metadata_related),
-            count = related.size,
+            count = uniqueRelated.size,
         )
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = Dimens.l),
             horizontalArrangement = Arrangement.spacedBy(Dimens.s),
         ) {
-            items(related, key = { "${it.relation}:${it.id}" }) { item ->
+            items(uniqueRelated, key = { "${it.relation}:${it.id}" }) { item ->
                 YomuCompactCard(
                     onClick = { onFindInSources(item) },
                     modifier = Modifier.width(124.dp),
@@ -221,6 +373,7 @@ internal fun TitleRelatedSection(
                         CoverImage(
                             model = item.coverUrl,
                             title = item.title,
+                            placeholderStyle = app.yomu.core.ui.components.CoverPlaceholderStyle.MANGA,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .aspectRatio(2f / 3f)

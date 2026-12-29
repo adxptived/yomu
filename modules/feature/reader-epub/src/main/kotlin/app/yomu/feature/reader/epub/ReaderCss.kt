@@ -30,8 +30,11 @@ object ReaderCss {
     }
 
     fun build(s: TextReaderSettings, customFonts: List<File>, accent: Long): String = buildString {
-        customFonts.forEach { f ->
-            append("@font-face{font-family:\"yomu-${f.name.hashCode()}\";src:url('/__fonts/${f.name}');}\n")
+        // Emit @font-face only for the active custom font instead of declaring every installed font file.
+        if (s.fontFamily !in BUILT_IN_FONTS && s.fontFamily.isNotBlank()) {
+            customFonts.firstOrNull { it.name == s.fontFamily }?.let { f ->
+                append("@font-face{font-family:\"yomu-${f.name.hashCode()}\";src:url('/__fonts/${f.name}');font-display:swap;}\n")
+            }
         }
         val dark = isDark(s)
         append(":root{--yomu-accent:${hex(accent)};--yomu-blend:${if (dark) "screen" else "multiply"};}\n")

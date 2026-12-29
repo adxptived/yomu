@@ -11,6 +11,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import app.yomu.core.ui.components.TabSwipeState
+import app.yomu.core.ui.components.rememberTabSwipeState
+import app.yomu.core.ui.components.tabSwipeContainer
+import app.yomu.core.ui.components.tabSwipeOffset
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -65,6 +69,7 @@ internal fun rememberCatalogHeader(key: Any?): CatalogHeaderState = rememberColl
 
 private class TabSwipe(val activeTab: CatalogTab, val onSwipeDelta: (Int) -> Unit)
 private val LocalTabSwipe = compositionLocalOf<TabSwipe?> { null }
+private val LocalCatalogTabSwipeState = compositionLocalOf<TabSwipeState?> { null }
 
 @Composable
 internal fun CatalogGestureBox(
@@ -76,32 +81,38 @@ internal fun CatalogGestureBox(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val currentSelect by rememberUpdatedState(onSelectTab)
-    val swipe = remember(activeTab) {
-        TabSwipe(activeTab) { delta ->
-            val targetIdx = (activeTab.ordinal + delta).coerceIn(0, CatalogTab.entries.lastIndex)
-            val target = CatalogTab.entries[targetIdx]
+    val swipeState = rememberTabSwipeState(
+        tabIndex = activeTab.ordinal,
+        tabCount = CatalogTab.entries.size,
+        enabled = enabled,
+        onSelectTab = { idx ->
+            val target = CatalogTab.entries[idx.coerceIn(0, CatalogTab.entries.lastIndex)]
             if (target != activeTab) currentSelect(target)
+        },
+    )
+    val swipe = remember(activeTab, swipeState) {
+        TabSwipe(activeTab) { delta ->
+            swipeState.switchTo(activeTab.ordinal + delta)
         }
     }
-    CompositionLocalProvider(LocalTabSwipe provides swipe.takeIf { enabled }) {
-        val base = modifier.nestedScroll(header)
+    CompositionLocalProvider(
+        LocalTabSwipe provides swipe.takeIf { enabled },
+        LocalCatalogTabSwipeState provides swipeState.takeIf { enabled },
+    ) {
+        val base = modifier.nestedScroll(header).tabSwipeContainer(swipeState)
         Box(
-            if (enabled) base.catalogTabSwipe(activeTab, swipe.onSwipeDelta) else base,
+            base,
             content = content,
         )
     }
 }
 
-// Place inside the card's clickable so nested buttons get the down event first.
-// A plain cover with no child controls can also opt in outside its own clickable.
+// Retained as a no-op hook: full-surface swipe is now handled centrally by tabSwipeContainer + NestedScrollConnection.
 @Composable
 internal fun Modifier.catalogCardSwipe(
-    shelf: ScrollableState? = null,
-    plainCover: Boolean = false,
-): Modifier {
-    val swipe = LocalTabSwipe.current ?: return this
-    return catalogTabSwipe(swipe.activeTab, swipe.onSwipeDelta, allowConsumed = plainCover, card = true, shelf = shelf)
-}
+    @Suppress("UNUSED_PARAMETER") shelf: ScrollableState? = null,
+    @Suppress("UNUSED_PARAMETER") plainCover: Boolean = false,
+): Modifier = this
 
 @Composable
 private fun Modifier.catalogTabSwipe(
@@ -184,20 +195,7 @@ internal fun CatalogHeaderRows(
     // during layout so typing state and menus aren't recomposed on every frame.
     Box(Modifier.fillMaxWidth()) {
         if (showTabs) {
-            val tabGestures = if (swipeEnabled) {
-                Modifier.catalogTabSwipe(
-                    activeTab = activeTab,
-                    onSwipeDelta = { delta ->
-                        val targetIdx = (activeTab.ordinal + delta).coerceIn(0, CatalogTab.entries.lastIndex)
-                        val target = CatalogTab.entries[targetIdx]
-                        if (target != activeTab) onSelectTab(target)
-                    },
-                    allowConsumed = true,
-                )
-            } else {
-                Modifier
-            }
-            Box(tabGestures.graphicsLayer {
+            Box(Modifier.graphicsLayer {
                 val fade = (searchPhase() * 3.2f).coerceIn(0f, 1f)
                 alpha = 1f - fade
                 translationY = -6.dp.toPx() * fade
@@ -246,31 +244,18 @@ internal fun CatalogTabTransition(
     discover: @Composable () -> Unit,
     recommendations: @Composable () -> Unit,
 ) {
-    val reduceMotion = LocalReduceMotion.current
-    AnimatedContent(
-        targetState = activeTab,
-        modifier = Modifier.fillMaxSize(),
-        transitionSpec = {
-            if (reduceMotion) {
-                EnterTransition.None togetherWith ExitTransition.None
-            } else {
-                fadeIn(tween(YomuMotion.TAB_FADE_MS, easing = YomuMotion.ScreenEase)) togetherWith
-                    fadeOut(tween(YomuMotion.TAB_FADE_MS, easing = YomuMotion.ScreenEase))
-            }
-        },
-        label = "catalog-tabs",
-    ) { tab ->
-        val page = if (tab == activeTab) Modifier else Modifier.clearAndSetSemantics {}.pointerInput(Unit) {
-            awaitPointerEventScope {
-                while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
-            }
-        }
-        Box(page.fillMaxSize()) {
-            when (tab) {
-                CatalogTab.DISCOVER -> discover()
-                CatalogTab.SOURCES -> sources()
-                CatalogTab.RECOMMENDATIONS -> recommendations()
-            }
+    val swipeState = LocalCatalogTabSwipeState.current
+    val slideModifier = if (swipeState != null) {
+        Modifier.fillMaxSize().tabSwipeOffset(swipeState)
+    } else {
+        Modifier.fillMaxSize()
+    }
+    // Single active tree + render-layer translation avoids composing two heavy LazyColumns simultaneously.
+    Box(slideModifier) {
+        when (activeTab) {
+            CatalogTab.DISCOVER -> discover()
+            CatalogTab.SOURCES -> sources()
+            CatalogTab.RECOMMENDATIONS -> recommendations()
         }
     }
 }

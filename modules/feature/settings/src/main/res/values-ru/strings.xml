@@ -690,6 +690,7 @@
     <string name="set_update_size">Размер загрузки: %1$s</string>
     <string name="set_update_debug_note">Это отладочная сборка: релиз установится рядом с ней отдельным приложением, со своей библиотекой.</string>
     <string name="set_update_allow_note">Android один раз попросит разрешить установку приложений из Yomu.</string>
+    <string name="set_update_open_install_settings">Разрешить установку</string>
     <string name="set_update_download">Скачать и установить</string>
     <string name="set_update_open_page">Открыть страницу релиза</string>
     <string name="set_update_page">На GitHub</string>
