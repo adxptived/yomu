@@ -289,13 +289,14 @@ internal fun RecommendationsTabContent(
         }
     }
 
+    val resources = androidx.compose.ui.platform.LocalResources.current
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
                 is RecommendationSnackbarEvent.WorkHidden -> {
                     val result = snackbar.showSnackbar(
-                        message = context.getString(R.string.rec_hidden_toast, event.title),
-                        actionLabel = context.getString(R.string.rec_undo),
+                        message = resources.getString(R.string.rec_hidden_toast, event.title),
+                        actionLabel = resources.getString(R.string.rec_undo),
                         duration = SnackbarDuration.Short,
                     )
                     if (result == SnackbarResult.ActionPerformed) {
@@ -304,21 +305,21 @@ internal fun RecommendationsTabContent(
                 }
                 is RecommendationSnackbarEvent.Bookmarked -> {
                     snackbar.showSnackbar(
-                        message = context.getString(R.string.rec_bookmarked_toast, event.title),
+                        message = resources.getString(R.string.rec_bookmarked_toast, event.title),
                         duration = SnackbarDuration.Short,
                     )
                 }
                 is RecommendationSnackbarEvent.AnchorUpdated -> {
                     val msg = if (event.anchored) {
-                        context.getString(R.string.rec_anchor_added_toast, event.title)
+                        resources.getString(R.string.rec_anchor_added_toast, event.title)
                     } else {
-                        context.getString(R.string.rec_anchor_removed_toast, event.title)
+                        resources.getString(R.string.rec_anchor_removed_toast, event.title)
                     }
                     snackbar.showSnackbar(message = msg, duration = SnackbarDuration.Short)
                 }
                 is RecommendationSnackbarEvent.TagHidden -> {
                     snackbar.showSnackbar(
-                        message = context.getString(
+                        message = resources.getString(
                             R.string.rec_tag_hidden_toast,
                             GenreMatcher.displayName(event.tagKey, russian),
                         ),

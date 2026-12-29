@@ -70,6 +70,12 @@ def main():
             if reader and any(node.get("selected") == "true" and node.get("text") == "Library"
                               for node in root.iter("node")):
                 continue
+            if reader and any(node.get("text") == "WebView is not available" for node in root.iter("node")):
+                retry = next((n for n in root.iter("node") if n.get("text") == "Retry"), None)
+                if retry is not None:
+                    tap(retry)
+                    time.sleep(3)
+                continue
             for node in reversed(list(root.iter("node"))):
                 if node.get("package") != PACKAGE:
                     continue

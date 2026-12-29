@@ -436,11 +436,12 @@ internal fun ErrorLogSection(vm: SettingsViewModel, topInset: Dp = 0.dp) {
                 }
             },
             confirmButton = {
+                val copiedLabel = stringResource(CoreR.string.copied)
                 Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
                     YomuTextButton(onClick = {
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
                         cm?.setPrimaryClip(android.content.ClipData.newPlainText("Yomu log", sanitized))
-                        android.widget.Toast.makeText(context, context.getString(CoreR.string.copied), android.widget.Toast.LENGTH_SHORT).show()
+                        android.widget.Toast.makeText(context, copiedLabel, android.widget.Toast.LENGTH_SHORT).show()
                     }) { Text(stringResource(CoreR.string.copy)) }
                     GlassButton(accent = true, onClick = { shareLogs(context, listOf(f)) }) { Text(stringResource(CoreR.string.share)) }
                 }

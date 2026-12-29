@@ -288,7 +288,7 @@
     <string name="download">Télécharger</string>
     <string name="download_queued">En file</string>
     <string name="delete_download">Supprimer le fichier téléchargé</string>
-    <plurals name="download_next">
+    <plurals name="download_next" xmlns:tools="http://schemas.android.com/tools" tools:ignore="ImpliedQuantity">
         <item quantity="one">Chapitre suivant</item>
         <item quantity="other">%d chapitres suivants</item>
     </plurals>

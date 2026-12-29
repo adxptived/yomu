@@ -10,7 +10,7 @@
     <string name="set_never">Jamais</string>
     <string name="set_custom">Personnalisé</string>
     <string name="set_minutes">%1$d min</string>
-    <plurals name="set_every_hours">
+    <plurals name="set_every_hours" xmlns:tools="http://schemas.android.com/tools" tools:ignore="ImpliedQuantity">
         <item quantity="one">Toutes les heures</item>
         <item quantity="other">Toutes les %d heures</item>
     </plurals>

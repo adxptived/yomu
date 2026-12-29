@@ -1193,6 +1193,7 @@ internal fun ColumnScope.TranslationSection(vm: SettingsViewModel, links: Settin
     }
     when (engine) {
         "deepl" -> SettingsCard {
+            val resources = androidx.compose.ui.platform.LocalResources.current
             SecretPrefRow(vm, s.deeplKey, R.string.set_deepl_key)
             PreferenceItem(
                 stringResource(R.string.set_deepl_usage),
@@ -1200,8 +1201,8 @@ internal fun ColumnScope.TranslationSection(vm: SettingsViewModel, links: Settin
                 onClick = {
                     scope.launch {
                         val u = translationService.fetchDeepLUsage()
-                        deeplUsage = if (u != null) context.getString(R.string.set_deepl_usage_value, u.characterCount, u.characterLimit)
-                        else context.getString(R.string.set_translation_test_fail, "API")
+                        deeplUsage = if (u != null) resources.getString(R.string.set_deepl_usage_value, u.characterCount, u.characterLimit)
+                        else resources.getString(R.string.set_translation_test_fail, "API")
                     }
                 },
             )
@@ -1214,14 +1215,15 @@ internal fun ColumnScope.TranslationSection(vm: SettingsViewModel, links: Settin
                     scope.launch {
                         testStatus = runCatching {
                             val (ms, res) = translationService.testConnection("deepl")
-                            context.getString(R.string.set_translation_test_ok, ms, res)
-                        }.getOrElse { context.getString(R.string.set_translation_test_fail, it.message ?: it.javaClass.simpleName) }
+                            resources.getString(R.string.set_translation_test_ok, ms, res)
+                        }.getOrElse { resources.getString(R.string.set_translation_test_fail, it.message ?: it.javaClass.simpleName) }
                         testing = false
                     }
                 },
             )
         }
         "libre" -> SettingsCard {
+            val resources = androidx.compose.ui.platform.LocalResources.current
             TextPref(vm, s.libreUrl, R.string.set_libre_url)
             SecretPrefRow(vm, s.libreKey, R.string.set_libre_key)
             PreferenceItem(
@@ -1233,14 +1235,15 @@ internal fun ColumnScope.TranslationSection(vm: SettingsViewModel, links: Settin
                     scope.launch {
                         testStatus = runCatching {
                             val (ms, res) = translationService.testConnection("libre")
-                            context.getString(R.string.set_translation_test_ok, ms, res)
-                        }.getOrElse { context.getString(R.string.set_translation_test_fail, it.message ?: it.javaClass.simpleName) }
+                            resources.getString(R.string.set_translation_test_ok, ms, res)
+                        }.getOrElse { resources.getString(R.string.set_translation_test_fail, it.message ?: it.javaClass.simpleName) }
                         testing = false
                     }
                 },
             )
         }
         "llm" -> SettingsCard {
+            val resources = androidx.compose.ui.platform.LocalResources.current
             Column(Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
                 Text(stringResource(R.string.set_llm_presets), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 val presets = listOf(
@@ -1300,8 +1303,8 @@ internal fun ColumnScope.TranslationSection(vm: SettingsViewModel, links: Settin
                     scope.launch {
                         testStatus = runCatching {
                             val (ms, res) = translationService.testConnection("llm")
-                            context.getString(R.string.set_translation_test_ok, ms, res)
-                        }.getOrElse { context.getString(R.string.set_translation_test_fail, it.message ?: it.javaClass.simpleName) }
+                            resources.getString(R.string.set_translation_test_ok, ms, res)
+                        }.getOrElse { resources.getString(R.string.set_translation_test_fail, it.message ?: it.javaClass.simpleName) }
                         testing = false
                     }
                 },
