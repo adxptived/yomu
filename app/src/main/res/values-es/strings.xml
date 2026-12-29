@@ -68,7 +68,7 @@
     <string-array name="whats_new_3_0_8">
         <item>Gran mejora de rendimiento — inicio hasta un 14 % más rápido, 43 % menos memoria gráfica en pestañas, Actividad hasta un 66 % más rápida y hasta un 45 % menos RAM en segundo plano.</item>
         <item>Nuevos widgets de Tarjetas de vocabulario y Acciones rápidas para la pantalla de inicio, además de estilos de cristal, transparente y Material renovados para todos los widgets.</item>
-        <item>Lectura más rápida de EPUB, FB2, PDF y manga con historial de saltos guardado, fichas de libros más completas de varios catálogos y tarjetas interactivas de personajes.</item>
+        <item>Lectura más rápida de EPUB, FB2, PDF y manga con historial guardado, fichas de libros más completas, tarjetas de personajes y selección de capítulos arrastrando con barra de acciones flotante.</item>
         <item>Lectura sin conexión más segura con papelera de recuperación, reparación de capítulos, comprobación de la biblioteca, modo seguro y soporte para Android de 32 bits.</item>
     </string-array>
 

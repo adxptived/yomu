@@ -1,4 +1,4 @@
 - Performances : démarrage jusqu'à 14 % plus rapide, −43 % de mémoire GPU, Activité jusqu'à 66 % plus rapide et jusqu'à −45 % de RAM en arrière-plan.
 - Nouveaux widgets Cartes mémoire et Actions rapides, plus des thèmes verre et Material repensés.
-- Lecture EPUB, FB2, PDF et manga plus rapide avec historique sauvegardé, fiches livres enrichies et cartes de personnages.
+- Lecture EPUB, FB2, PDF et manga plus rapide, fiches livres enrichies, cartes de personnages et sélection de chapitres par glissement.
 - Corbeille, réparation de chapitres, mode sans échec et Android 32 bits.

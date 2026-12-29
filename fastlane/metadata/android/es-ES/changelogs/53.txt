@@ -1,4 +1,4 @@
 - Rendimiento: inicio hasta un 14 % más rápido, 43 % menos memoria GPU, Actividad hasta un 66 % más rápida y hasta un 45 % menos RAM en segundo plano.
 - Nuevos widgets de tarjetas de vocabulario y acciones rápidas, con temas renovados para todos los widgets.
-- Lectura más rápida de EPUB, FB2, PDF y manga con historial guardado, mejores fichas de libros y tarjetas de personajes.
+- Lectura más rápida de EPUB, FB2, PDF y manga, mejores fichas de libros, tarjetas de personajes y selección de capítulos arrastrando.
 - Papelera, reparación de capítulos, modo seguro y Android de 32 bits.
