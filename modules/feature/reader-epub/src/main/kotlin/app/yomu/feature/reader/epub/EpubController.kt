@@ -61,6 +61,7 @@ data class EpubProgress(
     val bookTotal: Int = 0,
     /** Viewport fraction of a scrolling whole book. Text offsets remain the persisted locator. */
     val bookScrollProgression: Float? = null,
+    val loadNonce: Int = 0,
 )
 
 /** Page starts of all chapters after a layout (whole-book mode); index = chapter. */
@@ -105,7 +106,7 @@ data class EpubSentence(val start: Int, val end: Int, val text: String)
 private data class TapRect(val id: Long = 0, val left: Float = 0f, val top: Float = 0f, val right: Float = 0f, val bottom: Float = 0f)
 
 @Serializable
-private data class ReadyInfo(val pages: Int = 1, val total: Int = 0, val starts: List<Int> = emptyList())
+private data class ReadyInfo(val pages: Int = 1, val total: Int = 0, val starts: List<Int> = emptyList(), val loadNonce: Int = 0)
 
 /** Callbacks from the reader runtime. All of them are delivered on the main thread. */
 interface EpubListener {
@@ -141,9 +142,11 @@ class EpubController(
 ) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
+    @Volatile private var forcePerChapter = false
+
     /** True when every chapter is a section of the loaded document: pages cross chapters without a reload. */
     val wholeBook: Boolean
-        get() = wholeBookHtml != null && !settings.verticalText && (settings.paged || settings.longStrip)
+        get() = !forcePerChapter && wholeBookHtml != null && !settings.verticalText && (settings.paged || settings.longStrip)
 
     /** True when the whole book is laid out as pages: the bottom slider and the page chip are exact. */
     val pagedBook: Boolean get() = wholeBook && settings.paged && !settings.verticalText && !settings.longStrip
@@ -180,6 +183,10 @@ class EpubController(
     @Volatile var hasPrevChapter: Boolean? = null
     @Volatile var hasNextChapter: Boolean? = null
     @Volatile private var pendingTarget: EpubTarget? = null
+    @Volatile private var pendingWholeBookJump: Pair<Int, EpubTarget>? = null
+    @Volatile private var openStartedAtMs: Long = 0L
+    @Volatile var openTraceId: Long = 0L
+    @Volatile var openTraceStartMs: Long = 0L
 
     /** The chapter the WebView actually shows: [chapter] may already point at the next one while it loads. */
     private var loadedChapter = 0
@@ -288,6 +295,7 @@ class EpubController(
         put("chapterButtons", settings.chapterButtons)
         put("chapter", index)
         put("chapterCount", document.chapterCount)
+        put("loadNonce", nonce)
         put("hasPrev", index > 0 || (hasPrevChapter == true))
         put("hasNext", index < document.chapterCount - 1 || (hasNextChapter == true))
         put("prevLabel", prevLabel)
@@ -327,9 +335,23 @@ class EpubController(
         }
     }.toString()
 
-    /** A partial layout may still report offset zero. Retry the original request. */
+    /**
+     * A partial or stalled layout may still report offset zero. Retry the original request; if whole-book layout
+     * stalled, fall back to per-chapter mode so the current chapter opens immediately.
+     */
     fun retryLayout() {
-        if (loading) open(chapter, pendingTarget)
+        if (!loading) return
+        if (wholeBook) {
+            forcePerChapter = true
+            Timber.i("EPUB retry: falling back to per-chapter mode (chapter=%d/%d)", chapter, document.chapterCount)
+        }
+        val jump = pendingWholeBookJump
+        pendingWholeBookJump = null
+        if (jump != null) {
+            open(jump.first, jump.second)
+        } else {
+            open(chapter, pendingTarget)
+        }
     }
 
     /** Loads [index] and positions it at [target]. */
@@ -340,8 +362,10 @@ class EpubController(
         stripFrom = if (wholeBook) 0 else chapter
         stripTo = if (wholeBook) (document.chapterCount - 1).coerceAtLeast(0) else chapter
         pendingTarget = target
+        pendingWholeBookJump = null
         loading = true
         nonce++
+        openStartedAtMs = android.os.SystemClock.elapsedRealtime()
         view.setBackgroundColor(if (settings.backgroundImageUri != null) android.graphics.Color.TRANSPARENT else settings.background.toInt())
         if (wholeBook) {
             view.loadUrl("https://$HOST/$BOOK_PATH?v=$nonce")
@@ -428,7 +452,17 @@ class EpubController(
         settings.longStrip && !settings.verticalText && !loading && !document.isFixedLayout(chapter)
 
     fun goTo(index: Int, target: EpubTarget) {
-        if (sectioned() && index in stripFrom..stripTo) {
+        val clamped = index.coerceIn(0, (document.chapterCount - 1).coerceAtLeast(0))
+        // While a whole-book document is still laying out, keep the latest requested chapter and apply it on ready
+        // instead of restarting the entire WebView on every tap.
+        if (wholeBook && loading) {
+            pendingWholeBookJump = clamped to target
+            chapter = clamped
+            chapterIo = clamped
+            pendingTarget = target
+            return
+        }
+        if (sectioned() && clamped in stripFrom..stripTo) {
             val spec = buildJsonObject {
                 when (target) {
                     is EpubTarget.Offset -> put("offset", target.offset)
@@ -436,17 +470,28 @@ class EpubController(
                     is EpubTarget.Anchor -> put("anchor", target.id)
                 }
             }
-            js("yomu.goToChapter($index, $spec)")
+            val currentNonce = nonce
+            main.post {
+                val view = webView ?: return@post
+                view.evaluateJavascript("(function(){return window.yomu?yomu.goToChapter($clamped,$spec):false})()") { raw ->
+                    if (currentNonce != nonce) return@evaluateJavascript
+                    if (raw != "true") {
+                        // Section was missing from the loaded document: fall back to opening that chapter directly.
+                        if (wholeBook) forcePerChapter = true
+                        open(clamped, target)
+                    }
+                }
+            }
             return
         }
-        if (index == chapter && !loading) {
+        if (clamped == chapter && !loading) {
             when (target) {
                 is EpubTarget.Offset -> js("yomu.goToOffset(${target.offset})")
                 is EpubTarget.Progression -> js("yomu.goToProgression(${target.value})")
                 is EpubTarget.Anchor -> js("yomu.goToAnchor(${JsonPrimitive(target.id)})")
             }
         } else {
-            open(index, target)
+            open(clamped, target)
         }
     }
 
@@ -808,6 +853,14 @@ class EpubController(
         @JavascriptInterface
         fun onReady(data: String) = ui {
             val info = runCatching { json.decodeFromString<ReadyInfo>(data) }.getOrNull()
+            if (info != null && info.loadNonce != 0 && info.loadNonce != nonce) return@ui
+            val now = android.os.SystemClock.elapsedRealtime()
+            val elapsedMs = if (openStartedAtMs > 0L) now - openStartedAtMs else -1L
+            val totalMs = if (openTraceStartMs > 0L) now - openTraceStartMs else -1L
+            Timber.d(
+                "EPUB ready[%d]: attempt=%d wholeBook=%s chapter=%d/%d pages=%d openToReadyMs=%d totalMs=%d",
+                openTraceId, nonce, wholeBook, chapter, document.chapterCount, info?.pages ?: 0, elapsedMs, totalMs,
+            )
             loadedChapter = chapter
             loading = false
             pushHighlights()
@@ -815,6 +868,11 @@ class EpubController(
             // The whole book has no chapters to load: the layout (page count and chapter starts) is final right here.
             if (wholeBook && info != null && info.starts.isNotEmpty()) listener?.onLayout(EpubLayout(info.pages, info.starts))
             listener?.onReady(chapter)
+            val jump = pendingWholeBookJump
+            if (jump != null) {
+                pendingWholeBookJump = null
+                goTo(jump.first, jump.second)
+            }
         }
 
         /** Page starts after a reflow (font, margins, columns, screen): the page chip and the chapter ticks. */
@@ -827,6 +885,7 @@ class EpubController(
         @JavascriptInterface
         fun onProgress(data: String) = ui {
             runCatching { json.decodeFromString<EpubProgress>(data) }.getOrNull()?.let {
+                if (it.loadNonce != 0 && it.loadNonce != nonce) return@let
                 // While a new chapter loads, the document being replaced still reports its own position: that must not
                 // pull the app back to the chapter it is leaving.
                 if (loading && it.chapter >= 0 && it.chapter != chapter) return@let
@@ -841,7 +900,15 @@ class EpubController(
                     listener?.onProgress(it.chapter, it)
                 } else {
                     // A late report of the previous chapter must not be saved with the number of the new one.
-                    listener?.onProgress(loadedChapter, it)
+                    // When loadNonce matches the current load, this report is guaranteed to belong to `chapter`
+                    // even when reader.js emits onProgress right before onReady updates loadedChapter.
+                    val reportedChapter = if (it.loadNonce != 0 && it.loadNonce == nonce) {
+                        loadedChapter = chapter
+                        chapter
+                    } else {
+                        loadedChapter
+                    }
+                    listener?.onProgress(reportedChapter, it)
                 }
             }
         }

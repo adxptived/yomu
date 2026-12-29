@@ -426,15 +426,25 @@ internal fun ErrorLogSection(vm: SettingsViewModel, topInset: Dp = 0.dp) {
         }
     }
     open?.let { (f, text) ->
+        val sanitized = remember(text) { app.yomu.core.common.ErrorRedaction.redact(text) }
         YomuDialog(
             onDismissRequest = { open = null },
             title = { Text(f.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             text = {
                 SelectionContainer {
-                    Text(text, fontFamily = FontFamily.Monospace, fontSize = 11.sp, modifier = Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()))
+                    Text(sanitized, fontFamily = FontFamily.Monospace, fontSize = 11.sp, modifier = Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()))
                 }
             },
-            confirmButton = { GlassButton(accent = true, onClick = { shareLogs(context, listOf(f)) }) { Text(stringResource(CoreR.string.share)) } },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
+                    YomuTextButton(onClick = {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                        cm?.setPrimaryClip(android.content.ClipData.newPlainText("Yomu log", sanitized))
+                        android.widget.Toast.makeText(context, context.getString(CoreR.string.copied), android.widget.Toast.LENGTH_SHORT).show()
+                    }) { Text(stringResource(CoreR.string.copy)) }
+                    GlassButton(accent = true, onClick = { shareLogs(context, listOf(f)) }) { Text(stringResource(CoreR.string.share)) }
+                }
+            },
             dismissButton = {
                 val hide = LocalSheetDismiss.current ?: { open = null }
                 YomuSecondaryButton(onClick = hide) { Text(stringResource(CoreR.string.close)) }
@@ -451,6 +461,13 @@ private fun shareLogs(context: Context, files: List<File>) {
         val out = File(Share.shareDir(context), "yomu-log.txt")
         out.bufferedWriter().use { w -> files.forEach { f -> w.write("===== ${f.name} =====\n"); w.write(f.readText()); w.write("\n\n") } }
         Share.shareFile(context, out, "text/plain", "Yomu log")
+    }.onFailure { error ->
+        timber.log.Timber.w(error, "Failed to export error logs")
+        android.widget.Toast.makeText(
+            context,
+            error.message?.takeIf { it.isNotBlank() } ?: context.getString(CoreR.string.error_generic),
+            android.widget.Toast.LENGTH_LONG,
+        ).show()
     }
 }
 

@@ -2,15 +2,23 @@ package app.yomu.feature.reader.epub
 
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.OpenableColumns
 import app.yomu.data.book.EpubPaths
 import app.yomu.domain.reader.HeaderRedundancy
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
 import org.jsoup.nodes.DataNode
 import org.jsoup.nodes.Document
 import timber.log.Timber
 import java.io.File
+import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The whole book as one HTML document: every chapter becomes a `<section data-yomu-chapter="i">`, so the WebView lays
@@ -26,28 +34,104 @@ object BookHtml {
     const val MARKER = "<!--__YOMU_BOOK__-->"
 
     /** Bump when the builder output changes: old cached documents are rebuilt. */
-    private const val VERSION = 4
-    private const val MAX_BYTES = 6 * 1024 * 1024
-    private const val MAX_CHAPTERS = 600
+    private const val VERSION = 7
+    internal const val MAX_BYTES = 512 * 1024
+    internal const val MAX_CHAPTERS = 30
+    internal const val SYNC_MAX_BYTES = 512 * 1024
+    internal const val SYNC_MAX_CHAPTERS = 30
     private const val KEEP_BOOKS = 8
+    private const val STALE_TMP_AGE_MS = 60_000L
 
     /** A linked stylesheet larger than this stays a shared link: inlining it per chapter would blow up the document. */
     private const val MAX_SHEET_BYTES = 512 * 1024
 
+    private val bookLocks = ConcurrentHashMap<Long, Mutex>()
+
     /** A cache, not data: Android may empty it and Settings → Storage clears it; the document is simply rebuilt. */
     private fun dir(context: Context): File = File(context.cacheDir, "book-html").apply { mkdirs() }
 
-    private fun cacheFile(context: Context, bookId: Long): File = File(dir(context), "$bookId.html")
-    private fun stampFile(context: Context, bookId: Long): File = File(dir(context), "$bookId.stamp")
+    private fun keyHash(wanted: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(wanted.toByteArray(Charsets.UTF_8))
+        return buildString(12) {
+            for (i in 0 until 6) {
+                val b = digest[i].toInt() and 0xFF
+                append(HEX[b shr 4]).append(HEX[b and 0x0F])
+            }
+        }
+    }
+
+    private fun wantedKey(sourceKey: String, headerRedundancy: HeaderRedundancy): String =
+        "$VERSION|$sourceKey|${headerRedundancy.name}"
+
+    /** Content-addressed filename so concurrent builds with different settings or source versions can never publish a mismatched pair. */
+    private fun cacheFile(context: Context, bookId: Long, wanted: String): File =
+        File(dir(context), "${bookId}_${keyHash(wanted)}.html")
 
     /** Identity of the file the document was built from: a rebuilt conversion or an edited book invalidates the cache. */
     fun sourceKey(context: Context, uri: Uri): String {
-        val file = uri.path?.let { runCatching { File(it) }.getOrNull() }
-        val size = file?.takeIf { it.isFile }?.length()
-            ?: runCatching { context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } }.getOrNull()
-            ?: -1
-        val modified = file?.takeIf { it.isFile }?.lastModified() ?: 0
+        if (uri.scheme == null || uri.scheme == "file") {
+            val file = uri.path?.let { runCatching { File(it) }.getOrNull() }?.takeIf { it.isFile }
+            return "$uri|${file?.length() ?: -1L}|${file?.lastModified() ?: 0L}"
+        }
+        var size = -1L
+        var modified = 0L
+        runCatching {
+            context.contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.SIZE, DocumentsContract.Document.COLUMN_LAST_MODIFIED),
+                null,
+                null,
+                null,
+            )?.use { c ->
+                if (c.moveToFirst()) {
+                    val sizeIdx = c.getColumnIndex(OpenableColumns.SIZE)
+                    if (sizeIdx >= 0 && !c.isNull(sizeIdx)) size = c.getLong(sizeIdx)
+                    val modIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+                    if (modIdx >= 0 && !c.isNull(modIdx)) modified = c.getLong(modIdx)
+                }
+            }
+        }
+        if (size < 0L) {
+            size = runCatching { context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } }.getOrNull() ?: -1L
+        }
         return "$uri|$size|$modified"
+    }
+
+    /** Returns the cached whole-book HTML file if it is already built and matches [sourceKey] and [headerRedundancy]. */
+    fun cachedIfFresh(
+        context: Context,
+        bookId: Long,
+        sourceKey: String,
+        doc: TextDocument,
+        headerRedundancy: HeaderRedundancy = HeaderRedundancy.OFF,
+    ): File? {
+        if (bookId <= 0 || doc.chapterCount <= 1 || doc.chapterCount > MAX_CHAPTERS) return null
+        if ((0 until doc.chapterCount).any { doc.isFixedLayout(it) }) return null
+        val file = cacheFile(context, bookId, wantedKey(sourceKey, headerRedundancy))
+        return if (file.isFile && file.length() > 0L) file else null
+    }
+
+    /** True when the book is small enough that building the whole-book HTML before first frame stays fast. */
+    fun shouldBuildSynchronously(doc: TextDocument): Boolean {
+        if (doc.chapterCount <= 1 || doc.chapterCount > SYNC_MAX_CHAPTERS) return false
+        var rawWeight = 0L
+        for (i in 0 until doc.chapterCount) {
+            rawWeight += doc.weight(i)
+            if (rawWeight > SYNC_MAX_BYTES) return false
+        }
+        return true
+    }
+
+    /** True when the book is eligible for a whole-book HTML document (synchronously or warmed in background). */
+    fun isEligible(doc: TextDocument): Boolean {
+        if (doc.chapterCount <= 1 || doc.chapterCount > MAX_CHAPTERS) return false
+        if ((0 until doc.chapterCount).any { doc.isFixedLayout(it) }) return false
+        var rawWeight = 0L
+        for (i in 0 until doc.chapterCount) {
+            rawWeight += doc.weight(i)
+            if (rawWeight > MAX_BYTES * 2L) return false
+        }
+        return true
     }
 
     /**
@@ -66,27 +150,33 @@ object BookHtml {
         // A fixed-layout page sizes itself to the screen; it cannot join a reflowed document.
         if ((0 until doc.chapterCount).any { doc.isFixedLayout(it) }) return@withContext null
 
-        val file = cacheFile(context, bookId)
-        val stamp = stampFile(context, bookId)
-        val wanted = "$VERSION|$sourceKey|${headerRedundancy.name}"
-        if (file.isFile && stamp.isFile && runCatching { stamp.readText() }.getOrNull() == wanted) return@withContext file
+        val lock = bookLocks.computeIfAbsent(bookId) { Mutex() }
+        lock.withLock {
+            val wanted = wantedKey(sourceKey, headerRedundancy)
+            val file = cacheFile(context, bookId, wanted)
+            if (file.isFile && file.length() > 0L) return@withLock file
 
-        val built = runCatching { build(doc, headerRedundancy, onProgress) }.onFailure { Timber.w(it, "Cannot build the book document") }.getOrNull()
-        if (built == null) {
-            file.delete()
-            stamp.delete()
-            return@withContext null
+            val built = runCatching { build(doc, headerRedundancy, onProgress) }
+                .onFailure {
+                    if (it is kotlinx.coroutines.CancellationException) throw it
+                    Timber.w(it, "Cannot build the book document")
+                }
+                .getOrNull()
+            if (built == null) return@withLock null
+
+            val tmp = File(dir(context), "${bookId}_${keyHash(wanted)}.${System.nanoTime()}.tmp")
+            try {
+                tmp.writeText(built)
+                if (!tmp.renameTo(file)) {
+                    if (file.exists()) file.delete()
+                    if (!tmp.renameTo(file)) return@withLock null
+                }
+                prune(context, keepFile = file)
+                file
+            } finally {
+                if (tmp.exists()) tmp.delete()
+            }
         }
-        val tmp = File(dir(context), "$bookId.html.tmp")
-        tmp.writeText(built)
-        if (file.exists()) file.delete()
-        if (!tmp.renameTo(file)) {
-            tmp.delete()
-            return@withContext null
-        }
-        stamp.writeText(wanted)
-        prune(context)
-        file
     }
 
     internal suspend fun build(
@@ -94,6 +184,7 @@ object BookHtml {
         headerRedundancy: HeaderRedundancy = HeaderRedundancy.OFF,
         onProgress: (Float) -> Unit = {},
     ): String? {
+        if (doc.chapterCount > MAX_CHAPTERS) return null
         // Fast pre-check: avoid Jsoup-parsing hundreds of chapters if the raw book clearly exceeds MAX_BYTES.
         var rawWeight = 0L
         for (i in 0 until doc.chapterCount) {
@@ -107,6 +198,7 @@ object BookHtml {
         val sheetUsageCount = HashMap<String, Int>()
         var styleBytes = 0L
         for (i in 0 until doc.chapterCount) {
+            currentCoroutineContext().ensureActive()
             val path = doc.chapterPath(i)
             val parsed = Jsoup.parse(doc.chapterHtml(i), "https://book.yomu/$path")
             parsed.outputSettings().prettyPrint(false)
@@ -271,11 +363,13 @@ object BookHtml {
             }
         }
 
-    private fun prune(context: Context) {
-        val all = dir(context).listFiles()?.filter { it.name.endsWith(".html") && !it.name.endsWith(".tmp") }.orEmpty()
-        all.sortedByDescending { it.lastModified() }.drop(KEEP_BOOKS).forEach {
-            it.delete()
-            File(dir(context), it.name.removeSuffix(".html") + ".stamp").delete()
-        }
+    private fun prune(context: Context, keepFile: File? = null) {
+        val entries = dir(context).listFiles().orEmpty()
+        val now = System.currentTimeMillis()
+        entries.filter { it.name.endsWith(".stamp") || (it.name.endsWith(".tmp") && now - it.lastModified() > STALE_TMP_AGE_MS) }
+            .forEach { it.delete() }
+        val all = entries.filter { it.name.endsWith(".html") && it != keepFile }
+        val keepLimit = (KEEP_BOOKS - if (keepFile != null) 1 else 0).coerceAtLeast(0)
+        all.sortedByDescending { it.lastModified() }.drop(keepLimit).forEach { it.delete() }
     }
 }

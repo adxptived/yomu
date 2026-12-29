@@ -225,7 +225,8 @@ internal class SyncMerger(private val db: YomuDatabase) {
                 // Statuses merge on their own, not only through a newer position: every value (ON_HOLD, DROPPED,
                 // PLAN_TO_READ…) travels, and a manual change without reading is not lost. The last sync is the base.
                 val baseStatus = b?.bookStatus?.get(hash)
-                val remoteStatus = rb?.status
+                // D1: Empty remote status means "not transmitted by peer (progress sync disabled)".
+                val remoteStatus = rb?.status?.takeIf { it.isNotBlank() }
                 status = when {
                     remoteStatus == null || remoteStatus == bk.status -> bk.status
                     baseStatus == bk.status -> remoteStatus
@@ -234,12 +235,18 @@ internal class SyncMerger(private val db: YomuDatabase) {
                     else -> bk.status
                 }
             }
-            if (o.progress && rb?.locator != null && rb.updatedAt > at) {
-                db.progress().upsert(ReadingProgressEntity(bk.id, rb.locator, rb.progress, rb.updatedAt))
-                db.books().updateProgress(bk.id, rb.progress, rb.updatedAt)
+            // D2: Guard against future-skewed peer clocks rolling back local progress.
+            val effectiveRemoteAt = rb?.let {
+                if (it.updatedAt > now + MAX_CLOCK_SKEW_MS) now else it.updatedAt
+            } ?: 0L
+            if (o.progress && rb?.locator != null && effectiveRemoteAt > at &&
+                !(rb.updatedAt > now + MAX_CLOCK_SKEW_MS && at > 0L && rb.progress < value)
+            ) {
+                db.progress().upsert(ReadingProgressEntity(bk.id, rb.locator, rb.progress, effectiveRemoteAt))
+                db.books().updateProgress(bk.id, rb.progress, effectiveRemoteAt)
                 locator = rb.locator
                 value = rb.progress
-                at = rb.updatedAt
+                at = effectiveRemoteAt
                 changed++
             }
             if (status != bk.status) {
@@ -251,6 +258,7 @@ internal class SyncMerger(private val db: YomuDatabase) {
             if (merged != localTabs) wantedBookTabs[bk.id] = merged
             finalBookTabs[hash] = merged
             // Chapter positions: newest per chapter wins and is copied to this device when the other one is ahead.
+            // D2: Apply the same future clock-skew guard as book-level progress so a +24h peer cannot pin or roll back chapters.
             val localChapters = chapterProgress[bk.id].orEmpty().associateBy { it.chapter }
             val remoteChapters = rb?.chapterProgress.orEmpty().associateBy { it.chapter }
             val mergedChapters = sortedMapOf<Int, SyncChapterProgress>()
@@ -259,14 +267,18 @@ internal class SyncMerger(private val db: YomuDatabase) {
                     val localRow = localChapters[ch]
                     val remoteRow = remoteChapters[ch]
                     if (localRow == null && remoteRow == null) continue
-                    val winner = when {
-                        localRow == null -> SyncChapterProgress(ch, remoteRow!!.locator, remoteRow.updatedAt)
-                        remoteRow == null -> SyncChapterProgress(ch, localRow.locatorJson, localRow.updatedAt)
-                        remoteRow.updatedAt > localRow.updatedAt -> SyncChapterProgress(ch, remoteRow.locator, remoteRow.updatedAt)
-                        else -> SyncChapterProgress(ch, localRow.locatorJson, localRow.updatedAt)
+                    val remoteSkewed = remoteRow != null && remoteRow.updatedAt > now + MAX_CLOCK_SKEW_MS
+                    val effectiveRemoteChapterAt = if (remoteRow == null) 0L else if (remoteSkewed) now else remoteRow.updatedAt
+                    val useRemote = remoteRow != null && (
+                        localRow == null || (!remoteSkewed && effectiveRemoteChapterAt > localRow.updatedAt)
+                    )
+                    val winner = if (useRemote && remoteRow != null) {
+                        SyncChapterProgress(ch, remoteRow.locator, effectiveRemoteChapterAt)
+                    } else {
+                        SyncChapterProgress(ch, localRow!!.locatorJson, localRow.updatedAt)
                     }
-                    if (remoteRow != null && (localRow == null || remoteRow.updatedAt > localRow.updatedAt)) {
-                        db.chapterProgress().save(ChapterProgressEntity(bk.id, ch, remoteRow.locator, remoteRow.updatedAt))
+                    if (useRemote && remoteRow != null) {
+                        db.chapterProgress().save(ChapterProgressEntity(bk.id, ch, remoteRow.locator, effectiveRemoteChapterAt))
                         changed++
                     }
                     mergedChapters[ch] = winner
@@ -274,9 +286,13 @@ internal class SyncMerger(private val db: YomuDatabase) {
             } else {
                 rb?.chapterProgress?.forEach { mergedChapters[it.chapter] = it }
             }
-            // Position sync off: the shared status and position stay what the other devices wrote; tabs still merge.
-            val publishedStatus = if (o.progress) status else rb?.status ?: bk.status
-            finalBookStatus[hash] = publishedStatus
+            // D1: Position sync off: never leak local reading status for a book that has no remote entry yet.
+            val publishedStatus = if (o.progress) status else rb?.status.orEmpty()
+            if (o.progress) {
+                finalBookStatus[hash] = publishedStatus
+            } else {
+                (rb?.status?.takeIf { it.isNotBlank() } ?: b?.bookStatus?.get(hash))?.let { finalBookStatus[hash] = it }
+            }
             // Reader/audio settings, rating and favourite: the newest write wins. Older devices wrote 0, so their
             // values are treated as local; a missing local value is filled from a peer that has one.
             var settingsJson = bk.readerSettingsJson
@@ -802,5 +818,7 @@ internal class SyncMerger(private val db: YomuDatabase) {
     companion object {
         /** Deletion marks are kept this long, then forgotten (a device that did not sync for longer may bring records back). */
         const val TOMBSTONE_DAYS = 180L
+        /** Tolerance before treating a peer's future timestamp as clock skew (D2). */
+        const val MAX_CLOCK_SKEW_MS = 5 * 60_000L
     }
 }

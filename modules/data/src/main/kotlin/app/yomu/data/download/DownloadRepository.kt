@@ -764,6 +764,21 @@ class DownloadRepository(
                         if (done == 0 && finalPath == dest.path) {
                             dest.delete()
                             if (outcome is ImportOutcome.Added) db.books().delete(listOf(outcome.bookId))
+                        } else if (done > 0) {
+                            val bookId = when (outcome) {
+                                is ImportOutcome.Added -> outcome.bookId
+                                is ImportOutcome.Duplicate -> outcome.bookId
+                                is ImportOutcome.Failed -> null
+                            }
+                            val entryId = t.itemId
+                            val sourceId = t.sourceId
+                            if (bookId != null && entryId != null && sourceId != null) {
+                                // Never delay book availability on a cover network request; fetch catalog thumbnail
+                                // asynchronously only if the imported file had no valid embedded cover.
+                                readScope.launch {
+                                    fetchCatalogCoverFallback(bookId, entryId, sourceId)
+                                }
+                            }
                         }
                     }
                 }
@@ -771,6 +786,49 @@ class DownloadRepository(
         } finally {
             cancelHandle?.dispose()
         }
+    }
+
+    /**
+     * Downloads the catalog entry's cover thumbnail through the source client/headers and saves it locally
+     * if [bookId] has no valid cover yet (preserving user-set and valid embedded covers).
+     */
+    internal suspend fun fetchCatalogCoverFallback(bookId: Long, entryId: Long, sourceId: Long): Boolean {
+        val current = db.books().get(bookId) ?: return false
+        val existing = current.coverPath?.let { File(it) }
+        if (existing != null && existing.isFile && existing.length() > 0L) return false
+        val entry = runCatching { catalog.entry(entryId) }.getOrNull() ?: return false
+        val coverUrl = entry.coverUrl?.trim()?.takeIf { it.startsWith("http://") || it.startsWith("https://") } ?: return false
+        val bytes = withTimeoutOrNull(COVER_FETCH_TIMEOUT_MS) {
+            runCatching {
+                val headers = runCatching { catalog.bookDownloadHeaders(sourceId, coverUrl) }.getOrDefault(emptyMap())
+                val req = Request.Builder().url(coverUrl).apply {
+                    headers.forEach { (k, v) -> header(k, v) }
+                }.build()
+                net.downloadClient.newCall(req).await().use { resp ->
+                    if (!resp.isSuccessful) return@runCatching null
+                    val body = resp.body ?: return@runCatching null
+                    val ct = resp.header("Content-Type")?.lowercase().orEmpty()
+                    if (ct.startsWith("text/") || "svg" in ct) return@runCatching null
+                    val len = body.contentLength()
+                    if (len > MAX_COVER_BYTES) return@runCatching null
+                    val raw = body.byteStream().use { input ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buf = ByteArray(8192)
+                        var total = 0L
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            total += n
+                            if (total > MAX_COVER_BYTES) return@runCatching null
+                            out.write(buf, 0, n)
+                        }
+                        out.toByteArray()
+                    }
+                    if (raw.isEmpty() || ImageSniffer.looksLikeText(raw.copyOf(minOf(raw.size, 64)))) null else raw
+                }
+            }.onFailure { if (it !is CancellationException) Timber.d(it, "Catalog cover fallback failed for book=%d", bookId) }.getOrNull()
+        } ?: return false
+        return runCatching { importer.setFallbackCoverIfMissing(bookId, bytes) }.getOrDefault(false)
     }
 
     private fun chapterDraft(task: DownloadTaskEntity) = File(chaptersDir, "$STAGING_DIRECTORY/${task.id}")
@@ -797,6 +855,9 @@ class DownloadRepository(
                 check(!destination.exists()) { "Chapter destination already exists" }
                 if (dao.recordChapterPublication(task.id, destination.path, count) == 0) return@withContext
                 java.nio.file.Files.move(staged.toPath(), destination.toPath(), ATOMIC_MOVE)
+                if (destination.isDirectory) {
+                    ChapterDownloadFiles.writeFolderManifest(destination, destination.listFiles().orEmpty().toList())
+                }
                 commitChapter(task, chapter.id, destination, count)
                 chapterDraft(task).deleteRecursively()
             }
@@ -1236,6 +1297,22 @@ class DownloadRepository(
             .onFailure { Timber.w(it, "Download ahead after reading $chapterId failed") }
     }
 
+    /** Estimates available storage on the download volume with headroom for temp files and CBZ packing (§4.2). */
+    fun checkStorageSpace(estimatedBytes: Long, headroomFactor: Double = 1.25): DownloadSpaceCheck {
+        chaptersDir.mkdirs()
+        val available = runCatching { android.os.StatFs(chaptersDir.path).availableBytes }
+            .getOrDefault(0L)
+            .takeIf { it > 0L }
+            ?: chaptersDir.usableSpace.takeIf { it > 0L }
+            ?: -1L
+        val required = (estimatedBytes.coerceAtLeast(0L) * headroomFactor).toLong()
+        return DownloadSpaceCheck(
+            availableBytes = available,
+            requiredBytes = required,
+            hasEnoughSpace = available < 0L || available >= required,
+        )
+    }
+
     /** Reconciles completed downloads by the final chapter id, expected name, owning folder and file contents. */
     suspend fun repairIndex(): DownloadRepairReport = withContext(Dispatchers.IO) {
         claim.withLock {
@@ -1247,6 +1324,7 @@ class DownloadRepository(
             val rejectedIds = HashSet<Long>()
             var rejected = 0
             chaptersDir.walkTopDown().maxDepth(3).onEnter { it.name != STAGING_DIRECTORY }.forEach { file ->
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 if (file.parentFile?.parentFile?.parentFile != chaptersDir || file.path in deferred) return@forEach
                 val id = chapterIdSuffix.find(downloadStem(file))?.groupValues?.get(1)?.toLongOrNull() ?: return@forEach
                 val chapter = known[id]
@@ -1255,7 +1333,7 @@ class DownloadRepository(
                     rejectedIds += id
                     return@forEach
                 }
-                if (!inChapterFolder(entry, file) || !hasChapterName(chapter, file) || !ChapterDownloadFiles.valid(entry.type, file)) {
+                if (!inChapterFolder(entry, file) || !hasChapterName(chapter, file) || !ChapterDownloadFiles.validDeep(entry.type, file)) {
                     rejected++
                     return@forEach
                 }
@@ -1264,21 +1342,46 @@ class DownloadRepository(
             }
             var restored = 0
             var missing = 0
+            var healthy = 0
+            var checkedPages = 0
             for (chapter in chapters) {
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 val entry = entries[chapter.entryId] ?: continue
-                val existing = chapter.localPath?.let(::File)?.takeIf { ChapterDownloadFiles.valid(entry.type, it) }
+                val existing = chapter.localPath?.let(::File)?.takeIf { ChapterDownloadFiles.validDeep(entry.type, it) }
                 val disk = found[chapter.id]
-                if (chapter.downloaded && existing != null) continue
+                if (chapter.downloaded && existing != null) {
+                    healthy++
+                    checkedPages += countPages(existing)
+                    continue
+                }
                 if (disk != null) {
                     db.catalog().setDownloaded(chapter.id, true, disk.path)
                     restored++
+                    healthy++
+                    checkedPages += countPages(disk)
                 } else if (chapter.downloaded) {
                     db.catalog().setDownloaded(chapter.id, false, null)
                     missing++
                 }
             }
-            DownloadRepairReport(restored = restored, missing = missing, orphans = rejectedIds.size + rejected)
+            DownloadRepairReport(
+                restored = restored,
+                missing = missing,
+                orphans = rejectedIds.size + rejected,
+                checkedChapters = chapters.size,
+                healthyChapters = healthy,
+                checkedPages = checkedPages,
+                checkedAtMs = System.currentTimeMillis(),
+            )
         }
+    }
+
+    private fun countPages(file: File): Int = when {
+        file.isDirectory -> file.listFiles()?.count { it.isFile && !it.name.startsWith(".") } ?: 0
+        file.extension.equals("cbz", ignoreCase = true) -> runCatching {
+            java.util.zip.ZipFile(file).use { z -> z.entries().asSequence().count { !it.isDirectory } }
+        }.getOrDefault(1)
+        else -> 1
     }
 
     private fun downloadStem(file: File): String = if (file.isDirectory) file.name else file.nameWithoutExtension
@@ -1404,19 +1507,43 @@ class DownloadRepository(
         clearTempCache()
     }
 
-    /** Cold-start sweep for leftover crash temp files/dirs before readers or imports open. */
-    fun sweepStaleTempOnColdStart() {
+    /**
+     * Cold-start sweep for leftover crash temp files/dirs from previous app processes.
+     * E1: Only deletes entries strictly older than [cutoffMs] minus filesystem timestamp granularity,
+     * so files created by concurrent imports or syncs during startup are never deleted.
+     */
+    fun sweepStaleTempOnColdStart(cutoffMs: Long = PROCESS_START_MS) {
+        val safeCutoff = cutoffMs - FS_MTIME_GRANULARITY_MS
         val tempDirs = listOf("rar", "audiozip", "book-sync")
         tempDirs.forEach { name ->
             val dir = File(context.cacheDir, name)
-            if (dir.isDirectory) runCatching { dir.deleteRecursively() }
+            if (dir.isDirectory) deleteStaleTree(dir, safeCutoff, deleteRootIfEmpty = true)
         }
         context.cacheDir.listFiles()?.forEach { f ->
-            if (f.name.startsWith("dict_import_") ||
-                (f.isFile && f.name.startsWith("bundled-") && f.name.endsWith(".tmp"))
-            ) {
-                runCatching { f.deleteRecursively() }
+            if (f.name.startsWith("dict_import_")) {
+                if (f.isDirectory) deleteStaleTree(f, safeCutoff, deleteRootIfEmpty = true)
+                else if (f.lastModified() < safeCutoff) runCatching { f.delete() }
+            } else if (f.isFile && f.name.startsWith("bundled-") && f.name.endsWith(".tmp") && f.lastModified() < safeCutoff) {
+                runCatching { f.delete() }
             }
+        }
+    }
+
+    private fun deleteStaleTree(dir: File, cutoffMs: Long, deleteRootIfEmpty: Boolean) {
+        val children = dir.listFiles().orEmpty()
+        var hasFresh = false
+        for (child in children) {
+            if (child.isDirectory) {
+                deleteStaleTree(child, cutoffMs, deleteRootIfEmpty = true)
+                if (child.exists()) hasFresh = true
+            } else if (child.lastModified() < cutoffMs) {
+                runCatching { child.delete() }
+            } else {
+                hasFresh = true
+            }
+        }
+        if (deleteRootIfEmpty && !hasFresh && dir.lastModified() < cutoffMs && dir.listFiles().isNullOrEmpty()) {
+            runCatching { dir.delete() }
         }
     }
 
@@ -1431,6 +1558,8 @@ class DownloadRepository(
         /** Finished tasks are history; a month is enough to retry or look one up. */
         private const val FINISHED_KEEP_MS = 30L * 24 * 60 * 60 * 1000
         private const val STALE_TEMP_AGE_MS = 24L * 60 * 60 * 1000
+        private const val FS_MTIME_GRANULARITY_MS = 2_000L
+        private val PROCESS_START_MS = System.currentTimeMillis()
 
         /** Free space always kept for the app itself (database, covers, a reading session's temporary files). */
         private const val MIN_FREE_BYTES = 64L * 1024 * 1024
@@ -1444,6 +1573,10 @@ class DownloadRepository(
 
         /** Check interval of a job waiting for a busy source. */
         const val SLOT_WAIT_MS = 1_500L
+
+        /** Bounds for asynchronous catalog cover fallback after downloading a book. */
+        private const val COVER_FETCH_TIMEOUT_MS = 15_000L
+        private const val MAX_COVER_BYTES = 5L * 1024 * 1024
 
         /** First pause before an automatic retry (doubled for every further attempt). */
         const val RETRY_BASE_MS = 5_000L

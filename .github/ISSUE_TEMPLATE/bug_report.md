@@ -18,4 +18,4 @@ labels: bug
 - Model:
 
 **Error log**
-Settings → About → Error log → Share
+Settings → Advanced → Error log → Share

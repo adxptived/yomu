@@ -68,4 +68,56 @@ class PendingReaderProgressTest {
         assertFalse(progress.isCurrent(previous))
         assertTrue(progress.isCurrent(checkNotNull(progress.activeGeneration())))
     }
+
+    @Test
+    fun failedAllRetriesRequeuesWithoutOverwritingNewerOrLeakingIncognito() = kotlinx.coroutines.runBlocking {
+        val book = 71002L
+        val progress = PendingReaderProgress(book)
+        progress.setIncognito(false)
+        val p1 = Locator(chapter = 4, progression = 0.5f, totalProgression = 0.5f)
+        assertTrue(progress.schedule(p1))
+        val firstWrite = checkNotNull(progress.take())
+
+        // Simulate disk full on all 3 attempts.
+        var attempts = 0
+        var failed = false
+        try {
+            ReaderWrites.commit(book, firstWrite.version, { progress.isCurrent(firstWrite.generation) }) {
+                attempts++
+                throw java.io.IOException("ENOSPC")
+            }
+        } catch (_: java.io.IOException) {
+            failed = true
+            assertTrue(progress.requeueOnFailure(firstWrite))
+        }
+        assertTrue(failed)
+        assertEquals(3, attempts)
+
+        // Once disk space is freed, the requeued write is still present and commits cleanly.
+        val retried = checkNotNull(progress.take())
+        assertEquals(p1, retried.locator)
+        var committedLocator: Locator? = null
+        ReaderWrites.commit(book, retried.version, { progress.isCurrent(retried.generation) }) {
+            committedLocator = retried.locator
+        }
+        assertEquals(p1, committedLocator)
+
+        // A stale requeue must NOT overwrite a newer scheduled position.
+        val p2 = Locator(chapter = 5, progression = 0.2f, totalProgression = 0.6f)
+        assertTrue(progress.schedule(p2))
+        val w2 = checkNotNull(progress.take())
+        val p3 = Locator(chapter = 6, progression = 0.8f, totalProgression = 0.9f)
+        assertTrue(progress.schedule(p3))
+        assertFalse(progress.requeueOnFailure(w2))
+        assertEquals(p3, checkNotNull(progress.take()).locator)
+
+        // Toggling incognito prevents requeueing any write captured before the toggle.
+        assertTrue(progress.schedule(p2))
+        val preIncognito = checkNotNull(progress.take())
+        progress.setIncognito(true)
+        assertFalse(progress.requeueOnFailure(preIncognito))
+        progress.setIncognito(false)
+        assertFalse(progress.requeueOnFailure(preIncognito))
+        assertNull(progress.take())
+    }
 }

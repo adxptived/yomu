@@ -244,8 +244,13 @@ class DictionaryRepository(
         }
     }
 
-    /** Removes dictionaries left half-imported by a killed process (called at start, when no import can be running). */
-    suspend fun removeUnfinished() = withContext(Dispatchers.IO) { dao.deleteUnfinished() }
+    /**
+     * Removes dictionaries left half-imported by a killed process. When [cutoffMs] is supplied (e.g. cold-start
+     * process start time), imports started in the current process are never touched (E1).
+     */
+    suspend fun removeUnfinished(cutoffMs: Long? = null) = withContext(Dispatchers.IO) {
+        if (cutoffMs == null) dao.deleteUnfinished() else dao.deleteUnfinishedBefore(cutoffMs)
+    }
 
     suspend fun suggest(prefix: String): List<String> = if (prefix.isBlank()) emptyList() else dao.suggest(Lemmatizer.normalize(prefix))
 

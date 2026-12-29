@@ -94,10 +94,14 @@ internal val SEARCH_ALIASES: Map<String, List<String>> = mapOf(
     "set_direction" to listOf("webtoon", "вебтун", "лента", "прокрутка", "vertical", "scroll", "richtung", "scrollen", "sens de lecture", "défilement", "dirección", "desplazamiento"),
     "set_always_open_browser" to listOf("браузер", "ссылка", "внешний", "browser", "external", "extern", "navigateur", "externe", "navegador", "externo"),
     "set_discover_preferences" to listOf("discover", "обзор", "подборки", "баннер", "карусель", "карусели", "banner", "carousel", "entdecken", "découvrir", "descubrir", "carrusel"),
-    "set_backup" to listOf("бэкап", "бекап", "резерв", "резервная копия", "копия", "экспорт", "импорт", "архив", "восстановление", "backup", "restore", "export", "sicherung", "wiederherstellen", "sauvegarde", "restaurer", "copia de seguridad", "respaldo", "restaurar"),
-    "set_backup_create" to listOf("бэкап", "бекап", "резервная копия", "сохранить копию", "backup", "create backup", "export", "sicherung erstellen", "créer une sauvegarde", "crear copia"),
-    "set_backup_restore" to listOf("бэкап", "бекап", "восстановить", "импорт", "резервная копия", "restore", "import", "backup", "wiederherstellen", "restaurer", "restaurar"),
+    "set_backup" to listOf("бэкап", "бекап", "резерв", "резервная копия", "копия", "перенести", "перенос", "экспорт", "импорт", "архив", "восстановление", "backup", "restore", "export", "transfer", "migrate", "sicherung", "wiederherstellen", "sauvegarde", "restaurer", "copia de seguridad", "respaldo", "restaurar"),
+    "set_backup_create" to listOf("бэкап", "бекап", "резервная копия", "сохранить копию", "перенести", "backup", "create backup", "export", "transfer", "sicherung erstellen", "créer une sauvegarde", "crear copia"),
+    "set_backup_restore" to listOf("бэкап", "бекап", "восстановить", "импорт", "резервная копия", "перенести", "restore", "import", "backup", "transfer", "wiederherstellen", "restaurer", "restaurar"),
     "set_backup_folder" to listOf("папка бэкапов", "синхронизация", "облако", "webdav", "sync", "cloud", "backup folder", "synchronisierung", "synchronisation", "sincronización", "nube"),
+    "set_downloads" to listOf("загрузки", "скачивание", "не скачивает", "офлайн", "downloads", "not downloading", "offline", "herunterladen", "téléchargements", "descargas"),
+    "set_download_wifi" to listOf("не скачивает", "вайфай", "wi-fi", "мобильный интернет", "not downloading", "wifi only"),
+    "set_repair_downloads" to listOf("не скачивает", "проверка загрузок", "ремонт", "офлайн", "повреждённые главы", "repair downloads", "offline check", "not downloading"),
+    "set_error_log" to listOf("лог", "логи", "журнал", "журнал ошибок", "ошибки", "вылет", "краш", "log", "logs", "error log", "crash", "fehlerprotokoll", "journal d'erreurs", "registro de errores"),
     "set_tts" to listOf("tts", "ттс", "озвучка", "чтение вслух", "голос", "диктор", "аудио", "speech", "voice", "read aloud", "vorlesen", "stimme", "sprachausgabe", "synthèse vocale", "voix", "lire à voix haute", "voz", "leer en voz alta"),
     "set_tts_speed" to listOf("скорость речи", "скорость озвучки", "tts", "speech rate", "speed", "geschwindigkeit", "vitesse", "velocidad"),
     "set_tts_pitch" to listOf("тон голоса", "высота голоса", "tts", "pitch", "tonhöhe", "hauteur", "tono"),
@@ -109,7 +113,8 @@ internal val SEARCH_ALIASES: Map<String, List<String>> = mapOf(
     "set_translation_cache" to listOf("кэш перевода", "кеш перевода", "переводчик", "translation cache", "übersetzungscache", "cache de traduction", "caché de traducción"),
     "set_crop_borders" to listOf("обрезка", "белые поля", "поля манги", "рамки", "crop", "margins", "borders", "trim", "ränder zuschneiden", "rognage", "bordures", "recortar bordes", "márgenes"),
     "set_manga" to listOf("манга", "комиксы", "поля", "обрезка", "вебтун", "manga", "comic", "crop", "margins", "ocr", "comics", "bd", "cómics"),
-    "set_reader_theme" to listOf("тема чтения", "ночная тема", "amoled", "амолед", "сепия", "тёмная", "темная", "dark", "sepia", "theme", "dunkel", "nachtmodus", "sombre", "nuit", "oscuro", "noche"),
+    "set_theme" to listOf("тема", "ночью", "ночная тема", "ночной режим", "тёмная", "темная", "amoled", "амолед", "dark", "night", "night mode", "theme", "dunkel", "nachtmodus", "sombre", "nuit", "oscuro", "noche"),
+    "set_reader_theme" to listOf("тема чтения", "ночью", "ночная тема", "amoled", "амолед", "сепия", "тёмная", "темная", "dark", "night", "sepia", "theme", "dunkel", "nachtmodus", "sombre", "nuit", "oscuro", "noche"),
 )
 
 /** Index built from the same string resources the sections render; `<title>_sum` is used as the summary when present. */

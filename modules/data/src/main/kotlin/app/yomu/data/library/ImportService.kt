@@ -355,6 +355,10 @@ class ImportService(
         }
     }
 
+    /** Sets a fallback cover (e.g. from a catalog card) atomically only when the book has no valid local cover yet. */
+    suspend fun setFallbackCoverIfMissing(bookId: Long, bytes: ByteArray): Boolean =
+        books.setCoverIfMissing(bookId, bytes) != null
+
     private suspend fun digestFile(uri: Uri): Digest {
         val coroutine = currentCoroutineContext()
         return Files.open(context, uri).use { BookFileSync.digest(it, coroutine::ensureActive) }

@@ -467,6 +467,9 @@ class AppSettings(
     val backupFolder = string("backup_folder", "")
     val backupKeep = int("backup_keep", 5)
     val lastBackupAt = long("last_backup_at", 0)
+    val lastAutoBackupAt = long("last_auto_backup_at", 0)
+    val lastAutoBackupError = string("last_auto_backup_error", "")
+    val autoBackupDocIds = stringSet("auto_backup_doc_ids", emptySet())
     val syncFolder = string("sync_folder", "")
     val syncEnabled = bool("sync_enabled", false)
     val lastSyncAt = long("last_sync_at", 0)
@@ -549,6 +552,11 @@ class AppSettings(
 
     /** The shelf the home-screen "Shelf" widget shows; 0 = the whole online library. */
     val widgetShelfId = long("widget_shelf_id", 0)
+    /** Home-screen widget visual style: MATERIAL (default solid), GLASS (Yomu Glass), CLEAR (light transparent). */
+    val widgetStyle = string("widget_style", "MATERIAL")
+    val widgetShowCovers = bool("widget_show_covers", true)
+    val widgetShowPercent = bool("widget_show_percent", true)
+    val widgetShowBadges = bool("widget_show_badges", true)
 
     /** Confirmed external metadata per online title (entry id → provider match); shown over the source's own fields. */
     val metadataLinks = json(

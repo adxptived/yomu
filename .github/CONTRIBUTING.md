@@ -6,7 +6,7 @@ Thanks for your interest in Yomu! Any help is useful: bug reports, device testin
 
 1. Check whether the issue has already been reported in Issues.
 2. Attach the app version, the device model and Android version, and the reproduction steps.
-3. If the error caused a crash — Settings → About → Error log → Share. The log is stored only on the device and leaves it only on your action.
+3. If the error caused a crash — Settings → Advanced → Error log → Share. The log is stored only on the device and leaves it only on your action.
 4. For a problem with a specific file, attach the file itself (or a minimal sample) if possible — without copyrighted books.
 
 ## Environment

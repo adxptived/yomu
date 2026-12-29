@@ -358,6 +358,22 @@ internal fun ColumnScope.AppearanceSection(vm: SettingsViewModel) {
         SwitchPref(vm, s.openLastBookOnStartup, app.yomu.core.ui.R.string.set_open_last_book, app.yomu.core.ui.R.string.set_open_last_book_sum)
         SwitchPref(vm, s.paperPressIndicationEnabled, R.string.set_paper_press, R.string.set_paper_press_sum)
     }
+    PreferenceHeader(stringResource(R.string.set_widgets))
+    SettingsCard {
+        ChoicePref(
+            vm,
+            s.widgetStyle,
+            R.string.set_widget_style,
+            listOf(
+                "MATERIAL" to stringResource(R.string.set_widget_style_material),
+                "GLASS" to stringResource(R.string.set_widget_style_glass),
+                "CLEAR" to stringResource(R.string.set_widget_style_clear),
+            ),
+        )
+        SwitchPref(vm, s.widgetShowCovers, R.string.set_widget_show_covers, R.string.set_widget_show_covers_sum)
+        SwitchPref(vm, s.widgetShowPercent, R.string.set_widget_show_percent, R.string.set_widget_show_percent_sum)
+        SwitchPref(vm, s.widgetShowBadges, R.string.set_widget_show_badges, R.string.set_widget_show_badges_sum)
+    }
     PreferenceHeader(stringResource(R.string.set_discover_preferences))
     val bannerStyle by s.discoverBannerStyle.state()
     val bannerRotate by s.discoverBannerAutoRotate.state()
@@ -2317,8 +2333,19 @@ internal fun ColumnScope.BackupSection(vm: SettingsViewModel, onOpenSync: () -> 
     val open =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::previewBackup) }
     val preview by vm.backupPreview.collectAsStateWithLifecycle()
+    var pendingAutoBackupHours by remember { mutableStateOf<Int?>(null) }
     val backupFolderPick =
-        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let(vm::setBackupFolder) }
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            val pending = pendingAutoBackupHours
+            pendingAutoBackupHours = null
+            if (uri != null) {
+                if (pending != null) {
+                    vm.set(s.autoBackupHours, pending) { vm.setBackupFolder(uri) }
+                } else {
+                    vm.setBackupFolder(uri)
+                }
+            }
+        }
     val lastBackup by s.lastBackupAt.state()
     val backupFolder by s.backupFolder.state()
     val syncEnabled by s.syncEnabled.state()
@@ -2348,11 +2375,36 @@ internal fun ColumnScope.BackupSection(vm: SettingsViewModel, onOpenSync: () -> 
     }
 
     PreferenceHeader(stringResource(R.string.set_auto_backup))
+    val autoBackupHours by s.autoBackupHours.state()
+    val lastAutoBackup by s.lastAutoBackupAt.state()
+    val lastAutoBackupError by s.lastAutoBackupError.state()
     SettingsCard {
-        ChoicePref(vm, s.autoBackupHours, R.string.set_auto_backup, listOf(0, 12, 24, 72, 168).map { it to hoursLabel(context, it) }, after = { vm.rescheduleBackup() })
+        // A2: choosing a non-zero schedule without a destination folder prompts for a folder first;
+        // cancelling leaves the schedule off instead of showing a fake active schedule.
+        val effectiveScheduleHours = if (backupFolder.isBlank()) 0 else autoBackupHours
+        PreferenceChoice(
+            stringResource(R.string.set_auto_backup),
+            listOf(0, 12, 24, 72, 168).map { it to hoursLabel(context, it) },
+            effectiveScheduleHours,
+            onSelect = { chosen ->
+                if (chosen > 0 && backupFolder.isBlank()) {
+                    pendingAutoBackupHours = chosen
+                    backupFolderPick.launch(null)
+                } else {
+                    vm.set(s.autoBackupHours, chosen) { vm.rescheduleBackup() }
+                }
+            },
+            icon = settingIcon(R.string.set_auto_backup),
+        )
         PreferenceItem(stringResource(R.string.set_backup_folder), backupFolder.takeIf { it.isNotBlank() }?.let { android.net.Uri.decode(it.substringAfterLast("/tree/")) } ?: stringResource(R.string.set_not_set), onClick = { backupFolderPick.launch(null) }, icon = settingIcon(R.string.set_backup_folder))
         IntSliderPref(vm, s.backupKeep, R.string.set_backup_keep, 1..20)
-        PreferenceItem(stringResource(R.string.set_backup_now), formatTime(context, timeFormat, lastBackup)?.let { stringResource(R.string.set_last_time, it) }, enabled = backupFolder.isNotBlank(), onClick = vm::backupNowToFolder, icon = settingIcon(R.string.set_backup_now))
+        // A3: show auto-backup's own timestamp/error rather than manual export's lastBackupAt.
+        val autoBackupSummary = when {
+            lastAutoBackupError.isNotBlank() -> lastAutoBackupError
+            lastAutoBackup > 0L -> formatTime(context, timeFormat, lastAutoBackup)?.let { stringResource(R.string.set_last_time, it) }
+            else -> null
+        }
+        PreferenceItem(stringResource(R.string.set_backup_now), autoBackupSummary, enabled = backupFolder.isNotBlank(), onClick = vm::backupNowToFolder, icon = settingIcon(R.string.set_backup_now))
     }
 
     PreferenceHeader(stringResource(R.string.set_sync))
@@ -2385,7 +2437,7 @@ internal fun ColumnScope.BackupSection(vm: SettingsViewModel, onOpenSync: () -> 
                     }
                     Text(stringResource(R.string.set_restore_preview_counts, p.books, p.highlights, p.notes, p.bookmarks, p.words))
                     Text(
-                        if (p.files > 0) stringResource(R.string.set_restore_preview_files, p.files, Files.humanSize(p.bytes))
+                        if (p.bookFiles > 0) stringResource(R.string.set_restore_preview_files, p.bookFiles, Files.humanSize(p.bytes))
                         else stringResource(R.string.set_restore_preview_no_files),
                     )
                     val selectedBytes = if (BackupCategory.FILES in chosen) p.bytes else 0L
@@ -2395,7 +2447,7 @@ internal fun ColumnScope.BackupSection(vm: SettingsViewModel, onOpenSync: () -> 
                         if (availableSpace == null) stringResource(R.string.set_restore_preview_available_unknown)
                         else stringResource(R.string.set_restore_preview_available_size, Files.humanSize(availableSpace)),
                     )
-                    Text(stringResource(R.string.set_restore_preview_merge))
+                    if (!replace) Text(stringResource(R.string.set_restore_preview_merge))
                     BackupCategory.entries.forEach { category ->
                         val count = p.categories[category] ?: 0
                         Row(

@@ -29,6 +29,17 @@ internal class PendingReaderProgress(private val bookId: Long = 0L) {
     @Synchronized
     fun take(): Write? = pending.also { pending = null }
 
+    /**
+     * Restores a failed write so the next flush can retry once storage or DB recovers, without overwriting a newer
+     * position or reviving a write invalidated by an incognito toggle (4.1).
+     */
+    @Synchronized
+    fun requeueOnFailure(write: Write): Boolean {
+        if (incognito != false || write.generation != generation || pending != null) return false
+        pending = write
+        return true
+    }
+
     @Synchronized
     fun activeGeneration(): Long? = generation.takeIf { incognito == false }
 

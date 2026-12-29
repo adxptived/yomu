@@ -51,4 +51,18 @@ class SettingsSearchTest {
         assertEquals(listOf("Read aloud"), filterSettings(entries, "synthèse vocale").map { it.title })
         assertEquals(listOf("Read aloud"), filterSettings(entries, "leer en voz alta").map { it.title })
     }
+
+    @Test fun colloquialRussianQueriesFindExpectedSettings() {
+        val entries = listOf(
+            SettingsSearchEntry(SettingsSection.BACKUP, "Backup", "Backup", null, anchor = "Backup", keywords = SEARCH_ALIASES.getValue("set_backup")),
+            SettingsSearchEntry(SettingsSection.DOWNLOADS, "Downloads", "Repair downloads", null, anchor = "Repair downloads", keywords = SEARCH_ALIASES.getValue("set_repair_downloads")),
+            SettingsSearchEntry(SettingsSection.ADVANCED, "Advanced", "Error log", null, anchor = "Error log", keywords = SEARCH_ALIASES.getValue("set_error_log")),
+            SettingsSearchEntry(SettingsSection.APPEARANCE, "Appearance", "Theme", null, anchor = "Theme", keywords = SEARCH_ALIASES.getValue("set_theme")),
+        )
+        assertEquals(listOf("Backup"), filterSettings(entries, "копия").map { it.title })
+        assertEquals(listOf("Backup"), filterSettings(entries, "перенести").map { it.title })
+        assertEquals(listOf("Repair downloads"), filterSettings(entries, "не скачивает").map { it.title })
+        assertEquals(listOf("Error log"), filterSettings(entries, "лог").map { it.title })
+        assertEquals(listOf("Theme"), filterSettings(entries, "ночью").map { it.title })
+    }
 }

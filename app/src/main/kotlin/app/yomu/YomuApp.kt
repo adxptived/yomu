@@ -45,7 +45,9 @@ import app.yomu.source.WebViewRequiredException
 import app.yomu.widget.ContinueWidgets
 import app.yomu.widget.AudioWidgetProvider
 import app.yomu.feature.audio.AudioWidgetContract
+import app.yomu.widget.FlashcardWidgets
 import app.yomu.widget.NewChaptersWidgets
+import app.yomu.widget.QuickActionsWidgets
 import app.yomu.widget.ShelfWidgets
 import app.yomu.widget.StreakWidgets
 import coil3.ImageLoader
@@ -84,6 +86,7 @@ val yomuModules = listOf(
 )
 
 open class YomuApp : Application(), SingletonImageLoader.Factory {
+    private val processStartMs = System.currentTimeMillis()
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     protected open fun applicationModules(): List<Module> = yomuModules
@@ -111,7 +114,7 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
             )
         }
         ErrorLog.install(this, BuildConfig.VERSION_NAME)
-        if (BuildConfig.DEBUG && Timber.treeCount == 0) Timber.plant(Timber.DebugTree())
+        if (BuildConfig.DEBUG && Timber.forest().none { it is Timber.DebugTree }) Timber.plant(Timber.DebugTree())
         // Pictures moved out of the cache directory (they are kept across starts now): the old copy is dead weight.
         appScope.launch(Dispatchers.IO) {
             runCatching { cacheDir.resolve("images").deleteRecursively() }
@@ -207,6 +210,8 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
             NewChaptersWidgets.start(this@YomuApp)
             StreakWidgets.start(this@YomuApp)
             ShelfWidgets.start(this@YomuApp)
+            FlashcardWidgets.start(this@YomuApp)
+            QuickActionsWidgets.start(this@YomuApp)
         }
         get<PdfAnnotationStore>().start(appScope)
 
@@ -218,7 +223,11 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
         app.yomu.data.work.DownloadActionReceiver.canControlDownloads = canUseExternalControls
         app.yomu.data.work.DownloadActionReceiver.awaitReady = { externalControlsReady.await() }
         appScope.launch(Dispatchers.IO) {
-            combine(settings.incognito.flow, appLock.locked) { incognito, locked -> incognito to locked }.collect { (incognito, locked) ->
+            combine(
+                settings.incognito.flow,
+                appLock.locked,
+                app.yomu.widget.WidgetThemes.observe(this@YomuApp, settings),
+            ) { incognito, locked, _ -> incognito to locked }.collect { (incognito, locked) ->
                 externalControlsAllowed.value = !incognito
                 if (locked != null && !externalControlsReady.isCompleted) {
                     externalControlsReady.complete(Unit)
@@ -255,8 +264,8 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
         // Defer non-critical cold-start housekeeping so it never competes with first-frame DataStore/Room reads.
         appScope.launch(Dispatchers.IO) {
             delay(DEFERRED_INIT_DELAY_MS)
-            runCatching { get<app.yomu.data.dictionary.DictionaryRepository>().removeUnfinished() }
-            runCatching { get<app.yomu.data.download.DownloadRepository>().sweepStaleTempOnColdStart() }
+            runCatching { get<app.yomu.data.dictionary.DictionaryRepository>().removeUnfinished(processStartMs) }
+            runCatching { get<app.yomu.data.download.DownloadRepository>().sweepStaleTempOnColdStart(processStartMs) }
             runCatching {
                 app.yomu.core.common.traceWork("Yomu.queue.deferred") {
                     get<app.yomu.data.download.DownloadRepository>().resumePending()
@@ -442,6 +451,8 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
         NewChaptersWidgets.stop()
         StreakWidgets.stop()
         ShelfWidgets.stop()
+        FlashcardWidgets.stop()
+        QuickActionsWidgets.stop()
         appScope.cancel()
         super.onTerminate()
     }

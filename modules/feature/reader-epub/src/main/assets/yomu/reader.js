@@ -296,7 +296,13 @@
     try { document.documentElement.dir = rtl ? 'rtl' : 'ltr'; } catch (e) { /* ignore */ }
     ensurePageStructure(cfg.paged && !cfg.fixed && !cfg.vertical && rtl);
     se = pageScroller || document.scrollingElement || document.documentElement;
-    pageW = window.innerWidth; pageH = window.innerHeight;
+    // Use exact subpixel viewport width (e.g. 1080 / 2.75 = 392.7272px on 440dpi displays) rather than
+    // integer window.innerWidth (393) so multi-column stride does not drift across thousands of pages.
+    // Height must always come from the viewport (window.innerHeight): documentElement.getBoundingClientRect().height
+    // tracks content height before html{height:...} is locked or after switching modes / rotating.
+    var vpRect = (!cfg.fixed && document.documentElement.getBoundingClientRect) ? document.documentElement.getBoundingClientRect() : null;
+    pageW = (vpRect && vpRect.width > 0 && Math.abs(vpRect.width - window.innerWidth) <= 1.5) ? vpRect.width : window.innerWidth;
+    pageH = window.innerHeight || (vpRect && vpRect.height > 0 ? vpRect.height : 1);
     var mh = cfg.marginH || 20, mv = cfg.marginV || 28;
     var st = document.getElementById('yomu-layout');
     if (!st) { st = document.createElement('style'); st.id = 'yomu-layout'; document.head.appendChild(st); }
@@ -315,11 +321,12 @@
         'body{margin:0!important;padding:' + mv + 'px ' + mh + 'px!important;height:100vh;box-sizing:border-box;}';
     } else if (cfg.paged) {
       var cols = (cfg.columns || 1);
-      var colW = Math.floor((pageW - 2 * mh * cols) / cols);
+      // Keep exact fractional column width so cols * (colW + 2 * mh) === pageW without accumulated drift.
+      var colW = (pageW - 2 * mh * cols) / cols;
       // The status line (page, clock) lives in the bottom margin: keep it free of text.
       var mb = cfg.footer ? Math.max(mv, 30) : mv;
       var columnCss = 'column-width:' + colW + 'px!important;column-gap:' + (2 * mh) + 'px!important;column-fill:auto!important;overflow:visible!important;' +
-        'max-width:none!important;width:auto!important;';
+        'max-width:none!important;width:' + pageW + 'px!important;';
       var pageCss = 'img,svg,video{max-height:' + (pageH - mv - mb - 4) + 'px!important;max-width:100%!important;object-fit:contain;break-inside:avoid;}' +
         'p,li,h1,h2,h3,h4,h5,h6{orphans:2;widows:2;}' +
         // Each chapter starts on a page of its own: chapter page counts never depend on the neighbour before it.
@@ -343,7 +350,36 @@
         'section[data-yomu-chapter]+section[data-yomu-chapter]{margin-top:1.4em;}';
     }
     st.textContent = css;
+    syncScrollPad();
     navButtons();
+  }
+  /** Extends paged scrollWidth by the trailing horizontal margin so the last page is never clamped by mh px. */
+  function syncScrollPad() {
+    var pad = document.getElementById('yomu-pad');
+    if (!cfg.paged || cfg.fixed || cfg.vertical) {
+      if (pad) pad.remove();
+      return;
+    }
+    var host = pageScroller || document.documentElement;
+    if (!pad) {
+      pad = document.createElement('div');
+      pad.id = 'yomu-pad';
+      pad.setAttribute(SKIP, '1');
+      pad.style.cssText = 'position:absolute;top:0;width:1px;height:1px;pointer-events:none;visibility:hidden;';
+      host.appendChild(pad);
+    } else if (pad.parentNode !== host) {
+      host.appendChild(pad);
+    }
+    pad.style.display = 'none';
+    var n = Math.max(1, Math.round((se.scrollWidth - 1) / pageW));
+    if (isRtlDoc()) {
+      pad.style.left = '';
+      pad.style.right = (n * pageW - 1) + 'px';
+    } else {
+      pad.style.right = '';
+      pad.style.left = (n * pageW - 1) + 'px';
+    }
+    pad.style.display = 'block';
   }
   function navButtons() {
     if (cfg.paged || cfg.vertical || cfg.chapterButtons === false) { ['yomu-prev', 'yomu-next'].forEach(function (id) { var e = document.getElementById(id); if (e) e.remove(); }); return; }
@@ -589,7 +625,7 @@
     var g = firstVisibleOffset();
     var page = currentPage();
     var o = { chapter: cfg.chapter != null ? cfg.chapter : 0, page: page, pages: pageCount(), progression: progression(), offset: g, total: nodes().total,
-      bookPage: -1, bookPages: 0, bookOffset: g, bookTotal: nodes().total };
+      bookPage: -1, bookPages: 0, bookOffset: g, bookTotal: nodes().total, loadNonce: cfg.loadNonce || 0 };
     if (isSectioned()) {
       // Paged: the measured page decides the chapter (an illustration has no text for the caret to land on). Scrolling:
       // the section under the eye, then the text under the first visible point.
@@ -608,6 +644,7 @@
             progression: count <= 1 ? 1 : localPage / (count - 1),
             offset: local, total: s.len,
             bookPage: page, bookPages: pageCount(), bookOffset: g, bookTotal: nodes().total,
+            loadNonce: cfg.loadNonce || 0,
           };
         } else {
           // Scrolling: page-like numbers come from the real scroll height; the chapter itself from its section.
@@ -624,6 +661,7 @@
             bookOffset: g,
             bookTotal: nodes().total,
             bookScrollProgression: cfg.book && !cfg.vertical ? progression() : null,
+            loadNonce: cfg.loadNonce || 0,
           };
         }
       }
@@ -736,7 +774,8 @@
     spec = spec || {};
     var local = 0, hasTarget = false;
     if (spec.anchor) {
-      var el = anchorIn(s.el, spec.anchor) || document.getElementById(spec.anchor);
+      // Search strictly inside the target chapter section so duplicate ids in earlier chapters never hijack the jump.
+      var el = anchorIn(s.el, spec.anchor);
       if (el) {
         if (cfg.paged) {
           goToGlobal(posToOffset(el, 0), false);
@@ -1624,6 +1663,7 @@
     if (cfg.bionic) setBionic(true);
     var go = function () {
       invalidate();
+      syncScrollPad();
       var t = cfg.target || {};
       var ch = cfg.chapter != null ? cfg.chapter : 0;
       if (t.anchor && goToAnchor(t.anchor, ch)) { /* positioned */ }
@@ -1641,7 +1681,7 @@
         lastReport = '';
         report();
         var info = layoutInfo();
-        B.onReady(json({ pages: info.pages || pageCount(), total: nodes().total, starts: info.starts }));
+        B.onReady(json({ pages: info.pages || pageCount(), total: nodes().total, starts: info.starts, loadNonce: cfg.loadNonce || 0 }));
         // Fill the feed around the opened chapter: below first, then a little above, so scrolling never runs out.
         if (isStrip() && !cfg.book) setTimeout(function () { stripFill(); }, 60);
       });

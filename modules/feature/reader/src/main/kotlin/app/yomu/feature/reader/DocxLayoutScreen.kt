@@ -436,8 +436,13 @@ class DocxLayoutViewModel(
         val pending = pendingProgress.take() ?: return@withLock
         withContext(NonCancellable) {
             val allowed: suspend () -> Boolean = { recordsReading() && pendingProgress.isCurrent(pending.generation) }
-            ReaderWrites.commit(bookId, pending.version, allowed) {
-                books.saveProgress(bookId, pending.locator)
+            try {
+                ReaderWrites.commit(bookId, pending.version, allowed) {
+                    books.saveProgress(bookId, pending.locator)
+                }
+            } catch (e: Throwable) {
+                if (e !is kotlinx.coroutines.CancellationException) pendingProgress.requeueOnFailure(pending)
+                throw e
             }
         }
     }

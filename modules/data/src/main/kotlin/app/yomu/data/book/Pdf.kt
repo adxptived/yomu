@@ -65,34 +65,37 @@ class PdfSource private constructor(
      * Renders [index] into a bitmap of [width] px. [crop] (fractions of the page) is removed from the output.
      */
     suspend fun render(index: Int, width: Int, crop: RectF? = null, night: Boolean = false, annotations: Boolean = true): Bitmap {
-        val (pw, ph) = pageSize(index)
         val c = crop ?: RectF(0f, 0f, 0f, 0f)
         val visibleW = (1f - c.left - c.right).coerceAtLeast(0.2f)
         val visibleH = (1f - c.top - c.bottom).coerceAtLeast(0.2f)
-        val fullW = (width / visibleW).toInt()
-        val fullH = (fullW.toFloat() * ph / pw).toInt()
-        var outH = (fullH * visibleH).toInt().coerceAtLeast(1)
-        // A tall page at a large width can request a bitmap of hundreds of megabytes. Cap the area instead of
-        // trusting the caller: the view scales the result to its bounds, so a smaller bitmap changes nothing but memory.
-        val pixels = width.coerceAtLeast(1).toLong() * outH
-        val scale = if (pixels > MAX_PIXELS) kotlin.math.sqrt(MAX_PIXELS.toDouble() / pixels) else 1.0
-        val outW = (width.coerceAtLeast(1) * scale).toInt().coerceAtLeast(1)
-        outH = (outH * scale).toInt().coerceAtLeast(1)
-        val renderW = (fullW * scale).toInt().coerceAtLeast(1)
-        val renderH = (fullH * scale).toInt().coerceAtLeast(1)
         // Night mode inverts every pixel: RGB_565 halves the memory of pages that are only displayed.
         val config = if (night) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565
         val bmp = withDoc { d ->
-            val target = Bitmap.createBitmap(outW, outH, config)
-            try {
-                target.eraseColor(Color.WHITE)
-                d.openPage(index).use { p ->
+            d.openPage(index).use { p ->
+                val (pw, ph) = sizes[index] ?: Pair(
+                    p.getPageWidthPoint().coerceAtLeast(1),
+                    p.getPageHeightPoint().coerceAtLeast(1),
+                ).also { sizes[index] = it }
+                val fullW = (width / visibleW).toInt()
+                val fullH = (fullW.toFloat() * ph / pw).toInt()
+                var outH = (fullH * visibleH).toInt().coerceAtLeast(1)
+                // A tall page at a large width can request a bitmap of hundreds of megabytes. Cap the area instead of
+                // trusting the caller: the view scales the result to its bounds, so a smaller bitmap changes nothing but memory.
+                val pixels = width.coerceAtLeast(1).toLong() * outH
+                val scale = if (pixels > MAX_PIXELS) kotlin.math.sqrt(MAX_PIXELS.toDouble() / pixels) else 1.0
+                val outW = (width.coerceAtLeast(1) * scale).toInt().coerceAtLeast(1)
+                outH = (outH * scale).toInt().coerceAtLeast(1)
+                val renderW = (fullW * scale).toInt().coerceAtLeast(1)
+                val renderH = (fullH * scale).toInt().coerceAtLeast(1)
+                val target = Bitmap.createBitmap(outW, outH, config)
+                try {
+                    target.eraseColor(Color.WHITE)
                     p.renderPageBitmap(target, -(renderW * c.left).toInt(), -(renderH * c.top).toInt(), renderW, renderH, annotations, false, Color.WHITE, Color.WHITE)
+                    target
+                } catch (t: Throwable) {
+                    target.recycle()
+                    throw t
                 }
-                target
-            } catch (t: Throwable) {
-                target.recycle()
-                throw t
             }
         }
         if (night) {

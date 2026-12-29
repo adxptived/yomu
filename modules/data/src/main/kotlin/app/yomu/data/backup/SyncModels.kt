@@ -20,7 +20,7 @@ data class SyncBook(
     val locator: String? = null,
     val progress: Float,
     val updatedAt: Long,
-    val status: String,
+    val status: String = "",
     /** Names of the tabs of the book; null = not known (written by 1.x). */
     val tabs: List<String>? = null,
     /** Last position inside each chapter of a text book, newest wins per chapter. */

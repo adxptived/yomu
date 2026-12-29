@@ -131,13 +131,16 @@ class SettingsViewModel(
 
     /** Reconciles downloaded-chapter paths with the files on disk; shared files are re-attached, missing ones marked. */
     fun repairDownloads() = viewModelScope.launch(ScreenErrors) {
-        val report = runCatching { downloads.repairIndex() }.getOrNull() ?: return@launch
-        _events.send(
-            SettingsEvent.Message(
-                R.string.set_repair_done,
-                listOf(report.restored, report.missing, report.orphans),
-            ),
-        )
+        runCatchingApp { downloads.repairIndex() }
+            .onSuccess { report ->
+                _events.send(
+                    SettingsEvent.Message(
+                        R.string.set_repair_done,
+                        listOf(report.restored, report.missing, report.orphans),
+                    ),
+                )
+            }
+            .onFailure { _events.send(SettingsEvent.Failure(it)) }
     }
 
     /**
@@ -317,7 +320,13 @@ class SettingsViewModel(
 
     fun setBackupFolder(uri: Uri) = viewModelScope.launch(ScreenErrors) {
         persist(uri, write = true)
-        settings.backupFolder.set(uri.toString())
+        val previous = settings.backupFolder.get()
+        val next = uri.toString()
+        settings.backupFolder.set(next)
+        if (previous != next) {
+            settings.lastAutoBackupAt.set(0L)
+            settings.lastAutoBackupError.set("")
+        }
         scheduler.scheduleBackup()
     }
 

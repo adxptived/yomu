@@ -77,4 +77,33 @@ class ErrorRedactionTest {
     fun `an empty message stays empty`() {
         assertEquals("", redacted(""))
     }
+
+    @Test
+    fun `local file paths and content uris are masked`() {
+        val text = "Failed to open /storage/emulated/0/Books/SecretNovel.epub and content://com.android.externalstorage/tree/primary%3ABooks/doc"
+        val out = redacted(text)
+        assertFalse(out.contains("SecretNovel"))
+        assertFalse(out.contains("externalstorage"))
+        assertTrue(out.contains("[redacted-path]"))
+    }
+
+    @Test
+    fun `nested exception causes and shareable report field removal work`() {
+        val nested = IllegalStateException(
+            "Load failed for file:///data/user/0/app.yomu.reader/files/books/MyPrivateBook.epub",
+            RuntimeException("Cookie: session=topsecret999"),
+        )
+        val stack = buildString {
+            appendLine("Yomu 3.0.7 / Android 16 (API 36) / Xiaomi Mi 9T Pro")
+            appendLine(nested.message)
+            appendLine(nested.cause?.message)
+        }
+        val stripped = ErrorRedaction.formatShareableReport(stack, includeDeviceModel = false, includeAndroidVersion = false)
+        assertFalse(stripped.contains("MyPrivateBook"))
+        assertFalse(stripped.contains("topsecret999"))
+        assertFalse(stripped.contains("Mi 9T Pro"))
+        assertFalse(stripped.contains("Android 16"))
+        assertTrue(stripped.contains("[device omitted]"))
+        assertTrue(stripped.contains("[android omitted]"))
+    }
 }

@@ -85,6 +85,22 @@ class BookHtmlTest {
         assertTrue(Regex("<style>\\s*\\.note").findAll(html).none(), html)
     }
 
+    @Test
+    fun `books above 30 chapters bypass whole-book build so WebView layout stays fast`() = runBlocking {
+        val small = FakeDoc((0 until 10).map { "ch$it.xhtml" to "<html><body><p>Small $it</p></body></html>" })
+        val medium = FakeDoc((0 until 50).map { "ch$it.xhtml" to "<html><body><p>Medium $it</p></body></html>" })
+        val large = FakeDoc((0 until 120).map { "ch$it.xhtml" to "<html><body><p>Large $it</p></body></html>" })
+
+        assertTrue(BookHtml.shouldBuildSynchronously(small))
+        assertTrue(BookHtml.isEligible(small))
+        assertFalse(BookHtml.shouldBuildSynchronously(medium))
+        assertFalse(BookHtml.isEligible(medium))
+        assertEquals(null, BookHtml.build(medium))
+        assertFalse(BookHtml.shouldBuildSynchronously(large))
+        assertFalse(BookHtml.isEligible(large))
+        assertEquals(null, BookHtml.build(large))
+    }
+
     private class FakeDoc(
         private val files: List<Pair<String, String>>,
         private val resources: Map<String, String> = emptyMap(),

@@ -172,8 +172,10 @@ class SevenZContainer private constructor(private val sevenZ: SevenZFile, privat
     }
 
     override fun close() {
-        runCatching { sevenZ.close() }
-        runCatching { extra?.close() }
+        synchronized(sevenZ) {
+            runCatching { sevenZ.close() }
+            runCatching { extra?.close() }
+        }
     }
 
     companion object {
@@ -198,7 +200,7 @@ class TarContainer private constructor(private val tar: TarFile, private val ext
     override val entries: List<String> = map.keys.toList()
     override val entrySet: Set<String> = map.keys
 
-    override fun open(path: String): InputStream? = map[path]?.let { tar.getInputStream(it) }
+    override fun open(path: String): InputStream? = read(path)?.let(::ByteArrayInputStream)
 
     override fun read(path: String): ByteArray? {
         val e = map[path] ?: return null
@@ -217,14 +219,22 @@ class TarContainer private constructor(private val tar: TarFile, private val ext
     }
 
     override fun close() {
-        runCatching { tar.close() }
-        runCatching { extra?.close() }
+        synchronized(tar) {
+            runCatching { tar.close() }
+            runCatching { extra?.close() }
+        }
     }
 
     companion object {
         fun open(pfd: ParcelFileDescriptor): TarContainer {
             val stream = FileInputStream(pfd.fileDescriptor)
-            return TarContainer(TarFile(stream.channel)) { stream.close(); pfd.close() }
+            return try {
+                TarContainer(TarFile(stream.channel)) { stream.close(); pfd.close() }
+            } catch (t: Throwable) {
+                runCatching { stream.close() }
+                runCatching { pfd.close() }
+                throw t
+            }
         }
 
         fun open(file: File): TarContainer = TarContainer(TarFile(file), null)

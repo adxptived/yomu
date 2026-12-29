@@ -146,7 +146,14 @@ object EpubParser {
             EpubPackage(opfPath, meta, manifest, spine, emptyList(), coverPath, rtl, fixed, navItem?.path, ncxItem?.path)
         val toc = runCatching { navItem?.let { parseNav(container, it.path, pkg) } }.getOrNull().orEmpty()
             .ifEmpty { runCatching { ncxItem?.let { parseNcx(container, it.path, pkg) } }.getOrNull().orEmpty() }
-            .ifEmpty { spine.mapIndexed { i, item -> TocItem(titleOf(container, item) ?: "${i + 1}", i) } }
+            .ifEmpty {
+                // Scanning hundreds of spine XHTML entries synchronously stalls opening books without nav/NCX.
+                val scanTitles = spine.size <= MAX_FALLBACK_TOC_SCAN
+                spine.mapIndexed { i, item ->
+                    val label = if (scanTitles) titleOf(container, item) else null
+                    TocItem(label ?: "${i + 1}", i)
+                }
+            }
         return EpubPackage(opfPath, meta, manifest, spine, toc, coverPath, rtl, fixed, navItem?.path, ncxItem?.path)
     }
 
@@ -211,8 +218,47 @@ object EpubParser {
         return out
     }
 
+    private const val MAX_FALLBACK_TOC_SCAN = 60
+    private const val TITLE_PEEK_BYTES = 4096
+
+    /** Reads up to [maxBytes] from [input], handling short reads and trimming any split trailing UTF-8 sequence. */
+    internal fun readPrefix(input: java.io.InputStream, maxBytes: Int): ByteArray {
+        val buf = ByteArray(maxBytes)
+        var total = 0
+        while (total < maxBytes) {
+            val n = input.read(buf, total, maxBytes - total)
+            if (n < 0) break
+            total += n
+        }
+        if (total == 0) return ByteArray(0)
+        // Only trim a trailing incomplete UTF-8 sequence if we hit the limit (possible truncation).
+        val end = if (total == maxBytes) trimIncompleteUtf8Tail(buf, total) else total
+        return if (end == buf.size) buf else buf.copyOf(end)
+    }
+
+    private fun trimIncompleteUtf8Tail(buf: ByteArray, length: Int): Int {
+        var cont = 0
+        var i = length - 1
+        while (i >= 0 && cont < 3 && (buf[i].toInt() and 0xC0) == 0x80) {
+            cont++
+            i--
+        }
+        if (i < 0) return length
+        val lead = buf[i].toInt() and 0xFF
+        val expected = when {
+            lead < 0x80 -> 1
+            (lead and 0xE0) == 0xC0 -> 2
+            (lead and 0xF0) == 0xE0 -> 3
+            (lead and 0xF8) == 0xF0 -> 4
+            else -> return length
+        }
+        val actual = length - i
+        return if (actual < expected) i else length
+    }
+
     private fun titleOf(container: ResourceContainer, item: EpubItem): String? = runCatching {
-        val doc = Jsoup.parse(readMetadata(container, item.path)!!.inputStream(), null, "")
+        val bytes = container.open(item.path)?.use { readPrefix(it, TITLE_PEEK_BYTES) } ?: return@runCatching null
+        val doc = Jsoup.parse(bytes.inputStream(), null, "")
         doc.selectFirst("h1, h2, h3")?.text()?.take(80) ?: doc.title().takeIf { it.isNotBlank() }
     }.getOrNull()
 

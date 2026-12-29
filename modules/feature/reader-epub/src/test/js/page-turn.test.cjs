@@ -8,11 +8,15 @@ const { runInNewContext } = require('node:vm');
 const reader = readFileSync(join(__dirname, '../../main/assets/yomu/reader.js'), 'utf8');
 
 // Drive the public reader API before fonts load, with five 400px pages and a manual frame clock.
-function openBook(pageAnimation, reduceMotion = false) {
-  const root = { style: {}, scrollLeft: 0, scrollWidth: 2000 };
+function openBook(pageAnimation, reduceMotion = false, width = 400) {
+  const root = {
+    style: {}, scrollLeft: 0, scrollWidth: Math.round(width * 5),
+    getBoundingClientRect: () => ({ width, height: 800 }),
+  };
+  const pad = { style: {}, parentNode: root };
   const window = {
     __yomuConfig: { paged: true, pageAnimation, reduceMotion },
-    innerWidth: 400, innerHeight: 800, addEventListener() {},
+    innerWidth: Math.round(width), innerHeight: 800, addEventListener() {},
   };
   let now = 0;
   const pending = new Map();
@@ -24,7 +28,7 @@ function openBook(pageAnimation, reduceMotion = false) {
   runInNewContext(reader, {
     window, document: {
       documentElement: root, readyState: 'interactive', addEventListener() {},
-      getElementById: id => id === 'yomu-layout' ? {} : null,
+      getElementById: id => id === 'yomu-layout' ? {} : id === 'yomu-pad' ? pad : null,
     },
     performance: { now: () => now },
     requestAnimationFrame: fn => schedule(fn, 16), cancelAnimationFrame: id => pending.delete(id),
@@ -43,6 +47,12 @@ function openBook(pageAnimation, reduceMotion = false) {
   }
   return { api: window.yomu, root, advance };
 }
+
+test('direct jump keeps the fractional column stride', () => {
+  const { api, root } = openBook('SLIDE', true, 392.75);
+  api.goToPage(4);
+  assert.equal(root.scrollLeft, 1571);
+});
 
 for (const mode of ['SLIDE', 'FADE']) {
   test(mode + ' does not undo a direct jump', () => {

@@ -176,9 +176,15 @@ class TranslationService(
         val chain = resolveChain(engineId)
         for (engine in chain) {
             if (engine.isOffline) {
-                val missing = mlKit.missingModels(source, target, clean)
-                if (missing.isEmpty()) return
-                continue
+                when (val check = mlKit.checkModels(source, target, clean)) {
+                    is MlKitEngine.ModelCheckResult.Ready -> return
+                    is MlKitEngine.ModelCheckResult.Missing -> continue
+                    is MlKitEngine.ModelCheckResult.CheckFailed -> {
+                        // In OFFLINE_ONLY surface the inventory error rather than falsely reporting "ready" (C1).
+                        if (chain.size == 1) throw check.cause
+                        continue
+                    }
+                }
             }
             if (!engine.isConfigured()) continue
             val endpoints = runCatching { endpoints(engine.id) }.getOrNull() ?: continue
@@ -344,7 +350,7 @@ class TranslationService(
             first == null -> null
             !first.isOffline -> first
             first is MlKitEngine && chain.size > 1 &&
-                mlKit.missingModels(source, target, texts.firstOrNull { it.isNotBlank() }.orEmpty()).isNotEmpty() ->
+                mlKit.checkModels(source, target, texts.firstOrNull { it.isNotBlank() }.orEmpty()) !is MlKitEngine.ModelCheckResult.Ready ->
                 chain.firstOrNull { !it.isOffline }
             else -> null
         }

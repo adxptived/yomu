@@ -1236,20 +1236,42 @@ class CatalogRepository(
         else -> source.imageHeaders()
     }
 
+    private val bookLinksCache = java.util.concurrent.ConcurrentHashMap<Triple<Long, Long, String>, Pair<Long, List<SBookLink>>>()
+
     /** Download links of a catalog book: duplicates removed, preferred formats first (EPUB, FB2, MOBI/AZW3, PDF…). */
     suspend fun bookLinks(entryId: Long): List<SBookLink> {
         val e = dao.get(entryId) ?: error("Entry not found")
+        val cacheKey = Triple(entryId, e.sourceId, e.url)
+        val now = System.currentTimeMillis()
+        bookLinksCache[cacheKey]?.let { (ts, cached) ->
+            if (cached.isNotEmpty() && now - ts < BOOK_LINKS_TTL_MS) return cached
+        }
         val source = source(e.sourceId)
         val item = toSItem(e)
+        var detailsMs = 0L
+        var linksMs = 0L
         val links = sourceCall(e.sourceId, stage = "links") {
-            val details = if (item.initialized && (item.links.isNotEmpty() || !item.memo.isNullOrBlank())) {
+            val details = if (item.links.isNotEmpty() || (item.initialized && !item.memo.isNullOrBlank())) {
                 item
             } else {
-                runCatching { source.getDetails(item) }.getOrElse { if (it is CancellationException) throw it else item }
+                val t0 = android.os.SystemClock.elapsedRealtime()
+                val fetched = withTimeoutOrNull(BOOK_DETAILS_TIMEOUT_MS) {
+                    runCatching { source.getDetails(item) }.getOrElse { if (it is CancellationException) throw it else item }
+                } ?: item
+                detailsMs = android.os.SystemClock.elapsedRealtime() - t0
+                fetched
             }
-            source.getDownloadLinks(details.copy(links = details.links.ifEmpty { item.links }))
+            val t1 = android.os.SystemClock.elapsedRealtime()
+            val resolved = source.getDownloadLinks(details.copy(links = details.links.ifEmpty { item.links }))
+            linksMs = android.os.SystemClock.elapsedRealtime() - t1
+            resolved
         }
-        return SearchRanking.sortLinks(links)
+        val sorted = SearchRanking.sortLinks(links)
+        timber.log.Timber.d("bookLinks: source=%d detailsMs=%d linksMs=%d count=%d", e.sourceId, detailsMs, linksMs, sorted.size)
+        if (sorted.isNotEmpty()) {
+            bookLinksCache[cacheKey] = System.currentTimeMillis() to sorted
+        }
+        return sorted
     }
 
     /**
@@ -1573,6 +1595,8 @@ class CatalogRepository(
         private const val PAGE_LIST_TTL_MS = 5 * 60_000L
         private const val BROWSE_CACHE_TTL_MS = 2 * 60_000L
         private const val NOVEL_CONTENT_TTL_MS = 10 * 60_000L
+        private const val BOOK_LINKS_TTL_MS = 10 * 60_000L
+        private const val BOOK_DETAILS_TIMEOUT_MS = 10_000L
         private const val MAX_SOURCE_TAG_CACHE = 128
     }
 }

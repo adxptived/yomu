@@ -173,6 +173,10 @@ internal fun settingIcon(title: Int): ImageVector? = when (title) {
     // Library
     R.string.set_grid -> Icons.Outlined.GridView
     R.string.set_widget_shelf -> Icons.Outlined.GridView
+    R.string.set_widget_style -> Icons.Outlined.AutoAwesome
+    R.string.set_widget_show_covers -> Icons.Outlined.Image
+    R.string.set_widget_show_percent -> Icons.Outlined.PieChart
+    R.string.set_widget_show_badges -> Icons.Outlined.Notifications
     R.string.set_columns -> Icons.Outlined.ViewColumn
     R.string.set_show_continue -> Icons.Outlined.History
     R.string.set_hide_covers -> Icons.Outlined.HideImage

@@ -104,7 +104,7 @@ class ArchivePageSource(
         if (existing != null) {
             return@withContext readImageSizeWithExif(existing)?.also { sizes[index] = it }
         }
-        val measured = if (container is RarContainer || container is SevenZContainer) {
+        val measured = if (container is RarContainer || container is SevenZContainer || container is TarContainer) {
             runCatching { readImageSizeWithExif(file(index)) }.getOrNull()
         } else {
             lock.withLock {

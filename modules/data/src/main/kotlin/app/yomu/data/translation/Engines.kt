@@ -118,14 +118,36 @@ class MlKitEngine(private val context: Context) : TranslationEngine {
     private fun code(lang: String): String = TranslateLanguage.fromLanguageTag(lang)
         ?: throw TranslationException("Language $lang is not supported offline", TranslationException.Kind.UNSUPPORTED_LANGUAGE)
 
-    /** Returns language codes that must be downloaded before translating from [from] (or detected [sampleText]) to [to]. */
-    suspend fun missingModels(from: String?, to: String, sampleText: String = ""): List<String> {
-        val target = runCatching { code(to) }.getOrNull() ?: return emptyList()
+    /** Tri-state result of checking offline model readiness so inventory errors are never mistaken for "ready" (C1). */
+    sealed interface ModelCheckResult {
+        data object Ready : ModelCheckResult
+        data class Missing(val languages: List<String>) : ModelCheckResult
+        data class CheckFailed(val cause: Throwable) : ModelCheckResult
+    }
+
+    /** Distinguishes "ready", "models missing", and "inventory check failed" while preserving cancellation. */
+    suspend fun checkModels(from: String?, to: String, sampleText: String = ""): ModelCheckResult {
+        val target = runCatching { code(to) }.getOrNull() ?: return ModelCheckResult.Missing(listOf(to))
         val sourceTag = from ?: sampleText.takeIf { it.isNotBlank() }?.let { detectLanguage(it) }
         val source = sourceTag?.let { runCatching { code(it) }.getOrNull() }
-        val downloaded = runCatching { downloadedModels() }.getOrNull() ?: return emptyList()
-        return listOfNotNull(source, target).distinct().filter { it != TranslateLanguage.ENGLISH && it !in downloaded }
+        val downloaded = try {
+            downloadedModels()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Throwable) {
+            return ModelCheckResult.CheckFailed(error)
+        }
+        val missing = listOfNotNull(source, target).distinct().filter { it != TranslateLanguage.ENGLISH && it !in downloaded }
+        return if (missing.isEmpty()) ModelCheckResult.Ready else ModelCheckResult.Missing(missing)
     }
+
+    /** Returns language codes that must be downloaded before translating from [from] (or detected [sampleText]) to [to]. */
+    suspend fun missingModels(from: String?, to: String, sampleText: String = ""): List<String> =
+        when (val result = checkModels(from, to, sampleText)) {
+            is ModelCheckResult.Ready -> emptyList()
+            is ModelCheckResult.Missing -> result.languages
+            is ModelCheckResult.CheckFailed -> throw result.cause
+        }
 
     override suspend fun translate(text: String, from: String?, to: String): String {
         val source =

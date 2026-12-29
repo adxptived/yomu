@@ -258,6 +258,9 @@ fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolea
                 is MainEvent.OpenChapter -> nav.navigate(ReaderRoute(chapterId = e.chapterId)) { launchSingleTop = true }
                 is MainEvent.OpenTitle -> nav.navigate(TitleRoute(e.entryId)) { launchSingleTop = true }
                 is MainEvent.AddSource -> nav.openSourceWizard(e.url)
+                MainEvent.OpenStats -> nav.navigate(StatsRoute) { launchSingleTop = true }
+                MainEvent.OpenReview -> nav.navigate(ReviewRoute) { launchSingleTop = true }
+                MainEvent.OpenSearch -> nav.navigate(GlobalSearchRoute()) { launchSingleTop = true }
                 is MainEvent.Imported -> {
                     val text = when {
                         e.error != null && e.added == 0 -> errorMessage(context, e.error)
@@ -346,7 +349,11 @@ fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolea
     // The position is not part of this state (it changes every second): the bar reads it on its own, so only the bar
     // recomposes while the numbers move.
     val nowPlaying by audio.nowPlaying.collectAsStateWithLifecycle(null)
-    val playing = nowPlaying?.takeIf { !onMetadataMatch && entry?.destination?.hasRoute(ReaderRoute::class) != true }
+    val playing = nowPlaying?.takeIf {
+        !onMetadataMatch &&
+            entry?.destination?.hasRoute(ReaderRoute::class) != true &&
+            entry?.destination?.hasRoute(EditorRoute::class) != true
+    }
     var tierNavRequest by remember { mutableStateOf(TierListNavRequest()) }
     val ratingController = rememberAppRatingController(
         db = koinInject(),

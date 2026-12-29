@@ -89,6 +89,10 @@ data class BackupPreview(
     val words: Int = 0,
     /** Book and cover files inside the archive. */
     val files: Int = 0,
+    /** Confirmed book/audio files inside the archive (excluding covers and auxiliary files). */
+    val bookFiles: Int = 0,
+    /** Cover images inside the archive. */
+    val coverFiles: Int = 0,
     /** Uncompressed size of those files. */
     val bytes: Long = 0,
     val hasSettings: Boolean = false,
@@ -113,6 +117,7 @@ class BackupManager(
 ) {
     private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
     private val kotatsu = KotatsuBackupCodec()
+    private val autoBackupMutex = Mutex()
 
     /** Reads a Kotatsu .bk.zip through the same bounded import entry point used by backup UI. */
     suspend fun importKotatsu(input: InputStream): app.yomu.domain.backup.KotatsuBackupFile = withContext(Dispatchers.IO) {
@@ -185,6 +190,25 @@ class BackupManager(
             val digest = if (bookIdentity(book, null) == null) bookDigest(book.string("uri")) else null
             if (digest == null) book else JsonObject(book + (BOOK_DIGEST to JsonPrimitive(digest)))
         }
+        val folders = if (includeFiles) {
+            listOf("books", "synced-books", "covers", "downloads/books", "fonts", "audiobooks")
+        } else listOf("covers")
+        val files = mutableListOf<Pair<File, Long>>()
+        var remaining = maxFileBytes
+        var bookFileCount = 0
+        for (folder in folders) {
+            for (file in File(context.filesDir, folder).walkTopDown().onFail { _, error -> throw error }) {
+                ensureActive()
+                if (!file.isFile || file.name.endsWith(".part") || file.name.endsWith(".part.meta")) continue
+                if (files.size >= MAX_FILE_ENTRIES) throw FilesLimitExceeded()
+                val size = file.length()
+                if (size > remaining) throw FilesLimitExceeded()
+                files += file to size
+                remaining -= size
+                val rel = file.relativeTo(context.filesDir).invariantSeparatorsPath
+                if (BOOK_FILE_PREFIXES.any { rel.startsWith(it) }) bookFileCount++
+            }
+        }
         val root = buildJsonObject {
             put("format", FORMAT)
             put("version", VERSION)
@@ -200,7 +224,7 @@ class BackupManager(
                     BackupCategory.entries.forEach { category ->
                         val count = when (category) {
                             BackupCategory.SETTINGS -> 1
-                            BackupCategory.FILES -> 0
+                            BackupCategory.FILES -> bookFileCount
                             else -> TABLES.filter { categoryOf(it) == category }.sumOf { (tables[it] as? JsonArray)?.size ?: 0 }
                         }
                         put(category.name, count)
@@ -210,22 +234,6 @@ class BackupManager(
         }
         val metadata = root.toString().toByteArray()
         if (metadata.size > MAX_METADATA_BYTES) throw IOException("Backup metadata is too large")
-        val folders = if (includeFiles) {
-            listOf("books", "synced-books", "covers", "downloads/books", "fonts", "audiobooks")
-        } else listOf("covers")
-        val files = mutableListOf<Pair<File, Long>>()
-        var remaining = maxFileBytes
-        for (folder in folders) {
-            for (file in File(context.filesDir, folder).walkTopDown().onFail { _, error -> throw error }) {
-                ensureActive()
-                if (!file.isFile || file.name.endsWith(".part") || file.name.endsWith(".part.meta")) continue
-                if (files.size >= MAX_FILE_ENTRIES) throw FilesLimitExceeded()
-                val size = file.length()
-                if (size > remaining) throw FilesLimitExceeded()
-                files += file to size
-                remaining -= size
-            }
-        }
         ZipOutputStream(out.buffered()).use { zip ->
             zip.putNextEntry(ZipEntry("backup.json"))
             zip.write(metadata)
@@ -587,10 +595,11 @@ class BackupManager(
                 val out = HashMap<String, MutableSet<Long>>()
                 if (table !in IDENTITY) return@getOrPut out
                 sqlDb.query("SELECT * FROM `$table`").use { c ->
+                    val idIdx = c.getColumnIndex("id")
                     while (c.moveToNext()) {
                         val obj = row(c)
                         val key = identityOf(table, obj, fromArchive = false) ?: continue
-                        out.getOrPut(key) { mutableSetOf() }.add(c.getLong(c.getColumnIndexOrThrow("id")))
+                        out.getOrPut(key) { mutableSetOf() }.add(if (idIdx >= 0) c.getLong(idIdx) else 0L)
                     }
                 }
                 out
@@ -631,14 +640,38 @@ class BackupManager(
             }
             checkPreparing()
             control.beginApplying()
+            // Validate table JSON types before deleting anything in replace mode (A4).
+            selectedTables.forEach { t ->
+                val raw = tables[t]
+                if (raw != null && raw !is JsonArray) {
+                    throw IOException("Backup table $t has invalid format")
+                }
+            }
+            val tablesPresent = selectedTables.filter { tables.containsKey(it) }
+            val presentSet = tablesPresent.toSet()
+            var committed = false
+            var primaryError: Throwable? = null
             sqlDb.beginTransaction()
             try {
                 if (options.replace) {
-                    ensureExcludedReferencesSurvive(sqlDb, selected)
-                    // Replace is an explicit choice: the selected categories are emptied before the archive is
-                    // inserted, so a foreign library can be restored without remapping anything.
-                    if (BackupCategory.BOOKS in options.categories) sqlDb.execSQL("DELETE FROM folder_sync_bases")
-                    selectedTables.asReversed().forEach { sqlDb.execSQL("DELETE FROM `$it`") }
+                    val effectiveReplaced = presentSet + buildSet {
+                        if (BackupCategory.BOOKS in options.categories && "books" in presentSet) add("work_ratings")
+                        if (BackupCategory.CATALOG in options.categories && "catalog_items" in presentSet) add("work_ratings")
+                    }
+                    ensureExcludedReferencesSurvive(sqlDb, effectiveReplaced)
+                    // Replace is an explicit choice: only tables actually present in the archive are cleared,
+                    // so restoring an older archive format never wipes newer local categories (A4).
+                    if (BackupCategory.BOOKS in options.categories && "books" in presentSet) {
+                        sqlDb.execSQL("DELETE FROM folder_sync_bases")
+                        if ("work_ratings" !in presentSet) {
+                            // Prevent newly restored books from inheriting stale work_ratings by recycled ID (A6).
+                            sqlDb.execSQL("DELETE FROM work_ratings WHERE bookId IS NOT NULL OR workKey LIKE 'book:%'")
+                        }
+                    }
+                    if (BackupCategory.CATALOG in options.categories && "catalog_items" in presentSet && "work_ratings" !in presentSet) {
+                        sqlDb.execSQL("DELETE FROM work_ratings WHERE catalogItemId IS NOT NULL OR workKey LIKE 'title:%'")
+                    }
+                    tablesPresent.asReversed().forEach { sqlDb.execSQL("DELETE FROM `$it`") }
                 }
                 // A matching book row does not imply that its current locators still use the
                 // backup's page revision. Never replace an existing local baseline silently.
@@ -740,6 +773,37 @@ class BackupManager(
                             if (oldId != null) markSkipped(t, oldId)
                             skipped++
                             return@forEach
+                        }
+                        // A6: Rebuild work_ratings.workKey from remapped bookId/catalogItemId so ratings stay bound to the right work.
+                        if (t == "work_ratings") {
+                            val mappedBookId = values.getAsLong("bookId")
+                            val mappedItemId = values.getAsLong("catalogItemId")
+                            when {
+                                mappedBookId != null -> values.put("workKey", "book:$mappedBookId")
+                                mappedItemId != null -> values.put("workKey", "title:$mappedItemId")
+                            }
+                        }
+                        // B4: Never mark a chapter as downloaded unless its local file actually exists and has valid content.
+                        if (t == "chapters" && values.getAsInteger("downloaded") == 1) {
+                            val lp = values.getAsString("localPath")
+                            val localFile = lp?.takeIf { it.isNotBlank() }?.let(::File)
+                            val validLocal = localFile != null && when {
+                                localFile.isDirectory -> app.yomu.data.download.ChapterDownloadFiles.valid(
+                                    app.yomu.domain.model.ContentType.MANGA,
+                                    localFile,
+                                )
+                                localFile.isFile && localFile.extension.lowercase() == "cbz" ->
+                                    app.yomu.data.download.ChapterDownloadFiles.valid(
+                                        app.yomu.domain.model.ContentType.MANGA,
+                                        localFile,
+                                    )
+                                localFile.isFile -> app.yomu.data.download.ChapterDownloadFiles.readHtml(localFile) != null
+                                else -> false
+                            }
+                            if (!validLocal) {
+                                values.put("downloaded", 0)
+                                values.putNull("localPath")
+                            }
                         }
                         val identityRow = JsonObject(obj + REFERENCES[t].orEmpty().keys.mapNotNull { column ->
                             values.getAsLong(column)?.let { column to JsonPrimitive(it) }
@@ -858,11 +922,25 @@ class BackupManager(
                 app.yomu.core.database.YomuDatabase.categoriesToTabs(sqlDb)
                 sqlDb.execSQL("INSERT INTO books_fts(books_fts) VALUES('rebuild')")
                 sqlDb.setTransactionSuccessful()
+                committed = true
             } catch (e: Throwable) {
-                published.forEach { file -> runCatching { java.nio.file.Files.deleteIfExists(file.toPath()) } }
+                primaryError = e
                 throw e
             } finally {
-                sqlDb.endTransaction()
+                var commitFailure: Throwable? = null
+                try {
+                    sqlDb.endTransaction()
+                } catch (e: Throwable) {
+                    commitFailure = e
+                    committed = false
+                }
+                if (!committed) {
+                    published.forEach { file -> runCatching { java.nio.file.Files.deleteIfExists(file.toPath()) } }
+                }
+                if (commitFailure != null) {
+                    val primary = primaryError
+                    if (primary != null) primary.addSuppressed(commitFailure) else throw commitFailure
+                }
             }
             withContext(NonCancellable) {
                 db.invalidationTracker.refreshVersionsAsync()
@@ -928,6 +1006,9 @@ class BackupManager(
 
     fun suggestedName(): String = "yomu_" + SimpleDateFormat("yyyy-MM-dd_HH-mm", Locale.US).format(Date()) + ".yomubackup"
 
+    /** Distinct naming scheme for automatic backups (includes seconds to prevent same-minute collisions). */
+    fun autoSuggestedName(): String = "yomu_auto_" + SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date()) + ".yomubackup"
+
     /**
      * Writes a backup into the document [uri]. A backup without book files is built in the cache first and copied
      * whole, so the document never holds a half-written zip; with files (too big to stage twice) it is written
@@ -960,22 +1041,88 @@ class BackupManager(
         }
     }
 
-    /** Writes a backup into the configured SAF folder and keeps only the newest N files. */
-    suspend fun autoBackup() = withContext(Dispatchers.IO) {
-        val folder = settings.backupFolder.get().takeIf { it.isNotBlank() }?.let(Uri::parse) ?: return@withContext
-        val treeDoc = DocumentsContract.buildDocumentUriUsingTree(folder, DocumentsContract.getTreeDocumentId(folder))
-        val uri = DocumentsContract.createDocument(context.contentResolver, treeDoc, "application/zip", suggestedName()) ?: error("Cannot create backup file")
-        createTo(uri, includeFiles = false)
-        settings.lastBackupAt.set(System.currentTimeMillis())
-        val keep = settings.backupKeep.get().coerceAtLeast(1)
-        val files = app.yomu.data.library.SafTree.walk(context, folder, maxDepth = 0, includeDirs = false)
-            .filter { it.name.startsWith("yomu_") && it.name.endsWith(".yomubackup") }
-            .sortedByDescending { it.name }
-        files.drop(keep).forEach { runCatching { DocumentsContract.deleteDocument(context.contentResolver, it.uri) } }
+    /**
+     * Writes an automatic backup into the configured SAF folder and prunes ONLY confirmed automatic backups
+     * created by the app (never manual or unknown archives). Serialized so timer and manual triggers never race.
+     */
+    suspend fun autoBackup() = autoBackupMutex.withLock {
+        withContext(Dispatchers.IO) {
+            val folderStr = settings.backupFolder.get().takeIf { it.isNotBlank() } ?: return@withContext
+            val folder = Uri.parse(folderStr)
+            try {
+                val treeDoc = DocumentsContract.buildDocumentUriUsingTree(folder, DocumentsContract.getTreeDocumentId(folder))
+                val uri = DocumentsContract.createDocument(context.contentResolver, treeDoc, "application/zip", autoSuggestedName())
+                    ?: error("Cannot create backup file")
+                createTo(uri, includeFiles = false)
+                val now = System.currentTimeMillis()
+                settings.lastAutoBackupAt.set(now)
+                settings.lastAutoBackupError.set("")
+                val newDocId = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull()
+                val tracked = settings.autoBackupDocIds.get().toMutableSet()
+                if (newDocId != null) {
+                    tracked.add("$folderStr|$newDocId")
+                    settings.autoBackupDocIds.set(tracked)
+                }
+                // Pruning failure must not turn a verified backup into a failed backup.
+                runCatching {
+                    val keep = settings.backupKeep.get().coerceAtLeast(1)
+                    val trackedForFolder = tracked.mapNotNull { entry ->
+                        val prefix = "$folderStr|"
+                        if (entry.startsWith(prefix)) entry.removePrefix(prefix) else null
+                    }.toSet()
+                    val managed = app.yomu.data.library.SafTree.walk(context, folder, maxDepth = 0, includeDirs = false)
+                        .mapNotNull { file ->
+                            val docId = runCatching { DocumentsContract.getDocumentId(file.uri) }.getOrNull() ?: return@mapNotNull null
+                            if (docId !in trackedForFolder) return@mapNotNull null
+                            AutoBackupCandidate(docId = docId, name = file.name, lastModified = file.lastModified, uri = file.uri)
+                        }
+                    val toDelete = selectAutoBackupsToPrune(managed, createdDocId = newDocId, keep = keep)
+                    toDelete.forEach { file ->
+                        val targetUri = file.uri ?: return@forEach
+                        if (runCatching { DocumentsContract.deleteDocument(context.contentResolver, targetUri) }.getOrDefault(false)) {
+                            tracked.remove("$folderStr|${file.docId}")
+                        }
+                    }
+                    settings.autoBackupDocIds.set(tracked)
+                }
+            } catch (e: Throwable) {
+                if (e !is kotlinx.coroutines.CancellationException) {
+                    settings.lastAutoBackupError.set(e.message?.take(200) ?: e.javaClass.simpleName)
+                }
+                throw e
+            }
+        }
     }
+
+    internal data class AutoBackupCandidate(
+        val docId: String,
+        val name: String,
+        val lastModified: Long,
+        val uri: Uri? = null,
+    )
 
     companion object {
         private val previewJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+
+        /**
+         * Selects older auto-backup files to prune while strictly preserving [createdDocId] even when a SAF provider
+         * reports lastModified == 0 or identical timestamps.
+         */
+        internal fun selectAutoBackupsToPrune(
+            candidates: List<AutoBackupCandidate>,
+            createdDocId: String?,
+            keep: Int,
+        ): List<AutoBackupCandidate> {
+            val safeKeep = keep.coerceAtLeast(1)
+            val createdPresent = createdDocId != null && candidates.any { it.docId == createdDocId }
+            val others = candidates.filter { it.docId != createdDocId }
+                .sortedWith(
+                    compareByDescending<AutoBackupCandidate> { it.lastModified.takeIf { ts -> ts > 0L } ?: 0L }
+                        .thenByDescending { it.name },
+                )
+            val keepOthers = (safeKeep - if (createdPresent) 1 else 0).coerceAtLeast(0)
+            return others.drop(keepOthers)
+        }
 
         /**
          * Reads a backup's manifest and file listing without touching the disk. A pure function so it can be tested
@@ -989,6 +1136,8 @@ class BackupManager(
             val source = java.security.DigestInputStream(input.buffered(), digest)
             var root: JsonObject? = null
             var files = 0
+            var bookFiles = 0
+            var coverFiles = 0
             var bytes = 0L
             var processedBytes = 0L
             var entries = 0
@@ -1004,7 +1153,12 @@ class BackupManager(
                         continue
                     }
                     val listedFile = e.name.startsWith("files/") && !e.isDirectory
-                    if (listedFile && ++files > MAX_FILE_ENTRIES) throw IOException("Backup has too many files")
+                    if (listedFile) {
+                        if (++files > MAX_FILE_ENTRIES) throw IOException("Backup has too many files")
+                        val rel = e.name.removePrefix("files/")
+                        if (BOOK_FILE_PREFIXES.any { rel.startsWith(it) }) bookFiles++
+                        else if (rel.startsWith("covers/")) coverFiles++
+                    }
                     while (true) {
                         checkActive()
                         val n = zip.read(buffer)
@@ -1020,7 +1174,7 @@ class BackupManager(
                 } while (source.read(buffer) >= 0)
             }
             val r = root ?: throw IOException("backup.json missing")
-            return buildPreview(r, files, bytes, digest.digest().joinToString("") { "%02x".format(it) })
+            return buildPreview(r, files, bookFiles, coverFiles, bytes, digest.digest().joinToString("") { "%02x".format(it) })
         }
 
         /**
@@ -1030,6 +1184,8 @@ class BackupManager(
         internal fun previewFile(file: File): BackupPreview = java.util.zip.ZipFile(file).use { zip ->
             var manifests = 0
             var files = 0
+            var bookFiles = 0
+            var coverFiles = 0
             var bytes = 0L
             var processedBytes = 0L
             var entries = 0
@@ -1045,6 +1201,9 @@ class BackupManager(
                     entry.name == "backup.json" -> manifests++
                     entry.name.startsWith("files/") -> {
                         if (++files > MAX_FILE_ENTRIES) throw IOException("Backup has too many files")
+                        val rel = entry.name.removePrefix("files/")
+                        if (BOOK_FILE_PREFIXES.any { rel.startsWith(it) }) bookFiles++
+                        else if (rel.startsWith("covers/")) coverFiles++
                         bytes += entry.size.coerceAtLeast(0)
                     }
                 }
@@ -1053,7 +1212,7 @@ class BackupManager(
             if (manifests > 1) throw IOException("Duplicate backup.json")
             val manifest = zip.getEntry("backup.json")
             val root = zip.getInputStream(manifest).use { readManifest(it) }
-            buildPreview(root, files, bytes, sha256(file))
+            buildPreview(root, files, bookFiles, coverFiles, bytes, sha256(file))
         }
 
         private fun backupVersion(root: JsonObject): Int {
@@ -1067,21 +1226,24 @@ class BackupManager(
             return version.toInt()
         }
 
-        private fun buildPreview(root: JsonObject, files: Int, bytes: Long, fingerprint: String): BackupPreview {
+        private fun buildPreview(root: JsonObject, files: Int, bookFiles: Int, coverFiles: Int, bytes: Long, fingerprint: String): BackupPreview {
             val version = backupVersion(root)
             val tables = root["tables"]?.jsonObject
             fun count(name: String) = (tables?.get(name) as? JsonArray)?.size ?: 0
             val declared = root["categories"]?.jsonObject
             val categories = if (declared != null) {
-                declared.mapNotNull { (key, value) ->
+                val parsed = declared.mapNotNull { (key, value) ->
                     BackupCategory.entries.firstOrNull { it.name == key }?.let { it to (value.jsonPrimitive.longOrNull?.toInt() ?: 0) }
-                }.toMap()
+                }.toMap().toMutableMap()
+                // Older v2 archives hardcoded FILES = 0 in manifest; always reflect actual book/audio files in ZIP (A5).
+                parsed[BackupCategory.FILES] = bookFiles
+                parsed
             } else {
                 // An older archive has no manifest: derive the same categories from its tables, so the dialog is the same.
                 BackupCategory.entries.associateWith { category ->
                     when (category) {
                         BackupCategory.SETTINGS -> if (root["settings"] != null) 1 else 0
-                        BackupCategory.FILES -> files
+                        BackupCategory.FILES -> bookFiles
                         else -> TABLES.filter { categoryOf(it) == category }.sumOf { count(it) }
                     }
                 }
@@ -1095,6 +1257,8 @@ class BackupManager(
                 bookmarks = count("bookmarks"),
                 words = count("words"),
                 files = files,
+                bookFiles = bookFiles,
+                coverFiles = coverFiles,
                 bytes = bytes,
                 hasSettings = root["settings"] != null,
                 categories = categories,
@@ -1150,13 +1314,14 @@ class BackupManager(
         /** Tables of a category; files and settings travel outside the table dump. */
         fun categoryOf(table: String): BackupCategory = when (table) {
             "books", "authors", "book_authors", "series", "collections", "book_collections", "tags", "book_tags",
-            "reading_progress", "chapter_progress",
+            "reading_progress", "chapter_progress", "rating_tiers", "work_ratings",
             -> BackupCategory.BOOKS
             "bookmarks", "highlights", "notes" -> BackupCategory.ANNOTATIONS
             "words" -> BackupCategory.WORDS
             "glossary_entries" -> BackupCategory.GLOSSARY
             "sources", "catalog_items", "chapters", "catalog_collections", "extension_repos", "lookup_history",
             "tracks", "audio_subscriptions", "remote_book_bindings",
+            "rec_tag_preferences", "rec_hidden_works", "rec_source_selection", "rec_manual_editions", "rec_tier_weights",
             -> BackupCategory.CATALOG
             "reading_sessions" -> BackupCategory.SESSIONS
             else -> BackupCategory.BOOKS
@@ -1178,6 +1343,13 @@ class BackupManager(
             "glossary_entries" to listOf("bookId", "normalized", "kind"),
             "audio_subscriptions" to listOf("feedUrl"),
             "remote_book_bindings" to listOf("sourceId", "remoteItemId"),
+            "rating_tiers" to listOf("name"),
+            "work_ratings" to listOf("workKey"),
+            "rec_tag_preferences" to listOf("tagKey"),
+            "rec_hidden_works" to listOf("workIdentity"),
+            "rec_source_selection" to listOf("sourceId"),
+            "rec_manual_editions" to listOf("workIdentity"),
+            "rec_tier_weights" to listOf("tierId"),
         )
 
         /** Columns that hold a primary key of another table. */
@@ -1200,6 +1372,8 @@ class BackupManager(
             "downloads" to mapOf("chapterId" to "chapters", "itemId" to "catalog_items", "sourceId" to "sources"),
             "audio_subscriptions" to mapOf("bookId" to "books"),
             "remote_book_bindings" to mapOf("bookId" to "books"),
+            "work_ratings" to mapOf("tierId" to "rating_tiers", "bookId" to "books", "catalogItemId" to "catalog_items"),
+            "rec_tier_weights" to mapOf("tierId" to "rating_tiers"),
         )
 
         val TABLES = listOf(
@@ -1207,6 +1381,8 @@ class BackupManager(
             "reading_progress", "chapter_progress", "bookmarks", "highlights", "notes", "words", "glossary_entries",
             "sources", "catalog_items", "chapters", "catalog_collections", "reading_sessions", "extension_repos",
             "lookup_history", "tracks", "audio_subscriptions", "remote_book_bindings",
+            "rating_tiers", "work_ratings",
+            "rec_tag_preferences", "rec_hidden_works", "rec_source_selection", "rec_manual_editions", "rec_tier_weights",
         )
     }
 }

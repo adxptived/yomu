@@ -470,6 +470,9 @@ interface DictionaryDao {
     suspend fun delete(id: Long)
 
     /** Dictionaries whose import never finished (the count is set only at its end); their entries go with them. */
+    @Query("DELETE FROM dictionaries WHERE entryCount = 0 AND importedAt < :cutoffMs")
+    suspend fun deleteUnfinishedBefore(cutoffMs: Long): Int
+
     @Query("DELETE FROM dictionaries WHERE entryCount = 0")
     suspend fun deleteUnfinished(): Int
 
@@ -1382,11 +1385,20 @@ interface RatingDao {
     @Query("SELECT * FROM work_ratings WHERE workKey = :workKey")
     suspend fun getRating(workKey: String): WorkRatingEntity?
 
+    @Query("SELECT * FROM work_ratings WHERE workKey IN (:workKeys)")
+    suspend fun getRatings(workKeys: List<String>): List<WorkRatingEntity>
+
     @Upsert
     suspend fun upsertRating(rating: WorkRatingEntity)
 
+    @Upsert
+    suspend fun upsertRatings(ratings: List<WorkRatingEntity>)
+
     @Query("DELETE FROM work_ratings WHERE workKey = :workKey")
     suspend fun deleteRating(workKey: String)
+
+    @Query("DELETE FROM work_ratings WHERE workKey IN (:workKeys)")
+    suspend fun deleteRatings(workKeys: List<String>)
 
     @Query("UPDATE work_ratings SET tierId = NULL, tierPosition = 0, updatedAt = :at WHERE tierId = :tierId")
     suspend fun unassignTier(tierId: Long, at: Long)

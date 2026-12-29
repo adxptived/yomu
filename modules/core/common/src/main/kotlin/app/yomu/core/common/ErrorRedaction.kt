@@ -24,6 +24,10 @@ object ErrorRedaction {
     private val jsonField = Regex(
         "(?i)\"(access_token|refresh_token|id_token|token|password|passwd|secret|client_secret|api_key|apikey|auth|session|sessionid)\"\\s*:\\s*\"[^\"]*\"",
     )
+    // Local file paths and content URIs may contain book titles or personal folder names (§4.6).
+    private val localPath = Regex(
+        "(?i)(?:file:///|content://|/storage/emulated/\\d+/|/sdcard/|/data/(?:user/\\d+|data)/)[^\\s\"'\\)\\]]+",
+    )
 
     fun redact(text: String): String {
         if (text.isEmpty()) return text
@@ -33,6 +37,26 @@ object ErrorRedaction {
         out = urlParam.replace(out) { "${it.groupValues[1]}${it.groupValues[2]}[redacted]" }
         out = jsonField.replace(out) { "\"${it.groupValues[1]}\":\"[redacted]\"" }
         out = formField.replace(out) { "${it.groupValues[1]}=[redacted]" }
+        out = localPath.replace(out) { "[redacted-path]" }
         return out
+    }
+
+    /** Formats a shareable/copyable diagnostic report with optional removable device metadata (§4.6). */
+    fun formatShareableReport(
+        rawLog: String,
+        includeDeviceModel: Boolean = true,
+        includeAndroidVersion: Boolean = true,
+    ): String {
+        val redacted = redact(rawLog)
+        if (includeDeviceModel && includeAndroidVersion) return redacted
+        val lines = redacted.lines()
+        if (lines.isEmpty()) return redacted
+        val first = lines.first()
+        val parts = first.split(" / ").toMutableList()
+        if (parts.size >= 3) {
+            if (!includeDeviceModel) parts[2] = "[device omitted]"
+            if (!includeAndroidVersion) parts[1] = "[android omitted]"
+        }
+        return (listOf(parts.joinToString(" / ")) + lines.drop(1)).joinToString("\n")
     }
 }

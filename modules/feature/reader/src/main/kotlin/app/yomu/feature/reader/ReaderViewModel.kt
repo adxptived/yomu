@@ -536,6 +536,9 @@ class ReaderViewModel(
     private val progressWriteMutex = Mutex()
     private val statsMutex = Mutex()
     private val openBookMutex = Mutex()
+    private val openTraceSeq = java.util.concurrent.atomic.AtomicLong(0L)
+    private var bookHtmlWarmupJob: Job? = null
+    private var pendingBookHtmlWarmup: (() -> Unit)? = null
 
     /** One OCR at a time: two large pages decoded together would peak far beyond what one page needs. */
     private val ocrMutex = Mutex()
@@ -780,6 +783,9 @@ class ReaderViewModel(
     }
 
     private suspend fun openBook(id: Long, password: String?) = openBookMutex.withLock {
+        bookHtmlWarmupJob?.cancel()
+        bookHtmlWarmupJob = null
+        pendingBookHtmlWarmup = null
         pdfTextLayerCache.clear()
         folderReadSession?.close()
         folderReadSession = null
@@ -808,6 +814,8 @@ class ReaderViewModel(
                 // Navigation opens audiobooks in the player; the reader never gets one.
                 EngineType.AUDIO -> throw AppError.UnsupportedFormat(b.format.name)
                 EngineType.TEXT -> {
+                    val openTraceId = openTraceSeq.incrementAndGet()
+                    val tOpenStart = android.os.SystemClock.elapsedRealtime()
                     val uri = BookFiles.readingUri(context, b)
                     val doc = withContext(Dispatchers.IO) {
                         val opened = EpubTextDocument.open(Containers.open(context, uri, BookFormat.EPUB))
@@ -817,6 +825,8 @@ class ReaderViewModel(
                         }
                         opened
                     }
+                    val tAfterParse = android.os.SystemClock.elapsedRealtime()
+                    val parseMs = tAfterParse - tOpenStart
                     try {
                         // An empty or unreadable book would show a blank page with no explanation.
                         if (doc.chapterCount < 1) throw AppError.CorruptedFile("The book has no readable chapters")
@@ -827,24 +837,62 @@ class ReaderViewModel(
                         val resolvedCommon = runCatching { settings.commonReader.get() }.getOrDefault(common.value)
                         val resolvedWordTap = runCatching { settings.wordTap.get() }.getOrDefault(settings.wordTap.default)
                         val resolvedReduceMotion = runCatching { settings.reduceMotion.get() }.getOrDefault(false)
-                        val sourceKey = withContext(Dispatchers.IO) { BookHtml.sourceKey(context, uri) }
-                        _preparing.value = 0f
-                        val wholeBook = if (resolvedText.verticalText) {
+                        val tAfterSettings = android.os.SystemClock.elapsedRealtime()
+                        val settingsMs = tAfterSettings - tAfterParse
+                        // Skip sourceKey (and any SAF IPC) when the book cannot use whole-book HTML anyway.
+                        val eligibleForWholeBook = !resolvedText.verticalText && BookHtml.isEligible(doc)
+                        val sourceKey = if (eligibleForWholeBook) {
+                            withContext(Dispatchers.IO) { BookHtml.sourceKey(context, uri) }
+                        } else {
+                            ""
+                        }
+                        val tHtmlStart = android.os.SystemClock.elapsedRealtime()
+                        val sourceKeyMs = tHtmlStart - tAfterSettings
+                        val wholeBook = if (!eligibleForWholeBook) {
                             null
                         } else {
-                            try {
-                                withContext(Dispatchers.IO) {
-                                    BookHtml.prepare(context, b.id, sourceKey, doc, resolvedText.removeHeaderRedundancy) { p -> _preparing.value = p }
+                            val cached = withContext(Dispatchers.IO) {
+                                BookHtml.cachedIfFresh(context, b.id, sourceKey, doc, resolvedText.removeHeaderRedundancy)
+                            }
+                            if (cached != null) {
+                                cached
+                            } else if (BookHtml.shouldBuildSynchronously(doc)) {
+                                _preparing.value = 0f
+                                try {
+                                    withContext(Dispatchers.IO) {
+                                        BookHtml.prepare(context, b.id, sourceKey, doc, resolvedText.removeHeaderRedundancy) { p -> _preparing.value = p }
+                                    }
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (t: Throwable) {
+                                    Timber.w(t, "Whole-book document failed")
+                                    null
                                 }
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (t: Throwable) {
-                                Timber.w(t, "Whole-book document failed")
+                            } else {
+                                // Medium books (31..80 chapters) open immediately in per-chapter mode; warm cache only
+                                // after the first chapter has rendered (onReady) so warmup never competes with first paint.
+                                val headerRedundancy = resolvedText.removeHeaderRedundancy
+                                val warmupBookId = b.id
+                                pendingBookHtmlWarmup = {
+                                    bookHtmlWarmupJob?.cancel()
+                                    bookHtmlWarmupJob = viewModelScope.launch(Dispatchers.IO) {
+                                        runCatching {
+                                            BookHtml.prepare(context, warmupBookId, sourceKey, doc, headerRedundancy)
+                                        }.onFailure { if (it !is CancellationException) Timber.w(it, "Background whole-book cache failed") }
+                                    }
+                                }
                                 null
                             }
                         }
+                        val htmlMs = android.os.SystemClock.elapsedRealtime() - tHtmlStart
+                        Timber.d(
+                            "EPUB open[%d]: chapters=%d eligible=%s wholeBook=%s parseMs=%d settingsMs=%d sourceKeyMs=%d htmlMs=%d",
+                            openTraceId, doc.chapterCount, eligibleForWholeBook, wholeBook != null, parseMs, settingsMs, sourceKeyMs, htmlMs,
+                        )
                         _preparing.value = null
                         val c = newTextController(doc, wholeBook, resolvedText, resolvedCommon, resolvedWordTap, resolvedReduceMotion)
+                        c.openTraceId = openTraceId
+                        c.openTraceStartMs = tOpenStart
                         _toc.value = doc.toc
                         initialTarget = if (saved != null) {
                             if (saved.chapter !in 0 until doc.chapterCount) {
@@ -1627,6 +1675,10 @@ class ReaderViewModel(
         _textReady.value = true
         syncTextChapter(chapter)
         indexChapterText(chapter)
+        pendingBookHtmlWarmup?.let { warmup ->
+            pendingBookHtmlWarmup = null
+            warmup()
+        }
         // EpubController.Bridge.onReady already pushed highlights and saved words; avoid redundant JS eval + drawAll().
         val c = (current() as? ReaderContent.Text)?.controller ?: return
         if (textSettings.value.bilingual) startBilingual()
@@ -2484,12 +2536,17 @@ class ReaderViewModel(
         val pending = pendingProgress.take() ?: return@withLock
         withContext(NonCancellable) {
             val allowed: suspend () -> Boolean = { recordsReading() && pendingProgress.isCurrent(pending.generation) }
-            ReaderWrites.commit(args.bookId, pending.version, allowed) {
-                val locator = pending.locator
-                books.saveProgress(args.bookId, locator)
-                if (current() is ReaderContent.Text && locator.offset != null && allowed()) {
-                    books.saveChapterProgress(args.bookId, locator.chapter, locator)
+            try {
+                ReaderWrites.commit(args.bookId, pending.version, allowed) {
+                    val locator = pending.locator
+                    books.saveProgress(args.bookId, locator)
+                    if (current() is ReaderContent.Text && locator.offset != null && allowed()) {
+                        books.saveChapterProgress(args.bookId, locator.chapter, locator)
+                    }
                 }
+            } catch (e: Throwable) {
+                if (e !is CancellationException) pendingProgress.requeueOnFailure(pending)
+                throw e
             }
         }
     }
@@ -4178,11 +4235,16 @@ class ReaderViewModel(
         }
         tts.shutdown()
         autoScrollJob?.cancel()
+        pendingBookHtmlWarmup = null
+        val warmup = bookHtmlWarmupJob
+        bookHtmlWarmupJob = null
+        warmup?.cancel()
         val c = current()
         saveJob?.cancel()
         if (c is ReaderContent.Text) runCatching { c.controller.close() }
         ReaderWrites.scope.launch {
             try {
+                runCatching { warmup?.join() }
                 runCatching { flushProgress() }
                 runCatching { flushStatsBlocking() }
                 when (c) {

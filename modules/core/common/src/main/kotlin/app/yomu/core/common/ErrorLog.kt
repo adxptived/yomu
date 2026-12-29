@@ -80,7 +80,8 @@ object ErrorLog {
     }
 
     private fun buildReport(version: String, where: String, t: Throwable?, message: String? = null, stage: DiagStage? = null) = buildString {
-        appendLine("Yomu $version / Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) / ${Build.MANUFACTURER} ${Build.MODEL}")
+        val abi = Build.SUPPORTED_ABIS.firstOrNull().orEmpty().ifBlank { "unknown" }
+        appendLine("Yomu $version / Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) / ${Build.MANUFACTURER} ${Build.MODEL} ($abi)")
         appendLine("Where: $where")
         appendLine("Stage: ${(stage ?: this@ErrorLog.stage).code}")
         screen?.let { appendLine("Screen: $it") }

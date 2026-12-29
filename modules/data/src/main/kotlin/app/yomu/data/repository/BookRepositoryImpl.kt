@@ -41,6 +41,8 @@ import app.yomu.domain.repository.BookRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
@@ -369,7 +371,41 @@ class BookRepositoryImpl(
         if (ids.isEmpty()) return
         val clamped = rating.coerceIn(0, 5)
         val now = System.currentTimeMillis()
-        db.withTransaction { ids.distinct().chunked(SQL_IN_CHUNK).forEach { books.setRating(it, clamped, now) } }
+        val distinctIds = ids.distinct()
+        db.withTransaction {
+            val ratingsDao = db.ratings()
+            distinctIds.chunked(SQL_IN_CHUNK).forEach { chunk ->
+                books.setRating(chunk, clamped, now)
+                // D3: Batch-sync work_ratings in the same transaction, preserving any assigned tier.
+                val keys = chunk.map { "book:$it" }
+                val existingByKey = ratingsDao.getRatings(keys).associateBy { it.workKey }
+                val toUpsert = ArrayList<app.yomu.core.database.WorkRatingEntity>(chunk.size)
+                val toDelete = ArrayList<String>()
+                for (bookId in chunk) {
+                    val key = "book:$bookId"
+                    val existing = existingByKey[key]
+                    if (clamped == 0) {
+                        if (existing != null) {
+                            if (existing.tierId == null) {
+                                toDelete += key
+                            } else {
+                                toUpsert += existing.copy(score100 = 0, updatedAt = now)
+                            }
+                        }
+                    } else {
+                        toUpsert += existing?.copy(score100 = clamped * 20, updatedAt = now)
+                            ?: app.yomu.core.database.WorkRatingEntity(
+                                workKey = key,
+                                bookId = bookId,
+                                score100 = clamped * 20,
+                                updatedAt = now,
+                            )
+                    }
+                }
+                if (toDelete.isNotEmpty()) ratingsDao.deleteRatings(toDelete)
+                if (toUpsert.isNotEmpty()) ratingsDao.upsertRatings(toUpsert)
+            }
+        }
     }
 
     /**
@@ -396,6 +432,9 @@ class BookRepositoryImpl(
         val list = db.withTransaction {
             val found = unique.chunked(SQL_IN_CHUNK).flatMap { books.getAll(it) }
             unique.chunked(SQL_IN_CHUNK).forEach { books.delete(it) }
+            // A6: Remove work_ratings bound to deleted books so recycled IDs never inherit old scores.
+            val ratingsDao = db.ratings()
+            unique.forEach { ratingsDao.deleteRating("book:$it") }
             found
         }
         list.forEach { b ->
@@ -491,10 +530,23 @@ class BookRepositoryImpl(
 
     fun invalidateCaches(bookId: Long) = BookFiles.invalidate(context, bookId)
 
-    suspend fun setCover(bookId: Long, bytes: ByteArray): String? {
-        val path = covers.save("b$bookId", bytes) ?: return null
+    private val coverMutex = Mutex()
+
+    suspend fun setCover(bookId: Long, bytes: ByteArray): String? = coverMutex.withLock {
+        val path = covers.save("b$bookId", bytes) ?: return@withLock null
         books.setCover(bookId, path)
-        return path
+        path
+    }
+
+    /** Atomically saves a fallback cover only if the book still has no valid local cover under [coverMutex]. */
+    suspend fun setCoverIfMissing(bookId: Long, bytes: ByteArray): String? = coverMutex.withLock {
+        if (bytes.isEmpty()) return@withLock null
+        val current = books.get(bookId) ?: return@withLock null
+        val existing = current.coverPath?.let { File(it) }
+        if (existing != null && existing.isFile && existing.length() > 0L) return@withLock null
+        val path = covers.save("b$bookId", bytes) ?: return@withLock null
+        books.setCover(bookId, path)
+        path
     }
 
     override fun observeCollections(): Flow<List<BookCollection>> =
