@@ -37,7 +37,7 @@ def main():
 
         @atexit.register
         def diagnostics():
-            (args.output / "logcat.txt").write_bytes(adb("logcat", "-d", "-t", "1500"))
+            (args.output / "logcat.txt").write_bytes(adb("logcat", "-d", "-t", "5000"))
             (args.output / "last.png").write_bytes(adb("exec-out", "screencap", "-p"))
     shell("am", "start", "-W", "-S", "-n", PACKAGE + "/app.yomu.MainActivity")
     pid = shell("pidof", PACKAGE) if args.release_apk else None
@@ -134,10 +134,13 @@ def main():
         book = args.output / "YomuSmoke.txt"
         book.write_text("A quiet morning in the library.\n" * 40, encoding="utf-8")
         remote = f"/sdcard/Android/data/{PACKAGE}/files/{book.name}"
+        shell("mkdir", "-p", f"/sdcard/Android/data/{PACKAGE}/files")
         adb("push", str(book), remote)
-        shell("am", "start", "-W", "-n", PACKAGE + "/app.yomu.YomuActivity",
-              "-a", "android.intent.action.VIEW", "-c", "android.intent.category.DEFAULT",
-              "-d", "file://" + remote, "-t", "text/plain")
+        print("pushed:", shell("ls", "-la", remote), flush=True)
+        am_out = shell("am", "start", "-W", "-n", PACKAGE + "/app.yomu.YomuActivity",
+                       "-a", "android.intent.action.VIEW", "-c", "android.intent.category.DEFAULT",
+                       "-d", "file://" + remote, "-t", "text/plain")
+        print("am-start:", am_out, flush=True)
         # The first-use diagram is shown only after text layout is ready.
         find("Tap zones. Tap anywhere to continue.", "Got it", reader=True)
         snapshot("08-reader")
