@@ -51,8 +51,38 @@ class BookRepositoryImpl(
     private val context: Context,
     private val db: YomuDatabase,
     private val covers: CoverStore,
+    private val trash: app.yomu.data.backup.TrashStore? = null,
 ) : BookRepository {
     private val books = db.books()
+
+    // Lightweight in-memory snapshot caches so BookDetailsScreen renders immediately on frame 0 without a skeleton flash.
+    private val recentBooks = object : LinkedHashMap<Long, Book>(MAX_RECENT_BOOKS, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, Book>?): Boolean = size > MAX_RECENT_BOOKS
+    }
+    private val recentProgress = object : LinkedHashMap<Long, Locator>(MAX_RECENT_BOOKS, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, Locator>?): Boolean = size > MAX_RECENT_BOOKS
+    }
+
+    fun peekBook(id: Long): Book? = synchronized(recentBooks) { recentBooks[id] }
+    fun peekProgress(id: Long): Locator? = synchronized(recentProgress) { recentProgress[id] }
+
+    private fun cacheBook(book: Book) {
+        synchronized(recentBooks) { recentBooks[book.id] = book }
+    }
+
+    private fun cacheBooks(list: List<Book>) {
+        if (list.isEmpty()) return
+        synchronized(recentBooks) { for (b in list) recentBooks[b.id] = b }
+    }
+
+    private fun cacheProgress(bookId: Long, locator: Locator) {
+        synchronized(recentProgress) { recentProgress[bookId] = locator }
+    }
+
+    private fun evictBookCaches(ids: Collection<Long>) {
+        synchronized(recentBooks) { for (id in ids) recentBooks.remove(id) }
+        synchronized(recentProgress) { for (id in ids) recentProgress.remove(id) }
+    }
 
     fun rawDb(): YomuDatabase = db
 
@@ -217,8 +247,9 @@ class BookRepositoryImpl(
     }
 
     fun pagedBooks(query: LibraryQuery): Flow<PagingData<Book>> =
-        // One page already fills several screens. Avoid mapping 180 books and their tags before the first frame.
-        Pager(PagingConfig(pageSize = 60, initialLoadSize = 60, prefetchDistance = 30, enablePlaceholders = false)) {
+        // One page already fills several screens. Keeping placeholders enabled preserves exact scroll indices
+        // when Room invalidates the PagingSource (e.g. saving progress on return from the reader).
+        Pager(PagingConfig(pageSize = 60, initialLoadSize = 60, prefetchDistance = 30, enablePlaceholders = true)) {
             val delegate = books.pagingSource(buildQuery(query))
             object : androidx.paging.PagingSource<Int, Book>() {
                 override val jumpingSupported: Boolean get() = delegate.jumpingSupported
@@ -232,7 +263,7 @@ class BookRepositoryImpl(
                 }
                 override fun getRefreshKey(state: androidx.paging.PagingState<Int, Book>): Int? {
                     val anchor = state.anchorPosition ?: return null
-                    return anchor
+                    return (anchor - state.config.initialLoadSize / 2).coerceAtLeast(0)
                 }
                 override suspend fun load(params: LoadParams<Int>): LoadResult<Int, Book> {
                     val operation = if (params is LoadParams.Refresh) "Yomu.paging.refresh" else "Yomu.paging.page"
@@ -240,8 +271,10 @@ class BookRepositoryImpl(
                     return when (val r = result) {
                         is LoadResult.Page -> {
                             val tagMap = batchTags(r.data.map { it.id })
+                            val mapped = r.data.map { it.toDomain(tagMap[it.id].orEmpty()) }
+                            cacheBooks(mapped)
                             LoadResult.Page(
-                                data = r.data.map { it.toDomain(tagMap[it.id].orEmpty()) },
+                                data = mapped,
                                 prevKey = r.prevKey,
                                 nextKey = r.nextKey,
                                 itemsBefore = r.itemsBefore,
@@ -257,7 +290,7 @@ class BookRepositoryImpl(
 
     override fun observeBooks(query: LibraryQuery): Flow<List<Book>> = books.observeRaw(buildQuery(query)).map { l ->
         val tagMap = batchTags(l.map { it.id })
-        l.map { it.toDomain(tagMap[it.id].orEmpty()) }
+        l.map { it.toDomain(tagMap[it.id].orEmpty()) }.also(::cacheBooks)
     }
 
     suspend fun getProgressMap(bookIds: Collection<Long>): Map<Long, Locator> {
@@ -267,6 +300,7 @@ class BookRepositoryImpl(
             for (entity in db.progress().getAll(chunk)) {
                 runCatching { entity.locatorJson.toLocator() }.getOrNull()?.let {
                     out[entity.bookId] = it
+                    cacheProgress(entity.bookId, it)
                 }
             }
         }
@@ -278,13 +312,16 @@ class BookRepositoryImpl(
 
     private companion object {
         const val SQL_IN_CHUNK = 900
+        const val MAX_RECENT_BOOKS = 128
     }
 
-    override fun observeContinueReading(limit: Int): Flow<List<Book>> = books.observeContinue(limit).map { l -> l.map { it.toDomain() } }
+    override fun observeContinueReading(limit: Int): Flow<List<Book>> = books.observeContinue(limit).map { l ->
+        l.map { it.toDomain() }.also(::cacheBooks)
+    }
 
     override fun observeBook(id: Long): Flow<Book?> =
         kotlinx.coroutines.flow.combine(books.observe(id), db.tags().observeTagsFor(id)) { entity, tags ->
-            entity?.toDomain(tags)
+            entity?.toDomain(tags)?.also(::cacheBook)
         }
 
     /** Preserve selection order for series numbering. A book may have been deleted since selection. */
@@ -294,7 +331,7 @@ class BookRepositoryImpl(
         ids.mapNotNull { id -> byId[id]?.toDomain(tags[id].orEmpty()) }
     }
 
-    override suspend fun getBook(id: Long): Book? = books.get(id)?.toDomain(db.tags().tagsFor(id))
+    override suspend fun getBook(id: Long): Book? = books.get(id)?.toDomain(db.tags().tagsFor(id))?.also(::cacheBook)
 
     suspend fun getEntity(id: Long): BookEntity? = books.get(id)
 
@@ -429,8 +466,17 @@ class BookRepositoryImpl(
     override suspend fun delete(ids: Collection<Long>, deleteFiles: Boolean) {
         if (ids.isEmpty()) return
         val unique = ids.distinct()
+        evictBookCaches(unique)
         val list = db.withTransaction {
             val found = unique.chunked(SQL_IN_CHUNK).flatMap { books.getAll(it) }
+            if (trash != null && !deleteFiles) {
+                for (b in found) {
+                    val progress = db.progress().get(b.id)?.locatorJson?.let { runCatching { it.toLocator() }.getOrNull() }
+                    if (b.isLinked || !android.net.Uri.parse(b.uri).scheme.equals("file", ignoreCase = true)) {
+                        trash.recordBook(b, progress)
+                    }
+                }
+            }
             unique.chunked(SQL_IN_CHUNK).forEach { books.delete(it) }
             // A6: Remove work_ratings bound to deleted books so recycled IDs never inherit old scores.
             val ratingsDao = db.ratings()
@@ -464,9 +510,11 @@ class BookRepositoryImpl(
         val now = System.currentTimeMillis()
         db.progress().upsert(ReadingProgressEntity(bookId, locator.toJson(), locator.totalProgression, now))
         books.updateProgress(bookId, locator.totalProgression, now)
+        cacheProgress(bookId, locator)
     }
 
-    override suspend fun getProgress(bookId: Long): Locator? = db.progress().get(bookId)?.locatorJson?.toLocator()
+    override suspend fun getProgress(bookId: Long): Locator? =
+        db.progress().get(bookId)?.locatorJson?.toLocator()?.also { cacheProgress(bookId, it) }
 
     override suspend fun saveChapterProgress(bookId: Long, chapter: Int, locator: Locator) {
         if (bookId <= 0 || chapter < 0) return

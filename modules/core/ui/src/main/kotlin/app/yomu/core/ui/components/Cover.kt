@@ -1,5 +1,9 @@
 package app.yomu.core.ui.components
 
+import androidx.compose.animation.core.AnimationVector1D
+import coil3.decode.DataSource
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -27,6 +31,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Headphones
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -41,7 +49,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.Stroke
 import app.yomu.core.ui.theme.yomuAccentContainerColor
 import app.yomu.core.ui.theme.yomuAccentContentColor
 import androidx.compose.ui.graphics.Color
@@ -57,7 +69,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.yomu.core.ui.theme.Dimens
+import androidx.compose.ui.platform.LocalContext
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.allowRgb565
+import coil3.size.Precision
+import coil3.size.Size
+
+private object CoverSizes {
+    val GRID_TILE = Size(360, 540)
+    val LIST_THUMB = Size(180, 270)
+}
 
 /** Main colour of the generated placeholder for [title]; also tints pages of books without a cover image. */
 fun coverPlaceholderColor(title: String): Color = Color.hsl(placeholderHue(title), 0.42f, 0.45f)
@@ -65,8 +87,33 @@ fun coverPlaceholderColor(title: String): Color = Color.hsl(placeholderHue(title
 // Hues from cyan through blue, violet and pink to orange: no greens, in line with the lavender palette.
 private fun placeholderHue(title: String): Float = (200f + title.hashCode().mod(180)) % 360f
 
+/** Visual style of the generated placeholder shown while a cover/avatar is loading or unavailable. */
+enum class CoverPlaceholderStyle {
+    /** Classic cloth-bound book spine (default for books and novels). */
+    BOOK,
+    /** Manga / comic card: tonal diagonal gradient with manga panel icon (no book spine). */
+    MANGA,
+    /** Character portrait: soft vertical gradient with person icon and initials. */
+    CHARACTER,
+    /** Author / creator / staff portrait: soft vertical gradient with creator pen icon and initials. */
+    AUTHOR,
+    /** Audiobook cover: tonal gradient with headphones icon. */
+    AUDIO,
+}
+
 @Composable
-private fun BookCoverFallback(title: String) {
+private fun CoverFallback(title: String, style: CoverPlaceholderStyle, compact: Boolean = false) {
+    when (style) {
+        CoverPlaceholderStyle.BOOK -> BookCoverFallback(title, compact)
+        CoverPlaceholderStyle.MANGA -> MangaCoverFallback(title, compact)
+        CoverPlaceholderStyle.AUDIO -> AudioCoverFallback(title, compact)
+        CoverPlaceholderStyle.CHARACTER -> PortraitCoverFallback(title, Icons.Outlined.Person, isAuthor = false, compact = compact)
+        CoverPlaceholderStyle.AUTHOR -> PortraitCoverFallback(title, Icons.Outlined.Edit, isAuthor = true, compact = compact)
+    }
+}
+
+@Composable
+private fun BookCoverFallback(title: String, compact: Boolean = false) {
     val hue = placeholderHue(title)
     val binding = remember(hue) {
         val cloth = Color.hsl(hue, 0.38f, 0.34f)
@@ -76,7 +123,166 @@ private fun BookCoverFallback(title: String) {
             0.085f to cloth, 1f to shade,
         )
     }
-    CoverFallbackLabel(title, Modifier.fillMaxSize().background(binding))
+    CoverFallbackLabel(title, Modifier.fillMaxSize().background(binding), compact = compact)
+}
+
+/**
+ * Book-style manga tankōbon placeholder: exact same cloth/shade HSL palette as [BookCoverFallback],
+ * with a right-side Japanese binding crease and a subtle lower paper obi band.
+ */
+@Composable
+private fun MangaCoverFallback(title: String, compact: Boolean = false) {
+    val hue = placeholderHue(title)
+    val cloth = remember(hue) { Color.hsl(hue, 0.38f, 0.34f) }
+    val shade = remember(hue) { Color.hsl((hue + 24f) % 360f, 0.40f, 0.21f) }
+    val binding = remember(cloth, shade) {
+        Brush.horizontalGradient(
+            0f to shade,
+            0.915f to cloth,
+            0.94f to shade,
+            0.965f to cloth,
+            1f to shade,
+        )
+    }
+    CoverFallbackLabel(
+        title,
+        Modifier
+            .fillMaxSize()
+            .background(binding)
+            .drawBehind {
+                // Subtle lower paper obi strip typical of Japanese manga volumes
+                val obiTop = size.height * 0.77f
+                drawRect(
+                    color = shade.copy(alpha = 0.55f),
+                    topLeft = Offset(0f, obiTop),
+                    size = androidx.compose.ui.geometry.Size(size.width, size.height - obiTop),
+                )
+                drawLine(
+                    color = cloth.copy(alpha = 0.45f),
+                    start = Offset(0f, obiTop),
+                    end = Offset(size.width, obiTop),
+                    strokeWidth = 1.dp.toPx(),
+                )
+            },
+        compact = compact,
+    )
+}
+
+/**
+ * Book-style audiobook placeholder: exact same cloth/shade HSL palette as [BookCoverFallback],
+ * with quiet tone-on-tone embossed headphone arch in the background.
+ */
+@Composable
+private fun AudioCoverFallback(title: String, compact: Boolean = false) {
+    val hue = placeholderHue(title)
+    val cloth = remember(hue) { Color.hsl(hue, 0.38f, 0.34f) }
+    val shade = remember(hue) { Color.hsl((hue + 24f) % 360f, 0.40f, 0.21f) }
+    val bg = remember(cloth, shade) { Brush.verticalGradient(listOf(cloth, shade)) }
+    CoverFallbackLabel(
+        title,
+        Modifier
+            .fillMaxSize()
+            .background(bg)
+            .drawBehind {
+                val motif = shade.copy(alpha = 0.52f)
+                val cx = size.width * 0.5f
+                val cy = size.height * 0.58f
+                val r = size.minDimension * 0.34f
+                val stroke = (size.minDimension * 0.08f).coerceIn(4.dp.toPx(), 10.dp.toPx())
+                drawArc(
+                    color = motif,
+                    startAngle = 180f,
+                    sweepAngle = 180f,
+                    useCenter = false,
+                    topLeft = Offset(cx - r, cy - r),
+                    size = androidx.compose.ui.geometry.Size(r * 2f, r * 2f),
+                    style = Stroke(width = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round),
+                )
+                val cupW = stroke * 1.45f
+                val cupH = r * 0.65f
+                drawRoundRect(
+                    color = motif,
+                    topLeft = Offset(cx - r - cupW * 0.4f, cy - cupH * 0.2f),
+                    size = androidx.compose.ui.geometry.Size(cupW, cupH),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(cupW * 0.5f, cupW * 0.5f),
+                )
+                drawRoundRect(
+                    color = motif,
+                    topLeft = Offset(cx + r - cupW * 0.6f, cy - cupH * 0.2f),
+                    size = androidx.compose.ui.geometry.Size(cupW, cupH),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(cupW * 0.5f, cupW * 0.5f),
+                )
+            },
+        compact = compact,
+    )
+}
+
+/**
+ * Book-style portrait placeholder for characters & authors/staff: exact same cloth/shade HSL palette
+ * and clean white typography as [BookCoverFallback], with a quiet tone-on-tone embossed silhouette
+ * (head-and-shoulders bust for characters, editorial fountain nib for authors/staff).
+ */
+@Composable
+private fun PortraitCoverFallback(
+    name: String,
+    @Suppress("UNUSED_PARAMETER") icon: androidx.compose.ui.graphics.vector.ImageVector,
+    isAuthor: Boolean,
+    compact: Boolean = false,
+) {
+    val hue = placeholderHue(name)
+    val cloth = remember(hue) { Color.hsl(hue, 0.38f, 0.34f) }
+    val shade = remember(hue) { Color.hsl((hue + 24f) % 360f, 0.40f, 0.21f) }
+    val bg = remember(cloth, shade, isAuthor) {
+        if (isAuthor) Brush.linearGradient(listOf(cloth, shade))
+        else Brush.verticalGradient(listOf(cloth, shade))
+    }
+    CoverFallbackLabel(
+        name,
+        Modifier
+            .fillMaxSize()
+            .background(bg)
+            .drawWithCache {
+                val motif = shade.copy(alpha = 0.58f)
+                val quillPath = if (isAuthor) {
+                    androidx.compose.ui.graphics.Path().apply {
+                        moveTo(size.width * 0.86f, size.height * 0.48f)
+                        quadraticTo(size.width * 0.96f, size.height * 0.72f, size.width * 0.62f, size.height * 0.94f)
+                        lineTo(size.width * 0.46f, size.height * 0.96f)
+                        lineTo(size.width * 0.54f, size.height * 0.82f)
+                        quadraticTo(size.width * 0.64f, size.height * 0.58f, size.width * 0.86f, size.height * 0.48f)
+                        close()
+                    }
+                } else null
+                onDrawBehind {
+                    if (quillPath != null) {
+                        drawPath(quillPath, color = motif)
+                        drawLine(
+                            color = cloth.copy(alpha = 0.45f),
+                            start = Offset(size.width * 0.52f, size.height * 0.90f),
+                            end = Offset(size.width * 0.78f, size.height * 0.62f),
+                            strokeWidth = 1.5.dp.toPx(),
+                        )
+                    } else {
+                        // Subtle embossed character head-and-shoulders bust anchored at the bottom
+                        val headR = size.minDimension * 0.20f
+                        val headCy = size.height * 0.56f
+                        drawCircle(
+                            color = motif,
+                            radius = headR,
+                            center = Offset(size.width * 0.5f, headCy),
+                        )
+                        val shoulderW = size.width * 0.78f
+                        val shoulderH = size.height * 0.46f
+                        drawOval(
+                            color = motif,
+                            topLeft = Offset((size.width - shoulderW) * 0.5f, headCy + headR * 1.18f),
+                            size = androidx.compose.ui.geometry.Size(shoulderW, shoulderH),
+                        )
+                    }
+                }
+            },
+        compact = compact,
+    )
 }
 
 /**
@@ -94,12 +300,15 @@ fun CoverImage(
     minAspect: Float = 2f / 3f,
     maxAspect: Float = 16f / 10f,
     sourceId: Long? = null,
+    placeholderStyle: CoverPlaceholderStyle = CoverPlaceholderStyle.BOOK,
     onAspectMeasured: ((Float) -> Unit)? = null,
+    targetSize: Size? = null,
+    compactFallback: Boolean = false,
 ) {
     // Local files without artwork need neither a request nor any image state.
     if (model == null && !adaptiveAspect) {
         Box(modifier.aspectRatio(aspect.coerceAtLeast(0.1f)).clip(MaterialTheme.shapes.small)) {
-            BookCoverFallback(title)
+            CoverFallback(title, placeholderStyle, compact = compactFallback)
         }
         return
     }
@@ -130,6 +339,16 @@ fun CoverImage(
         mutableStateOf(remote != null && CoverCache.failures.blocked(remote))
     }
     var loaded by remember(model, revision) { mutableStateOf(false) }
+    // Allocate a layer only while new artwork replaces its placeholder. Scrolling back
+    // to a decoded memory hit must never replay the fade.
+    var reveal by remember(model, revision) { mutableStateOf<Animatable<Float, AnimationVector1D>?>(null) }
+    val fade = reveal
+    if (fade != null) {
+        LaunchedEffect(fade, reduceMotion) {
+            if (!reduceMotion) fade.animateTo(1f, tween(YomuMotion.CONTENT_ENTER_MS, easing = YomuMotion.ScreenEase))
+            reveal = null
+        }
+    }
     val currentOnAspectMeasured by rememberUpdatedState(onAspectMeasured)
     Box(
         modifier
@@ -138,20 +357,38 @@ fun CoverImage(
         contentAlignment = Alignment.Center,
     ) {
         val showImage = model != null && !LocalHideCovers.current
-        if (showImage && loaded) {
+        if (showImage && loaded && fade == null) {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer))
         } else {
-            BookCoverFallback(title)
+            CoverFallback(title, placeholderStyle, compact = compactFallback)
         }
         if (showImage && !blocked) {
-            key(revision, headers) {
+            val context = LocalContext.current
+            // Book/manga covers are opaque; RGB_565 halves memory footprint and doubles Coil memory cache capacity.
+            val imageModel = remember(model, context, targetSize) {
+                if (model is ImageRequest) model
+                else ImageRequest.Builder(context)
+                    .data(model)
+                    .allowRgb565(true)
+                    .apply {
+                        if (targetSize != null) {
+                            size(targetSize)
+                            precision(Precision.INEXACT)
+                        }
+                    }
+                    .build()
+            }
+            val renderImage: @Composable () -> Unit = {
                 AsyncImage(
-                    model = model,
+                    model = imageModel,
                     contentDescription = null,
                     alignment = Alignment.Center,
                     contentScale = contentScale,
                     onSuccess = { state ->
                         remote?.let(CoverCache.failures::remove)
+                        if (!loaded && !reduceMotion && state.result.dataSource != DataSource.MEMORY_CACHE) {
+                            reveal = Animatable(0f)
+                        }
                         loaded = true
                         val img = state.result.image
                         if (img.width > 0 && img.height > 0) {
@@ -162,14 +399,21 @@ fun CoverImage(
                         }
                     },
                     onError = {
+                        reveal = null
                         loaded = false
                         if (remote != null && headers == CoverCache.headersRevision) {
                             CoverCache.failures.record(remote)
                             blocked = true
                         }
                     },
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = if (fade == null || reduceMotion) Modifier.fillMaxSize()
+                    else Modifier.fillMaxSize().graphicsLayer { alpha = fade.value },
                 )
+            }
+            if (isRemote) {
+                key(revision, headers) { renderImage() }
+            } else {
+                renderImage()
             }
         }
     }
@@ -180,8 +424,20 @@ fun CoverImage(
  * keeping cover scrolling in grids and carousels free of measure-time subcompositions.
  */
 @Composable
-private fun CoverFallbackLabel(title: String, modifier: Modifier) {
+private fun CoverFallbackLabel(title: String, modifier: Modifier, compact: Boolean = false) {
     val initials = remember(title) { coverInitials(title) }
+    if (compact) {
+        Box(modifier, contentAlignment = Alignment.Center) {
+            Text(
+                text = initials,
+                color = Color.White,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+        }
+        return
+    }
     val breakableTitle = remember(title) {
         title.take(60).replace("-", "-\u200B").replace("_", "_\u200B")
     }
@@ -286,7 +542,7 @@ fun BookGridItem(
                 } else Modifier,
             ),
         ) {
-            CoverImage(cover, title, coverModifier.fillMaxWidth().then(border))
+            CoverImage(cover, title, coverModifier.fillMaxWidth().then(border), targetSize = CoverSizes.GRID_TILE)
             if (progress > 0f && progress < 1f) {
                 YomuProgressBar(
                     progress = progress,
@@ -449,6 +705,8 @@ fun BookListItem(
                     this.selected = selected
                 } else Modifier,
             ),
+            targetSize = CoverSizes.LIST_THUMB,
+            compactFallback = true,
         )
         Column(
             Modifier.weight(1f).then(

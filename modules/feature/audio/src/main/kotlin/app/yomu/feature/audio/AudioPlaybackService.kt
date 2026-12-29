@@ -299,7 +299,7 @@ class AudioPlaybackService : MediaSessionService() {
             .setLoadControl(loadControl)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(), true)
             .setHandleAudioBecomingNoisy(true)
-            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
         applyVideoTrackSelection()
         pendingVideoView?.get()?.let(::bindVideoView)
@@ -338,13 +338,13 @@ class AudioPlaybackService : MediaSessionService() {
         scope.launch {
             combine(appSettings.incognito.flow, appSettings.notifyPrivacy.flow) { hidden, hide -> hidden to hide }
                 .collect { (hidden, hide) ->
-                    val changed = incognito != hidden
+                    val incognitoChanged = incognito != hidden
+                    val privacyChanged = hideOnLockScreen != hide
                     updateIncognito(hidden)
                     hideOnLockScreen = hide
-                    // Turning incognito on or off during playback must change what the shade, the lock screen and
-                    // Bluetooth show right away, not only from the next load.
-                    if (changed) {
-                        applyMetadata()
+                    // Turning incognito or lock-screen privacy on/off during playback must update the shade right away.
+                    if (incognitoChanged || privacyChanged) {
+                        if (incognitoChanged) applyMetadata()
                         publish()
                     }
                 }
@@ -387,7 +387,17 @@ class AudioPlaybackService : MediaSessionService() {
             .setPlayerCommand(Player.COMMAND_SEEK_FORWARD)
             .setSlots(CommandButton.SLOT_FORWARD)
             .build()
-        return ImmutableList.of(back, forward)
+        val speedBtn = CommandButton.Builder(CommandButton.ICON_PLAYBACK_SPEED)
+            .setDisplayName(String.format(java.util.Locale.US, "%.2gx", settings.speed))
+            .setSessionCommand(SessionCommand(CMD_CYCLE_SPEED, Bundle.EMPTY))
+            .setSlots(CommandButton.SLOT_OVERFLOW)
+            .build()
+        val bookmarkBtn = CommandButton.Builder(CommandButton.ICON_BOOKMARK_UNFILLED)
+            .setDisplayName(getString(R.string.audio_bookmarks_short))
+            .setSessionCommand(SessionCommand(CMD_QUICK_BOOKMARK, Bundle.EMPTY))
+            .setSlots(CommandButton.SLOT_OVERFLOW)
+            .build()
+        return ImmutableList.of(back, forward, speedBtn, bookmarkBtn)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
@@ -616,6 +626,11 @@ class AudioPlaybackService : MediaSessionService() {
                 }
                 first?.let { accept(startIndex, it) }
                 val items = list.mapIndexed { i, t -> item(b, i, t, if (i == startIndex) first else null) }
+                val needsNetwork = list.any { t ->
+                    val scheme = Uri.parse(AudiobookStore.playableUri(t)).scheme
+                    scheme != "file" && scheme != "content"
+                }
+                player.setWakeMode(if (needsNetwork) C.WAKE_MODE_NETWORK else C.WAKE_MODE_LOCAL)
                 player.setMediaItems(items, startIndex, position)
                 refreshProtectedKeys()
                 session?.setMediaButtonPreferences(skipButtons())
@@ -726,6 +741,26 @@ class AudioPlaybackService : MediaSessionService() {
         return expires > 0 && expires < System.currentTimeMillis() + EXPIRY_MARGIN_MS
     }
 
+    private var cachedCoverPath: String? = null
+    private var cachedCoverUri: Uri? = null
+
+    private fun resolveCoverUri(coverPath: String?): Uri? {
+        if (coverPath == null) {
+            cachedCoverPath = null
+            cachedCoverUri = null
+            return null
+        }
+        if (coverPath == cachedCoverPath) return cachedCoverUri
+        val uri = File(coverPath).takeIf { it.isFile }?.let { file ->
+            runCatching {
+                androidx.core.content.FileProvider.getUriForFile(this, "${packageName}.files", file)
+            }.getOrElse { Uri.fromFile(file) }
+        }
+        cachedCoverPath = coverPath
+        cachedCoverUri = uri
+        return uri
+    }
+
     /**
      * What the system may show about a track. Incognito replaces the title, the chapter, the author, the book and the
      * artwork with a generic label: the media notification, the lock screen, a car kit and Bluetooth all read this.
@@ -738,18 +773,24 @@ class AudioPlaybackService : MediaSessionService() {
         return if (IncognitoPolicy.persists(PersistenceEvent.MEDIA_METADATA, incognito)) {
             val overrides = settings.metadata
             val narrator = overrides.narrator?.takeIf { it.isNotBlank() }
-            val artist = narrator ?: b.authorsText.ifBlank { null }
+            val authorOrNarrator = narrator ?: b.authorsText.ifBlank { null }
+            // Compact media notifications often drop albumTitle; include the book title alongside author/narrator.
+            val displayArtist = listOfNotNull(
+                b.title.takeIf { it.isNotBlank() && it != t.title },
+                authorOrNarrator,
+            ).joinToString(" · ").ifBlank { null }
+            val coverUri = resolveCoverUri(b.coverPath)
             builder.setTitle(t.title)
-                .setArtist(artist)
-                .setAlbumArtist(artist)
+                .setArtist(displayArtist)
+                .setAlbumArtist(authorOrNarrator)
                 .setAlbumTitle(b.title)
-                .setArtworkUri(b.coverPath?.let { Uri.fromFile(File(it)) })
+                .setArtworkUri(coverUri)
             // A series and a description the reader corrected are what a car kit and a lock screen should show;
             // the language stays in the book's settings (Media3 has no metadata field for it).
             overrides.series?.takeIf { it.isNotBlank() }?.let { builder.setGenre(it) }
             overrides.description?.takeIf { it.isNotBlank() }?.let { builder.setDescription(it.take(MAX_METADATA_DESCRIPTION)) }
-            // Only a completely known book gets a total duration: a partial sum would understate it.
-            if (tracks.isNotEmpty() && durations.size == tracks.size) builder.setDurationMs(durations.values.sum())
+            val trackDur = t.durationMs.takeIf { it > 0L } ?: durations[index]
+            if (trackDur != null && trackDur > 0L) builder.setDurationMs(trackDur)
             builder.build()
         } else {
             builder.setTitle(getString(app.yomu.data.R.string.notif_private_title))
@@ -1187,7 +1228,7 @@ class AudioPlaybackService : MediaSessionService() {
                     localUpdatedAtMs = book.lastReadAt ?: 0L,
                 )
             }
-        }.getOrNull()
+        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull()
         val pulled = outcome as? AbsSyncOutcome.Pulled ?: return localTrack to localOffsetMs
         var remaining = pulled.positionMs.coerceAtLeast(0L)
         list.forEachIndexed { i, track ->
@@ -1297,7 +1338,9 @@ class AudioPlaybackService : MediaSessionService() {
                 val start = currentNav()
                 sleepJob = scope.launch {
                     while (isActive) {
-                        delay(250)
+                        val remainingMs = (player.duration - player.currentPosition).takeIf { player.duration > 0L } ?: 2_000L
+                        val pollMs = if (remainingMs <= 3_000L) 250L else 1_000L
+                        delay(pollMs)
                         if (currentNav() > start || player.playbackState == Player.STATE_ENDED) {
                             player.pause()
                             sleepChapter = false
@@ -1433,7 +1476,12 @@ class AudioPlaybackService : MediaSessionService() {
             // Play/pause/skip stay available to the system UI, Bluetooth and other controllers; only Yomu's own
             // screens may load books, read bookmarks or change the player's settings.
             val own = controller.packageName == packageName
+            val notifController = session.isMediaNotificationController(controller)
             val builder = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+            if (own || notifController) {
+                builder.add(SessionCommand(CMD_CYCLE_SPEED, Bundle.EMPTY))
+                    .add(SessionCommand(CMD_QUICK_BOOKMARK, Bundle.EMPTY))
+            }
             if (own) {
                 builder.add(SessionCommand(CMD_LOAD, Bundle.EMPTY))
                     .add(SessionCommand(CMD_SLEEP, Bundle.EMPTY))
@@ -1451,9 +1499,43 @@ class AudioPlaybackService : MediaSessionService() {
         }
 
         override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo, customCommand: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
-            if (controller.packageName != packageName)
+            val own = controller.packageName == packageName
+            val notifAllowed = session.isMediaNotificationController(controller) &&
+                customCommand.customAction in setOf(CMD_CYCLE_SPEED, CMD_QUICK_BOOKMARK)
+            if (!own && !notifAllowed)
                 return Futures.immediateFuture(SessionResult(androidx.media3.session.SessionError.ERROR_NOT_SUPPORTED))
             when (customCommand.customAction) {
+                CMD_CYCLE_SPEED -> {
+                    val steps = floatArrayOf(1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
+                    val cur = settings.speed
+                    val next = steps.firstOrNull { it > cur + 0.05f } ?: steps.first()
+                    settings = settings.copy(speed = next)
+                    player.setPlaybackSpeed(next)
+                    saveSettings()
+                    session.setMediaButtonPreferences(skipButtons())
+                    publish()
+                }
+                CMD_QUICK_BOOKMARK -> {
+                    val b = book
+                    if (b != null) {
+                        val idx = player.currentMediaItemIndex.coerceIn(0, (tracks.size - 1).coerceAtLeast(0))
+                        val pos = player.currentPosition.coerceAtLeast(0L)
+                        val title = tracks.getOrNull(idx)?.title ?: b.title
+                        val bm = Bookmark(
+                            track = idx,
+                            positionMs = pos,
+                            note = title,
+                            createdAt = System.currentTimeMillis(),
+                        )
+                        settings = settings.copy(
+                            bookmarks = (settings.bookmarks + bm)
+                                .sortedWith(compareBy({ it.track }, { it.positionMs }))
+                                .takeLast(100),
+                        )
+                        saveSettings()
+                        publish()
+                    }
+                }
                 CMD_LOAD -> {
                     val id = args.getLong(KEY_BOOK, -1)
                     if (args.containsKey(KEY_VIDEO_ENABLED)) {
@@ -1776,6 +1858,8 @@ class AudioPlaybackService : MediaSessionService() {
 
         private const val PAUSE_BLIP_MS = 3_000L
         private const val ABS_OPEN_SYNC_TIMEOUT_MS = 3_000L
+        const val CMD_CYCLE_SPEED = "app.yomu.audio.CYCLE_SPEED"
+        const val CMD_QUICK_BOOKMARK = "app.yomu.audio.QUICK_BOOKMARK"
     }
 }
 

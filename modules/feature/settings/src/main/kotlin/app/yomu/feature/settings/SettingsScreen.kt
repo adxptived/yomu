@@ -306,13 +306,14 @@ fun SettingsScreen(
     CompositionLocalProvider(LocalSettingsFocus provides focus) {
         Box(Modifier.fillMaxSize()) {
             val snackbarBackdrop = rememberHazeState()
+            val hasSnackbar = snackbar.currentSnackbarData != null
             HierarchicalDeck(
                 current = section,
                 canGoBack = { s -> s != null && s != initialSection },
                 parentOf = { s -> s?.parentSection() },
                 depthOf = { it.depth() },
                 onBackCommit = { section = it },
-                modifier = Modifier.fillMaxSize().hazeSource(snackbarBackdrop),
+                modifier = Modifier.fillMaxSize().then(if (hasSnackbar) Modifier.hazeSource(snackbarBackdrop) else Modifier),
                 label = "settings",
             ) { page ->
                 val pageBackdrop = rememberHazeState()

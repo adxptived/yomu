@@ -116,6 +116,7 @@ class TitleViewModelTest {
         every { network.online } returns onlineFlow
 
         every { metadata.observeLink(entryId) } returns linkFlow
+        every { metadata.peekTrackerTitle(any(), any()) } returns null
         coEvery { metadata.getLink(entryId) } answers { linkFlow.value }
         coEvery { metadata.setAutomaticLink(entryId, any()) } answers {
             val found = arg<ExternalMetadata?>(1)
@@ -263,6 +264,8 @@ class TitleViewModelTest {
         val tracksCollector = backgroundScope.launch { vm.tracks.collect {} }
 
         entryFlow.value = sampleEntry()
+        testScheduler.advanceTimeBy(1_000L)
+        testScheduler.runCurrent()
 
         val loadedDetails = checkNotNull(
             awaitTracker { vm.trackerDetails.first { it != null } },
@@ -314,6 +317,8 @@ class TitleViewModelTest {
         vm.externalMetadata.first { it == match }
         coVerify(exactly = 0) { metadata.trackerTitle(any(), any()) }
         onlineFlow.value = true
+        testScheduler.advanceTimeBy(1_000L)
+        testScheduler.runCurrent()
         assertEquals(details, awaitTracker { vm.trackerDetails.first { it != null } })
         linkFlow.value = match.copy(description = "Updated description")
         vm.externalMetadata.first { it?.description == "Updated description" }

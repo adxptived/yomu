@@ -123,9 +123,7 @@ internal fun Modifier.glassContacts(
         material?.contact = contact
     }
     if (!moving) return placed
-    val renderer = remember {
-        if (Build.VERSION.SDK_INT >= 33) GlassSurfaceBlend() else null
-    }
+    val renderer = if (Build.VERSION.SDK_INT >= 33) GlassSurfaceBlend.shared else null
     return placed.drawWithContent {
         drawContent()
         // A small rebound after release should not create a second connection.
@@ -175,6 +173,7 @@ internal val LocalGlassSurfaces = staticCompositionLocalOf<GlassSurfaceGroup?> {
 internal class GlassSurfaceGroup {
     val members = mutableStateListOf<GlassContact>()
     var layerCoordinates: LayoutCoordinates? = null
+    internal val isPressed = derivedStateOf { members.any { it.pressure() > 0.01f } }
     private val active = derivedStateOf { members.firstOrNull { it.pressure() > 0.12f } }
 
     // A stationary surface can be inside a clipped scrolling row. Lift its
@@ -323,7 +322,7 @@ internal fun Modifier.drawGlassMaterial(
     joinedOnly: Boolean = false,
 ): Modifier {
     material.color = rememberUpdatedState(highlight.compositeOver(tint))
-    val renderer = remember { GlassSurfaceBlend() }
+    val renderer = GlassSurfaceBlend.shared
     return drawBehind {
         val canvas = drawContext.canvas.nativeCanvas
         val contact = material.contact

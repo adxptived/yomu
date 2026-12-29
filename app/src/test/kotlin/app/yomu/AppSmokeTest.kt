@@ -154,8 +154,9 @@ class AppSmokeTest {
         runBlocking { settings.onboardingDone.set(false) }
         awaitText("Welcome to Yomu")
         awaitText("Appearance")
-        compose.onAllNodesWithText("Light", substring = false)[0].performClick()
-        compose.waitUntil(10_000) { runBlocking { settings.themeMode.get() == "LIGHT" } }
+        compose.onAllNodesWithText("Next")[0].performClick()
+        awaitText("What genres do you like?")
+        compose.onAllNodesWithText("Fantasy")[0].performClick()
         compose.onAllNodesWithText("Next")[0].performClick()
         awaitText("Find a book in the catalog")
         compose.onAllNodesWithText("Find a book in the catalog")[0].performClick()
@@ -239,6 +240,8 @@ class AppSmokeTest {
         if (compose.onAllNodes(welcome).fetchSemanticsNodes().isNotEmpty()) {
             shot("01_onboarding")
             compose.onAllNodesWithText("Next")[0].performClick()
+            awaitText("What genres do you like?")
+            compose.onAllNodesWithText("Skip")[0].performClick()
             awaitText("Where are your books?")
             shot("02_onboarding_folder")
             compose.onAllNodesWithText("Get started")[0].performClick()
@@ -380,7 +383,7 @@ class AppSmokeTest {
     private fun openWordFromJournal(bookTextSettings: TextReaderSettings? = null) {
         val koin = GlobalContext.get()
         val settings = koin.get<AppSettings>()
-        val source = File("../data/src/test/resources/docx/sample.docx")
+        val source = File("../modules/data/src/test/resources/docx/sample.docx")
         val wordFile = source.copyTo(File(compose.activity.cacheDir, "smoke.docx"), overwrite = true)
         val bookTitle = runBlocking {
             settings.onboardingDone.set(true)
@@ -619,6 +622,8 @@ class AppSmokeTest {
         compose.awaitNode(hasText("Welcome to Yomu", substring = true) or tab)
         if (compose.onAllNodes(hasText("Welcome to Yomu", substring = true)).fetchSemanticsNodes().isNotEmpty()) {
             compose.onAllNodesWithText("Next")[0].performClick()
+            awaitText("What genres do you like?")
+            compose.onAllNodesWithText("Skip")[0].performClick()
             awaitText("Where are your books?")
             compose.onAllNodesWithText("Get started")[0].performClick()
         }

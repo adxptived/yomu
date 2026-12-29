@@ -10,8 +10,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,6 +24,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.draw.clip
+import kotlinx.coroutines.launch
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Image
@@ -53,6 +58,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -214,6 +220,7 @@ fun ProfileScreen(
 
     Box(Modifier.fillMaxSize()) {
         val snackbarBackdrop = rememberHazeState()
+        val hasSnackbar = snackbar.currentSnackbarData != null
         HierarchicalDeck(
             current = page,
             canGoBack = { p -> p != ActivitySection.OVERVIEW },
@@ -226,7 +233,7 @@ fun ProfileScreen(
                 }
             },
             onBackCommit = { page = it },
-            modifier = Modifier.fillMaxSize().hazeSource(snackbarBackdrop),
+            modifier = Modifier.fillMaxSize().then(if (hasSnackbar) Modifier.hazeSource(snackbarBackdrop) else Modifier),
             label = "activity-page",
         ) { activePage ->
             val pageBackdrop = rememberHazeState()
@@ -465,24 +472,39 @@ internal fun StartReadingCard(onOpenLibrary: (() -> Unit)?, onOpenCatalog: (() -
             }
             if (onOpenLibrary != null || onOpenCatalog != null) {
                 Row(
-                    Modifier.fillMaxWidth().padding(top = Dimens.xs),
+                    Modifier
+                        .fillMaxWidth()
+                        .height(androidx.compose.foundation.layout.IntrinsicSize.Max)
+                        .padding(top = Dimens.xs),
                     horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (onOpenLibrary != null) {
                         GlassButton(
                             accent = true,
                             onClick = onOpenLibrary,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
                         ) {
-                            Text(stringResource(R.string.profile_open_library), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                stringResource(R.string.profile_open_library),
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                     if (onOpenCatalog != null) {
                         YomuSecondaryButton(
                             onClick = onOpenCatalog,
-                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
                         ) {
-                            Text(stringResource(R.string.profile_open_catalog), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                stringResource(R.string.profile_open_catalog),
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }
@@ -521,17 +543,39 @@ internal fun ChooseBookCard(hint: String, onOpenLibrary: (() -> Unit)?, onOpenCa
             }
             if (onOpenLibrary != null || onOpenCatalog != null) {
                 Row(
-                    Modifier.fillMaxWidth().padding(top = Dimens.xxs),
+                    Modifier
+                        .fillMaxWidth()
+                        .height(androidx.compose.foundation.layout.IntrinsicSize.Max)
+                        .padding(top = Dimens.xxs),
                     horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (onOpenLibrary != null) {
-                        GlassButton(accent = true, onClick = onOpenLibrary, modifier = Modifier.weight(1f)) {
-                            Text(stringResource(R.string.profile_open_library), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        GlassButton(
+                            accent = true,
+                            onClick = onOpenLibrary,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                        ) {
+                            Text(
+                                stringResource(R.string.profile_open_library),
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                     if (onOpenCatalog != null) {
-                        YomuSecondaryButton(onClick = onOpenCatalog, modifier = Modifier.weight(1f)) {
-                            Text(stringResource(R.string.profile_open_catalog), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        YomuSecondaryButton(
+                            onClick = onOpenCatalog,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                        ) {
+                            Text(
+                                stringResource(R.string.profile_open_catalog),
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }
@@ -684,26 +728,48 @@ internal fun cardContent(context: Context, s: ProfileUi): ProfileCard.Content = 
 @Composable
 private fun EditProfileDialog(name: String, avatar: String, onDismiss: () -> Unit, onSave: (String, String) -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
     var n by rememberSaveable { mutableStateOf(name) }
     var a by rememberSaveable { mutableStateOf(avatar) }
+    var pendingPhotoUri by rememberSaveable { mutableStateOf<String?>(null) }
     val pickPhoto = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
         if (uri != null) {
-            runCatching {
-                val outFile = java.io.File(context.filesDir, "profile_avatar.img")
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    outFile.outputStream().use { output -> input.copyTo(output) }
-                }
-                a = "file://${outFile.absolutePath}"
-            }
+            pendingPhotoUri = uri.toString()
+            a = uri.toString()
         }
     }
     YomuAlertDialog(
         title = stringResource(R.string.profile_edit),
         onDismiss = onDismiss,
         confirmButton = { requestClose ->
-            GlassButton(accent = true, onClick = { requestClose { onSave(n, a) } }) { Text(stringResource(CoreR.string.save)) }
+            GlassButton(
+                accent = true,
+                onClick = {
+                    val pending = pendingPhotoUri
+                    if (pending != null && a == pending) {
+                        scope.launch {
+                            val persisted = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                runCatching {
+                                    // Unique filename so Coil cache never serves the stale previous avatar
+                                    val outFile = java.io.File(context.filesDir, "profile_avatar_${System.currentTimeMillis()}.img")
+                                    context.contentResolver.openInputStream(android.net.Uri.parse(pending))?.use { input ->
+                                        outFile.outputStream().use { output -> input.copyTo(output) }
+                                    }
+                                    context.filesDir.listFiles { f ->
+                                        f.name.startsWith("profile_avatar") && f.name != outFile.name
+                                    }?.forEach { it.delete() }
+                                    "file://${outFile.absolutePath}"
+                                }.getOrDefault(a)
+                            }
+                            requestClose { onSave(n, persisted) }
+                        }
+                    } else {
+                        requestClose { onSave(n, a) }
+                    }
+                },
+            ) { Text(stringResource(CoreR.string.save)) }
         },
         dismissButton = { requestClose ->
             YomuSecondaryButton(onClick = { requestClose() }) { Text(stringResource(CoreR.string.cancel)) }
@@ -724,6 +790,7 @@ private fun EditProfileDialog(name: String, avatar: String, onDismiss: () -> Uni
                     Box(
                         Modifier
                             .size(Dimens.touch)
+                            .clip(CircleShape)
                             .background(if (isPhoto) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
                             .border(
                                 if (isPhoto) 2.dp else 1.dp,

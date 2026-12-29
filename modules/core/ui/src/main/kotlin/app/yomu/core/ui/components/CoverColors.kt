@@ -18,6 +18,7 @@ import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
+import coil3.request.allowRgb565
 import coil3.size.Size
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -26,8 +27,33 @@ private const val SAMPLE = 48
 private const val NONE = Int.MIN_VALUE
 
 // Caches the miss too (NONE), so covers without a usable colour aren't decoded again.
-private val cache = LruCache<Any, Int>(64)
-private val secondaryCache = LruCache<Any, Int>(64)
+private val cache = LruCache<Any, Int>(256)
+private val secondaryCache = LruCache<Any, Int>(256)
+
+/** Releases cached cover colour samples when the process trims memory. */
+fun clearCoverColorCache() {
+    cache.evictAll()
+    secondaryCache.evictAll()
+}
+
+/** Pre-samples and caches the dominant cover colour in background so detail screens open without a theme flash. */
+suspend fun prewarmCoverColor(context: android.content.Context, model: Any?) {
+    if (model == null) return
+    val key: Any = CoverCache.remoteCoverUrl(model)?.let { it to CoverCache.revision } ?: model
+    if (cache[key] != null && secondaryCache[key] != null) return
+    withContext(Dispatchers.Default) {
+        val request = ImageRequest.Builder(context)
+            .data(model)
+            .size(Size(SAMPLE, SAMPLE))
+            .allowHardware(false)
+            .allowRgb565(true)
+            .build()
+        val bitmap = ((SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image as? BitmapImage)?.bitmap
+        val (p1, p2) = bitmap?.let(::vibrantPair) ?: (NONE to NONE)
+        cache.put(key, p1)
+        secondaryCache.put(key, p2)
+    }
+}
 
 /**
  * Primary and secondary vibrant colours sampled from the cover (single 48×48 decode, LRU-cached).
@@ -63,7 +89,7 @@ fun rememberCoverAmbientColors(model: Any?, fallback: Color? = null): Pair<Color
             return@produceState
         }
         val pair = withContext(Dispatchers.Default) {
-            val request = ImageRequest.Builder(context).data(model).size(Size(SAMPLE, SAMPLE)).allowHardware(false).build()
+            val request = ImageRequest.Builder(context).data(model).size(Size(SAMPLE, SAMPLE)).allowHardware(false).allowRgb565(true).build()
             val bitmap = ((SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image as? BitmapImage)?.bitmap
             val (p1, p2) = bitmap?.let(::vibrantPair) ?: (NONE to NONE)
             cache.put(key, p1)
@@ -116,7 +142,7 @@ fun rememberCoverColor(model: Any?, fallback: Color? = null): Color? {
             return@produceState
         }
         val argb = withContext(Dispatchers.Default) {
-            val request = ImageRequest.Builder(context).data(model).size(Size(SAMPLE, SAMPLE)).allowHardware(false).build()
+            val request = ImageRequest.Builder(context).data(model).size(Size(SAMPLE, SAMPLE)).allowHardware(false).allowRgb565(true).build()
             val bitmap = ((SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image as? BitmapImage)?.bitmap
             (bitmap?.let(::vibrant) ?: NONE).also { cache.put(key, it) }
         }

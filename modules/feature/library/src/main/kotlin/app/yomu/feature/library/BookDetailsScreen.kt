@@ -52,7 +52,10 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.Collections
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
 import app.yomu.core.ui.components.YomuProgressBar
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalContentColor
@@ -147,6 +150,7 @@ import app.yomu.feature.catalog.TrackingButton
 import app.yomu.feature.catalog.TrackingSheet
 import app.yomu.feature.translator.CloudTranslationConsentDialog
 import coil3.compose.AsyncImage
+import coil3.request.allowRgb565
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import java.io.File
@@ -166,10 +170,15 @@ fun BookDetailsScreen(
     onOpenTrackerPage: ((app.yomu.domain.tracking.TrackService, Long) -> Unit)? = null,
 ) {
     val book by viewModel.book.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    LaunchedEffect(book?.format) {
+        if (book?.format?.isText == true) app.yomu.core.ui.components.WebViewWarmup.schedule(context)
+    }
     val hideCovers = app.yomu.core.ui.components.LocalHideCovers.current
     val coverModel = book?.coverPath?.takeIf { !hideCovers }?.let { File(it) }
-    CoverTheme(rememberCoverColor(coverModel)) {
-        BookDetailsContent(viewModel, onBack, onRead, onOpenEditor, onOpenAnnotations, onOpenPageLayout, inPane, onOpenTrackerPage)
+    val coverSeed = rememberCoverColor(coverModel)
+    CoverTheme(coverSeed) {
+        BookDetailsContent(viewModel, onBack, onRead, onOpenEditor, onOpenAnnotations, onOpenPageLayout, inPane, onOpenTrackerPage, coverSeed)
     }
 }
 
@@ -183,6 +192,7 @@ private fun BookDetailsContent(
     onOpenPageLayout: ((Book) -> Unit)?,
     inPane: Boolean,
     onOpenTrackerPage: ((app.yomu.domain.tracking.TrackService, Long) -> Unit)?,
+    coverSeed: Color?,
 ) {
     val book by viewModel.book.collectAsStateWithLifecycle()
     val extras by viewModel.extras.collectAsStateWithLifecycle()
@@ -434,11 +444,11 @@ private fun BookDetailsContent(
         ) {
             Box(Modifier.fillMaxWidth()) {
                 val cover = current.coverPath?.takeIf { !app.yomu.core.ui.components.LocalHideCovers.current }?.let { File(it) }
-                val tint = app.yomu.core.ui.components.rememberCoverColor(cover, app.yomu.core.ui.components.coverPlaceholderColor(current.title))
+                val tint = coverSeed ?: app.yomu.core.ui.components.coverPlaceholderColor(current.title)
                 if (cover != null) {
                     val ctx = LocalContext.current
                     val backdropModel = remember(ctx, cover) {
-                        coil3.request.ImageRequest.Builder(ctx).data(cover).size(160, 240).build()
+                        coil3.request.ImageRequest.Builder(ctx).data(cover).size(160, 240).allowRgb565(true).build()
                     }
                     AsyncImage(
                         model = backdropModel, contentDescription = null, contentScale = ContentScale.Crop,
@@ -474,7 +484,7 @@ private fun BookDetailsContent(
                     val minTextWidth = 160.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
                     val showCover: @Composable () -> Unit = {
                         Box(contentAlignment = Alignment.Center) {
-                            val haloColor = tint ?: MaterialTheme.colorScheme.primary
+                            val haloColor = tint
                             Box(
                                 Modifier
                                     .width(coverWidth + 44.dp)
@@ -627,6 +637,197 @@ private fun BookDetailsContent(
                         }
                     }
                 }
+                val onlineInfo by viewModel.onlineInfo.collectAsStateWithLifecycle()
+                val onlineInfoLoading by viewModel.onlineInfoLoading.collectAsStateWithLifecycle()
+                LaunchedEffect(current.id, incognito) {
+                    if (!incognito) viewModel.ensureOnlineInfoLoaded(incognito = false)
+                }
+                if (!incognito) {
+                    val info = onlineInfo
+                    val reduce = app.yomu.core.ui.components.LocalReduceMotion.current
+                    var lastInfo by remember { mutableStateOf(info) }
+                    if (info != null) lastInfo = info
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = info != null,
+                        enter = if (reduce) androidx.compose.animation.EnterTransition.None
+                        else androidx.compose.animation.expandVertically(
+                            androidx.compose.animation.core.tween(260, easing = app.yomu.core.ui.components.GlassEase),
+                        ) + androidx.compose.animation.fadeIn(
+                            androidx.compose.animation.core.tween(220, easing = app.yomu.core.ui.components.GlassEase),
+                        ),
+                        exit = if (reduce) androidx.compose.animation.ExitTransition.None
+                        else androidx.compose.animation.shrinkVertically(
+                            androidx.compose.animation.core.tween(200, easing = app.yomu.core.ui.components.GlassEase),
+                        ) + androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(160)),
+                    ) {
+                        val shown = lastInfo ?: return@AnimatedVisibility
+                        YomuCard(shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(Dimens.l), verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        stringResource(app.yomu.core.ui.R.string.book_info_card_title, shown.provider),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    shown.rating?.let { r ->
+                                        Surface(
+                                            shape = androidx.compose.foundation.shape.CircleShape,
+                                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                            contentColor = MaterialTheme.colorScheme.primary,
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = Dimens.s, vertical = 3.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            ) {
+                                                Icon(app.yomu.core.ui.components.YomuStar, null, Modifier.size(13.dp))
+                                                val ratingLabel = buildString {
+                                                    append(String.format(Locale.US, "%.1f", r))
+                                                    shown.ratingsCount?.takeIf { it > 0 }?.let { c ->
+                                                        append(" (")
+                                                        append(if (c >= 1000) String.format(Locale.US, "%.1fK", c / 1000f) else c.toString())
+                                                        append(')')
+                                                    }
+                                                }
+                                                Text(
+                                                    ratingLabel,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                )
+                                            }
+                                        }
+                                    }
+                                    GlassIconButton(
+                                        onClick = { viewModel.lookupOnlineInfo(forceRefresh = true) },
+                                        enabled = !onlineInfoLoading,
+                                    ) {
+                                        Icon(ActionIcons.Refresh, stringResource(app.yomu.core.ui.R.string.book_info_lookup), Modifier.size(18.dp))
+                                    }
+                                }
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    if (!shown.coverUrl.isNullOrBlank()) {
+                                        CoverImage(
+                                            model = shown.coverUrl,
+                                            title = shown.title,
+                                            modifier = Modifier.width(46.dp),
+                                        )
+                                    }
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text(
+                                            shown.title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (shown.authors.isNotEmpty()) {
+                                            Text(
+                                                shown.authors.joinToString(", "),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        shown.series?.takeIf { it.isNotBlank() }?.let { seriesName ->
+                                            Text(
+                                                seriesName,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        val metaLine = listOfNotNull(
+                                            shown.year?.toString(),
+                                            shown.pages?.let { stringResource(app.yomu.core.ui.R.string.book_info_pages, it) },
+                                            shown.publisher,
+                                            shown.language?.uppercase(),
+                                        ).joinToString(" · ")
+                                        if (metaLine.isNotBlank()) {
+                                            Text(
+                                                metaLine,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+                                shown.description?.takeIf { it.isNotBlank() }?.let { desc ->
+                                    Text(
+                                        desc.take(320),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 4,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                if (shown.subjects.isNotEmpty()) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+                                        verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+                                    ) {
+                                        shown.subjects.take(5).forEach { subject ->
+                                            Surface(
+                                                shape = MaterialTheme.shapes.small,
+                                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            ) {
+                                                Text(
+                                                    subject,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    YomuTextButton(onClick = viewModel::applyOnlineInfo) {
+                                        Icon(ActionIcons.Check, null, Modifier.size(16.dp).padding(end = 2.dp))
+                                        Text(stringResource(app.yomu.core.ui.R.string.book_info_apply))
+                                    }
+                                    shown.infoUrl?.let { url ->
+                                        YomuTextButton(onClick = { app.yomu.core.common.Share.openUrl(context, url) }) {
+                                            Text(stringResource(app.yomu.core.ui.R.string.book_info_open))
+                                            Icon(
+                                                Icons.AutoMirrored.Outlined.OpenInNew,
+                                                null,
+                                                Modifier.size(15.dp).padding(start = 3.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (info == null && !onlineInfoLoading) {
+                        YomuTextButton(
+                            onClick = { viewModel.lookupOnlineInfo(forceRefresh = true) },
+                        ) {
+                            Text(stringResource(app.yomu.core.ui.R.string.book_info_lookup))
+                        }
+                    }
+                }
                 val assignedCollections = collections.filter { it.id in extras.collections }
                 val labels = assignedCollections.map { it.name } + current.tags.map { "#$it" }
                 if (labels.isNotEmpty()) {
@@ -657,7 +858,8 @@ private fun BookDetailsContent(
                 }
                 // A description that is null, blank or HTML without text is no description: the section stays out
                 // instead of showing an empty gap. The text keeps its paragraphs and is never fetched on open.
-                plainDescription(current.description)?.let { d ->
+                val cleanDesc = remember(current.description) { plainDescription(current.description) }
+                cleanDesc?.let { d ->
                     var overflows by remember(d) { mutableStateOf(false) }
                     val descBody: @Composable () -> Unit = {
                         Text(
@@ -923,7 +1125,6 @@ private fun BookDetailsContent(
 private fun BookFileInfoCard(book: Book) {
     val context = LocalContext.current
     val haptic = rememberHaptic()
-    val copiedMsg = stringResource(CoreR.string.copied)
     val dateFormat = remember { android.text.format.DateFormat.getMediumDateFormat(context) }
     val fileName = remember(book.uri) {
         val parsed = android.net.Uri.parse(book.uri)
@@ -931,7 +1132,7 @@ private fun BookFileInfoCard(book: Book) {
     }
     YomuCard(Modifier.fillMaxWidth()) {
         Column(
-            Modifier.padding(Dimens.m),
+            Modifier.padding(Dimens.l),
             verticalArrangement = Arrangement.spacedBy(Dimens.xs),
         ) {
             Text(

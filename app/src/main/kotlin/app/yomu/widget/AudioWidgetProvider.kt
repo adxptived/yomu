@@ -45,13 +45,23 @@ class AudioWidgetProvider : AppWidgetProvider() {
     }
 
     internal fun render(context: Context) {
-        val manager = AppWidgetManager.getInstance(context)
-        val ids = manager.getAppWidgetIds(ComponentName(context, AudioWidgetProvider::class.java))
+        val ids = widgetIds(context)
         if (ids.isEmpty()) return
-        val state = if (AudioWidgetContract.canExposePlayback()) AudioWidgetContract.read(context) else null
         val settings = GlobalContext.getOrNull()?.getOrNull<AppSettings>()
         val hideCovers = settings?.let { runCatching { runBlocking { it.hideCovers.get() } }.getOrDefault(false) } ?: false
         val theme = settings?.let { runCatching { runBlocking { WidgetThemes.current(context, it) } }.getOrNull() }
+        renderWith(context, hideCovers, theme, ids)
+    }
+
+    internal fun renderWith(
+        context: Context,
+        hideCovers: Boolean,
+        theme: WidgetTheme?,
+        ids: IntArray = widgetIds(context),
+    ) {
+        if (ids.isEmpty()) return
+        val manager = AppWidgetManager.getInstance(context)
+        val state = if (AudioWidgetContract.canExposePlayback()) AudioWidgetContract.read(context) else null
         val allowCovers = !hideCovers && (theme?.showCovers != false)
         val cover = if (state != null && allowCovers) loadSquareCover(state.coverPath) else null
         ids.forEach { id ->
@@ -252,9 +262,15 @@ class AudioWidgetProvider : AppWidgetProvider() {
         out
     }.getOrNull()
 
-    private companion object {
-        const val REQUESTS_PER_WIDGET = 4
-        const val PROGRESS_MAX = 1000
-        const val LARGE_HEIGHT_DP = 135
+    companion object {
+        fun widgetIds(context: Context): IntArray = runCatching {
+            AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, AudioWidgetProvider::class.java))
+        }.getOrDefault(IntArray(0))
+
+        fun hasWidgets(context: Context): Boolean = widgetIds(context).isNotEmpty()
+
+        private const val REQUESTS_PER_WIDGET = 4
+        private const val PROGRESS_MAX = 1000
+        private const val LARGE_HEIGHT_DP = 135
     }
 }

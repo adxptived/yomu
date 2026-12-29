@@ -743,21 +743,22 @@ class StorageMaintenanceWorker(context: Context, params: WorkerParameters) : Cor
 class WorkScheduler(private val context: Context, private val settings: AppSettings, private val catalog: CatalogRepository) {
     private val wm get() = WorkManager.getInstance(context)
 
-    suspend fun scheduleAll() {
-        scheduleScan()
-        scheduleUpdates()
-        scheduleSubscriptions()
-        scheduleBackup()
-        scheduleReminder()
-        scheduleSync()
-        scheduleMaintenance()
+    suspend fun scheduleAll(updateExisting: Boolean = true) {
+        val policy = if (updateExisting) ExistingPeriodicWorkPolicy.UPDATE else ExistingPeriodicWorkPolicy.KEEP
+        scheduleScan(policy)
+        scheduleUpdates(policy)
+        scheduleSubscriptions(policy)
+        scheduleBackup(policy)
+        scheduleReminder(policy)
+        scheduleSync(policy)
+        scheduleMaintenance(policy)
     }
 
-    fun scheduleMaintenance() {
+    fun scheduleMaintenance(policy: ExistingPeriodicWorkPolicy = ExistingPeriodicWorkPolicy.UPDATE) {
         val request = PeriodicWorkRequestBuilder<StorageMaintenanceWorker>(24, TimeUnit.HOURS)
             .setConstraints(Constraints.Builder().setRequiresBatteryNotLow(true).build())
             .build()
-        wm.enqueueUniquePeriodicWork(StorageMaintenanceWorker.NAME, ExistingPeriodicWorkPolicy.UPDATE, request)
+        wm.enqueueUniquePeriodicWork(StorageMaintenanceWorker.NAME, policy, request)
     }
 
     /**
@@ -765,7 +766,7 @@ class WorkScheduler(private val context: Context, private val settings: AppSetti
      * Skips scheduling (and cancels any existing periodic run) when there are no enabled subscriptions.
      * Call again after adding the first subscription, enabling one, or restoring a backup.
      */
-    suspend fun scheduleSubscriptions() {
+    suspend fun scheduleSubscriptions(policy: ExistingPeriodicWorkPolicy = ExistingPeriodicWorkPolicy.UPDATE) {
         val subscriptions = runCatching {
             org.koin.core.context.GlobalContext.getOrNull()?.getOrNull<app.yomu.data.audio.AudioSubscriptionRepository>()
         }.getOrNull()
@@ -782,10 +783,10 @@ class WorkScheduler(private val context: Context, private val settings: AppSetti
         val request = PeriodicWorkRequestBuilder<AudioSubscriptionWorker>(24, TimeUnit.HOURS)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(network).setRequiresBatteryNotLow(true).build())
             .build()
-        wm.enqueueUniquePeriodicWork(AudioSubscriptionWorker.NAME, ExistingPeriodicWorkPolicy.UPDATE, request)
+        wm.enqueueUniquePeriodicWork(AudioSubscriptionWorker.NAME, policy, request)
     }
 
-    suspend fun scheduleScan() {
+    suspend fun scheduleScan(policy: ExistingPeriodicWorkPolicy = ExistingPeriodicWorkPolicy.UPDATE) {
         if (!settings.autoScan.get() || settings.scanFolders.get().isEmpty()) {
             wm.cancelUniqueWork(LibraryScanWorker.NAME)
             return
@@ -794,10 +795,10 @@ class WorkScheduler(private val context: Context, private val settings: AppSetti
         val request = PeriodicWorkRequestBuilder<LibraryScanWorker>(hours, TimeUnit.HOURS)
             .setConstraints(Constraints.Builder().setRequiresBatteryNotLow(true).build())
             .build()
-        wm.enqueueUniquePeriodicWork(LibraryScanWorker.NAME, ExistingPeriodicWorkPolicy.UPDATE, request)
+        wm.enqueueUniquePeriodicWork(LibraryScanWorker.NAME, policy, request)
     }
 
-    suspend fun scheduleUpdates() {
+    suspend fun scheduleUpdates(policy: ExistingPeriodicWorkPolicy = ExistingPeriodicWorkPolicy.UPDATE) {
         val hours = settings.updateIntervalHours.get()
         if (hours <= 0) {
             wm.cancelUniqueWork(UpdateWorker.NAME)
@@ -811,16 +812,19 @@ class WorkScheduler(private val context: Context, private val settings: AppSetti
         val request = PeriodicWorkRequestBuilder<UpdateWorker>(window.toLong(), TimeUnit.HOURS)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(network).setRequiresBatteryNotLow(true).build())
             .build()
-        wm.enqueueUniquePeriodicWork(UpdateWorker.NAME, ExistingPeriodicWorkPolicy.UPDATE, request)
+        wm.enqueueUniquePeriodicWork(UpdateWorker.NAME, policy, request)
     }
 
-    suspend fun scheduleBackup() {
+    suspend fun scheduleBackup(policy: ExistingPeriodicWorkPolicy = ExistingPeriodicWorkPolicy.UPDATE) {
         val hours = settings.autoBackupHours.get()
         if (hours <= 0 || settings.backupFolder.get().isBlank()) {
             wm.cancelUniqueWork(BackupWorker.NAME)
             return
         }
-        wm.enqueueUniquePeriodicWork(BackupWorker.NAME, ExistingPeriodicWorkPolicy.UPDATE, PeriodicWorkRequestBuilder<BackupWorker>(hours.toLong(), TimeUnit.HOURS).build())
+        val request = PeriodicWorkRequestBuilder<BackupWorker>(hours.toLong(), TimeUnit.HOURS)
+            .setConstraints(Constraints.Builder().setRequiresBatteryNotLow(true).build())
+            .build()
+        wm.enqueueUniquePeriodicWork(BackupWorker.NAME, policy, request)
     }
 
     /**
@@ -832,7 +836,7 @@ class WorkScheduler(private val context: Context, private val settings: AppSetti
         scheduleSync()
     }
 
-    suspend fun scheduleSync() {
+    suspend fun scheduleSync(policy: ExistingPeriodicWorkPolicy = ExistingPeriodicWorkPolicy.UPDATE) {
         val network = SyncManager.needsNetwork(settings.syncBackend.get())
         val configured = SyncManager.isConfigured(settings)
         val hours = settings.syncIntervalHours.get()
@@ -848,10 +852,10 @@ class WorkScheduler(private val context: Context, private val settings: AppSetti
                     .build(),
             )
             .build()
-        wm.enqueueUniquePeriodicWork(SyncWorker.NAME, ExistingPeriodicWorkPolicy.UPDATE, request)
+        wm.enqueueUniquePeriodicWork(SyncWorker.NAME, policy, request)
     }
 
-    suspend fun scheduleReminder() {
+    suspend fun scheduleReminder(policy: ExistingPeriodicWorkPolicy = ExistingPeriodicWorkPolicy.UPDATE) {
         if (!settings.reminderEnabled.get()) {
             wm.cancelUniqueWork(ReminderWorker.NAME)
             return
@@ -866,7 +870,7 @@ class WorkScheduler(private val context: Context, private val settings: AppSetti
         val request = PeriodicWorkRequestBuilder<ReminderWorker>(1, TimeUnit.DAYS)
             .setNextScheduleTimeOverride(next.timeInMillis)
             .build()
-        wm.enqueueUniquePeriodicWork(ReminderWorker.NAME, ExistingPeriodicWorkPolicy.UPDATE, request)
+        wm.enqueueUniquePeriodicWork(ReminderWorker.NAME, policy, request)
     }
 }
 

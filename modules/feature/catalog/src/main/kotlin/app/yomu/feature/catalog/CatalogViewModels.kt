@@ -1363,9 +1363,13 @@ class TitleViewModel(
     private val metadata: MetadataRepository,
     private val network: NetworkMonitor,
     private val absSync: app.yomu.data.source.audiobookshelf.AudiobookshelfSync? = null,
+    private val bookInfoLookup: app.yomu.data.catalog.BookInfoLookup? = null,
 ) : ViewModel(), TrackingViewModel {
     internal val tagFavorites = TagFavorites(settings, viewModelScope)
-    val entry: StateFlow<CatalogEntry?> = catalog.observeEntry(entryId).state(this, null)
+    private val initialEntry: CatalogEntry? = catalog.peekEntry(entryId)
+    private val initialChapters: List<ChapterInfo>? = catalog.peekChapters(entryId)
+    private val initialDisplay: ChapterDisplay = catalog.peekChapterDisplay(entryId) ?: ChapterDisplay()
+    val entry: StateFlow<CatalogEntry?> = catalog.observeEntry(entryId).state(this, initialEntry)
     val sourceHealth = catalog.health
 
     /** A confirmed provider match, shown over the source's cover and description; null = the source's own fields. */
@@ -1538,6 +1542,7 @@ class TitleViewModel(
     val trackerRecommendations: StateFlow<TrackerSectionState<TrackerRecommendation>?> = _trackerRecommendations.asStateFlow()
 
     private val trackerSectionJobs = mutableMapOf<TrackerSection, Job>()
+    private val metadataReloadTick = MutableStateFlow(0)
     private var autoMatchAttempted = false
 
     fun loadMoreTrackerSection(section: TrackerSection) {
@@ -1594,7 +1599,9 @@ class TitleViewModel(
         trackerSectionJobs.remove(section)?.cancel()
         trackerSectionJobs[section] = viewModelScope.launch(ScreenErrors) {
             val next = try {
-                val result = request(page)
+                val result = kotlinx.coroutines.withTimeout(TRACKER_SECTION_TIMEOUT_MS) {
+                    request(page)
+                }
                 ensureActive()
                 val existing = shown?.items.orEmpty()
                 val merged = (existing + result.items).distinctBy(keyOf)
@@ -1602,7 +1609,7 @@ class TitleViewModel(
                 TrackerSectionState.Ready(merged, page, hasMore)
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 shown?.copy(loadingMore = false, moreError = e) ?: TrackerSectionState.Failed(e)
             }
             ensureActive()
@@ -1657,37 +1664,80 @@ class TitleViewModel(
         val incoming = if (saved.isEmpty()) null else catalog.editionSummary(entryId)
         incoming?.let { EditionComparison(it, saved, sources.infos.value.associate { info -> info.id to info.name }) }
     }
-    private val allChapters: StateFlow<List<ChapterInfo>?> = catalog.observeChapters(entryId).state(this, null)
+    private val allChapters: StateFlow<List<ChapterInfo>?> = catalog.observeChapters(entryId).state(this, initialChapters)
 
     /** Sort and filters of the chapter list (the title's own or the default of all titles). */
-    val display: StateFlow<ChapterDisplay> = catalog.observeChapterDisplay(entryId).state(this, ChapterDisplay())
+    val display: StateFlow<ChapterDisplay> = catalog.observeChapterDisplay(entryId).state(this, initialDisplay)
+
+    private data class ChapterSummary(
+        val stats: ChapterStats = ChapterStats(),
+        val total: Int = 0,
+        val missing: List<Float>? = null,
+        val scanlators: List<String> = emptyList(),
+    )
+
+    private val initialSummary: ChapterSummary = initialChapters?.let { list ->
+        ChapterSummary(
+            stats = ChapterStats.of(list),
+            total = list.size,
+            missing = ChapterNavigation.missingNumbers(ChapterOrder.reading(list)),
+            scanlators = ChapterDisplay().scanlatorsOf(list),
+        )
+    } ?: ChapterSummary()
+
+    private val chapterSummary: StateFlow<ChapterSummary> = allChapters
+        .map { list ->
+            if (list == null) ChapterSummary()
+            else ChapterSummary(
+                stats = ChapterStats.of(list),
+                total = list.size,
+                missing = ChapterNavigation.missingNumbers(ChapterOrder.reading(list)),
+                scanlators = ChapterDisplay().scanlatorsOf(list),
+            )
+        }
+        .flowOn(Dispatchers.Default)
+        .state(this, initialSummary)
 
     /** The title's chapter totals stay stable while presentation filters change. */
-    val chapterStats: StateFlow<ChapterStats> = allChapters
-        .map { ChapterStats.of(it.orEmpty()) }
-        .flowOn(Dispatchers.Default)
-        .state(this, ChapterStats())
+    val chapterStats: StateFlow<ChapterStats> = chapterSummary
+        .map { it.stats }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), initialSummary.stats)
 
     /** "Ask before reading online on mobile data". */
     val warnMobileReading: StateFlow<Boolean> = settings.warnMobileReading.flow.state(this, false)
 
-    /** Chapters as shown, top to bottom. */
-    val chapters: StateFlow<List<ChapterInfo>?> = combine(allChapters, display) { list, d -> list?.let(d::apply) }.state(this, null)
+    /** Chapters as shown, top to bottom (sorted/filtered off the main thread). */
+    val chapters: StateFlow<List<ChapterInfo>?> = combine(allChapters, display) { list, d -> list?.let(d::apply) }
+        .flowOn(Dispatchers.Default)
+        .state(this, initialChapters?.let(initialDisplay::apply))
+
+    /** The chapter the primary Continue/Start button opens, computed off the main thread and seeded immediately. */
+    val continueChapter: StateFlow<ChapterInfo?> = combine(allChapters, display) { list, d ->
+        computeContinueChapter(list.orEmpty(), d)
+    }.flowOn(Dispatchers.Default)
+        .state(this, initialChapters?.let { computeContinueChapter(it, initialDisplay) })
 
     /** Number of chapters before filtering. */
-    val totalChapters: StateFlow<Int> = allChapters.map { it?.size ?: 0 }.state(this, 0)
+    val totalChapters: StateFlow<Int> = chapterSummary
+        .map { it.total }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), initialSummary.total)
 
     /**
      * Chapter numbers the source does not list between the first and the last one, when its numbering is reliable;
      * null when a gap cannot be told from a restarted volume or a special chapter. A guess is not shown.
      */
-    val missingChapters: StateFlow<List<Float>?> = allChapters
-        .map { list -> list?.let { ChapterNavigation.missingNumbers(ChapterOrder.reading(it)) } }
-        .flowOn(Dispatchers.Default)
-        .state(this, null)
+    val missingChapters: StateFlow<List<Float>?> = chapterSummary
+        .map { it.missing }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), initialSummary.missing)
 
     /** Scanlation groups of the title, most chapters first. */
-    val scanlators: StateFlow<List<String>> = allChapters.map { ChapterDisplay().scanlatorsOf(it.orEmpty()) }.state(this, emptyList())
+    val scanlators: StateFlow<List<String>> = chapterSummary
+        .map { it.scanlators }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), initialSummary.scanlators)
 
     /** The library tabs and the ones this title is in. */
     val tabs: StateFlow<List<BookCollection>> = catalog.tabs.observe().state(this, emptyList())
@@ -1697,7 +1747,7 @@ class TitleViewModel(
     val emptyChaptersConfirmed = _emptyChaptersConfirmed.asStateFlow()
     val refreshing = MutableStateFlow(false)
     val loadError = MutableStateFlow<Throwable?>(null)
-    val links = MutableStateFlow<List<SBookLink>?>(null)
+    val links = MutableStateFlow<List<SBookLink>?>(catalog.peekBookLinks(entryId))
     val selection = MutableStateFlow<Set<Long>>(emptySet())
     private val _events = Channel<CatalogEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
@@ -1710,6 +1760,33 @@ class TitleViewModel(
                 .mapValues { (_, tasks) -> tasks.minBy { it.status.shownRank() } }
         }
         .state(this, emptyMap())
+
+    /** Active or completed book download task for BOOK/AUDIO catalog titles. */
+    val bookDownload: StateFlow<DownloadItem?> = downloads.observeBookDownloadForEntry(entryId).state(this, null)
+
+    /** Per-URL book download tasks so each file row shows its own live progress / downloaded state. */
+    val bookDownloadsByUrl: StateFlow<Map<String, DownloadItem>> =
+        downloads.observeBookDownloadsByUrl(entryId).state(this, emptyMap())
+
+    private val _bookOnlineInfo = MutableStateFlow<app.yomu.data.catalog.BookOnlineInfo?>(
+        initialEntry?.takeIf { it.type == ContentType.BOOK || it.type == ContentType.AUDIO }
+            ?.let { bookInfoLookup?.peek(it.title, it.author) },
+    )
+    val bookOnlineInfo: StateFlow<app.yomu.data.catalog.BookOnlineInfo?> = _bookOnlineInfo.asStateFlow()
+
+    /** Library book ID once this catalog book/audiobook has been downloaded and imported. */
+    val downloadedBookId: StateFlow<Long?> = combine(
+        entry.map { e ->
+            if (e == null || (e.type != ContentType.BOOK && e.type != ContentType.AUDIO)) null
+            else e.id to e.title
+        }.distinctUntilChanged(),
+        bookDownload.map { dl ->
+            (dl?.status == DownloadStatus.DONE) to dl?.destPath
+        }.distinctUntilChanged(),
+    ) { meta, _ ->
+        if (meta == null) null
+        else downloads.findDownloadedBookId(meta.first, meta.second)
+    }.flowOn(Dispatchers.IO).state(this, null)
 
     // region Tracking (2.0.0)
 
@@ -1910,14 +1987,28 @@ class TitleViewModel(
 
     init {
         viewModelScope.launch(ScreenErrors) {
-            val e = catalog.entry(entryId) ?: return@launch
-            if (e.type == ContentType.BOOK || e.type == ContentType.AUDIO) loadLinks() else if (!catalog.hasChapters(entryId)) refresh() else refreshDetailsQuietly()
+            val e = initialEntry ?: catalog.entry(entryId) ?: return@launch
+            if (e.type == ContentType.BOOK || e.type == ContentType.AUDIO) {
+                loadLinks()
+            } else if (!catalog.hasChapters(entryId)) {
+                refresh()
+            } else {
+                // Defer quiet background refresh & clearNew until the enter transition finishes
+                // so Room writes and network I/O never compete with first-frame rendering.
+                kotlinx.coroutines.delay(TRANSITION_SETTLE_MS)
+                refreshDetailsQuietly()
+                catalog.clearNew(entryId)
+                return@launch
+            }
             catalog.clearNew(entryId)
         }
         viewModelScope.launch(ScreenErrors) {
-            externalMetadata.distinctUntilChanged { old, new ->
-                old?.providerKind == new?.providerKind && old?.id == new?.id
-            }.collectLatest { meta ->
+            combine(
+                externalMetadata.distinctUntilChanged { old, new ->
+                    old?.providerKind == new?.providerKind && old?.id == new?.id
+                },
+                metadataReloadTick,
+            ) { meta, _ -> meta }.collectLatest { meta ->
                 trackerSectionJobs.values.forEach { it.cancel() }
                 trackerSectionJobs.clear()
                 _related.value = emptyList()
@@ -1926,28 +2017,127 @@ class TitleViewModel(
                 _trackerStaff.value = null
                 _trackerRecommendations.value = null
                 if (meta == null) return@collectLatest
-                network.online.first { it }
                 val service = MetadataRepository.trackServiceOf(meta.providerKind)
+                // Instant zero-delay hydration when tracker details are already cached in memory
+                val cached = service?.let { metadata.peekTrackerTitle(it, meta.id) }
+                if (cached != null) {
+                    _trackerDetails.value = cached
+                    cached.initialRelated?.let { _related.value = it.distinctBy { r -> r.relation to r.id } }
+                    cached.initialCharacters?.let { _trackerCharacters.value = TrackerSectionState.Ready(it.items, 1, it.hasMore) }
+                    cached.initialStaff?.let { _trackerStaff.value = TrackerSectionState.Ready(it.items, 1, it.hasMore) }
+                    cached.initialRecommendations?.let { _trackerRecommendations.value = TrackerSectionState.Ready(it.items, 1, it.hasMore) }
+                    if (cached.initialCharacters != null && cached.initialStaff != null && cached.initialRecommendations != null) {
+                        return@collectLatest
+                    }
+                }
+                if (service == TrackService.ANILIST) {
+                    if (_trackerCharacters.value == null) _trackerCharacters.value = TrackerSectionState.Loading
+                    if (_trackerStaff.value == null) _trackerStaff.value = TrackerSectionState.Loading
+                    if (_trackerRecommendations.value == null) _trackerRecommendations.value = TrackerSectionState.Loading
+                }
+                kotlinx.coroutines.delay(TRANSITION_SETTLE_MS)
+                network.online.first { it }
                 coroutineScope {
-                    launch {
-                        val related = runCatchingTracker { metadata.related(meta) }
+                    if (service != null) {
+                        val detailsResult = try {
+                            Result.success(
+                                kotlinx.coroutines.withTimeout(TRACKER_SECTION_TIMEOUT_MS) {
+                                    metadata.trackerTitle(service, meta.id)
+                                },
+                            )
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (t: Throwable) {
+                            Result.failure(t)
+                        }
+                        ensureActive()
+                        val details = detailsResult.getOrNull()
+                        if (details != null) {
+                            _trackerDetails.value = details
+                            val bundledRelated = details.initialRelated
+                            if (bundledRelated != null) {
+                                _related.value = bundledRelated.distinctBy { it.relation to it.id }
+                            } else {
+                                launch {
+                                    val related = runCatchingTracker {
+                                        kotlinx.coroutines.withTimeout(TRACKER_SECTION_TIMEOUT_MS) {
+                                            metadata.related(meta)
+                                        }
+                                    }
+                                    ensureActive()
+                                    _related.value = related.orEmpty().distinctBy { it.id }
+                                }
+                            }
+                            if (TrackerSection.CHARACTERS in details.sections) {
+                                val bundled = details.initialCharacters
+                                if (bundled != null) {
+                                    _trackerCharacters.value = TrackerSectionState.Ready(bundled.items, 1, bundled.hasMore)
+                                } else {
+                                    fetchTrackerSection(service, meta.id, TrackerSection.CHARACTERS, append = false)
+                                }
+                            } else {
+                                _trackerCharacters.value = null
+                            }
+                            if (TrackerSection.STAFF in details.sections) {
+                                val bundled = details.initialStaff
+                                if (bundled != null) {
+                                    _trackerStaff.value = TrackerSectionState.Ready(bundled.items, 1, bundled.hasMore)
+                                } else {
+                                    fetchTrackerSection(service, meta.id, TrackerSection.STAFF, append = false)
+                                }
+                            } else {
+                                _trackerStaff.value = null
+                            }
+                            if (TrackerSection.RECOMMENDATIONS in details.sections) {
+                                val bundled = details.initialRecommendations
+                                if (bundled != null) {
+                                    _trackerRecommendations.value = TrackerSectionState.Ready(bundled.items, 1, bundled.hasMore)
+                                } else {
+                                    fetchTrackerSection(service, meta.id, TrackerSection.RECOMMENDATIONS, append = false)
+                                }
+                            } else {
+                                _trackerRecommendations.value = null
+                            }
+                        } else {
+                            // Details failed: still attempt individual sections for AniList so characters/staff/recs never silently vanish
+                            if (service == TrackService.ANILIST) {
+                                fetchTrackerSection(service, meta.id, TrackerSection.CHARACTERS, append = false)
+                                fetchTrackerSection(service, meta.id, TrackerSection.STAFF, append = false)
+                                fetchTrackerSection(service, meta.id, TrackerSection.RECOMMENDATIONS, append = false)
+                            }
+                            val related = runCatchingTracker {
+                                kotlinx.coroutines.withTimeout(TRACKER_SECTION_TIMEOUT_MS) {
+                                    metadata.related(meta)
+                                }
+                            }
+                            ensureActive()
+                            _related.value = related.orEmpty().distinctBy { it.id }
+                        }
+                    } else {
+                        val related = runCatchingTracker {
+                            kotlinx.coroutines.withTimeout(TRACKER_SECTION_TIMEOUT_MS) {
+                                metadata.related(meta)
+                            }
+                        }
                         ensureActive()
                         _related.value = related.orEmpty().distinctBy { it.id }
                     }
-                    if (service != null) {
-                        launch {
-                            val details = runCatchingTracker { metadata.trackerTitle(service, meta.id) }
-                            ensureActive()
-                            if (details != null) {
-                                _trackerDetails.value = details
-                                details.sections.forEach { section ->
-                                    fetchTrackerSection(service, meta.id, section, append = false)
-                                }
-                            }
-                        }
-                    }
                 }
             }
+        }
+        viewModelScope.launch(ScreenErrors) {
+            val lookup = bookInfoLookup ?: return@launch
+            val e = initialEntry ?: entry.first { it != null } ?: return@launch
+            if (e.type != ContentType.BOOK && e.type != ContentType.AUDIO) return@launch
+            if (settings.incognito.get()) return@launch
+            if (_bookOnlineInfo.value != null) return@launch
+            network.online.first { it }
+            val info = runCatchingTracker {
+                kotlinx.coroutines.withTimeout(TRACKER_SECTION_TIMEOUT_MS) {
+                    lookup.lookup(e.title, e.author)
+                }
+            }
+            if (info != null) _bookOnlineInfo.value = info
         }
         viewModelScope.launch(ScreenErrors) {
             combine(
@@ -1969,6 +2159,7 @@ class TitleViewModel(
                 if (settings.incognito.get()) return@collect
                 if (metadata.getLink(entryId) != null) return@collect
                 if (entryId.toString() in settings.metadataAutoMatchDismissed.get()) return@collect
+                kotlinx.coroutines.delay(TRANSITION_SETTLE_MS)
                 autoMatchAttempted = true
                 val matched = resolveAutoMatch(e, trackList) ?: return@collect
                 metadata.setAutomaticLink(entryId, matched)
@@ -2002,6 +2193,15 @@ class TitleViewModel(
             }
             .onFailure { loadError.value = it }
         if (entry.value?.type == ContentType.BOOK || entry.value?.type == ContentType.AUDIO) loadLinks()
+        if (externalMetadata.value != null && (
+                _trackerDetails.value == null ||
+                _trackerCharacters.value is TrackerSectionState.Failed ||
+                _trackerStaff.value is TrackerSectionState.Failed ||
+                _trackerRecommendations.value is TrackerSectionState.Failed
+            )
+        ) {
+            metadataReloadTick.value++
+        }
         refreshing.value = false
     }
 
@@ -2163,14 +2363,36 @@ class TitleViewModel(
     /** Deletes every downloaded chapter of this title and its waiting downloads. */
     fun deleteAllDownloads() = viewModelScope.launch(ScreenErrors) { reportDeleted(downloads.deleteAllDownloads(entryId)) }
 
+    val offlineReport = MutableStateFlow<app.yomu.data.download.DownloadRepository.TitleOfflineReport?>(null)
+
+    fun checkOfflineReadiness() = viewModelScope.launch(ScreenErrors) {
+        runCatchingApp { downloads.checkTitleOfflineReadiness(entryId) }
+            .onSuccess { offlineReport.value = it }
+            .onFailure { _events.send(CatalogEvent.Failure(it)) }
+    }
+
+    fun repairBrokenDownloads() = viewModelScope.launch(ScreenErrors) {
+        val broken = offlineReport.value?.brokenChapterIds.orEmpty()
+        offlineReport.value = null
+        if (broken.isEmpty()) return@launch
+        runCatchingApp { downloads.repairBrokenChapters(entryId, broken) }
+            .onSuccess { _events.send(CatalogEvent.Count(R.plurals.title_download_queued_count, broken.size)) }
+            .onFailure { _events.send(CatalogEvent.Failure(it)) }
+    }
+
+    fun dismissOfflineReport() {
+        offlineReport.value = null
+    }
+
     private suspend fun reportDeleted(n: Int) {
         _events.send(if (n > 0) CatalogEvent.Count(R.plurals.title_downloads_deleted_count, n) else CatalogEvent.Message(R.string.title_downloads_none))
     }
 
     /** The chapter to continue with (see [ChapterOrder.continueWith]); groups hidden by the filter are skipped. */
-    fun continueChapter(): ChapterInfo? {
-        val all = allChapters.value.orEmpty()
-        val d = display.value
+    fun continueChapter(): ChapterInfo? = computeContinueChapter(allChapters.value.orEmpty(), display.value)
+
+    private fun computeContinueChapter(all: List<ChapterInfo>, d: ChapterDisplay): ChapterInfo? {
+        if (all.isEmpty()) return null
         val allowed = all.filter { d.allows(it) }.ifEmpty { all }
         return ChapterOrder.continueWith(ChapterOrder.reading(allowed))
     }
@@ -2226,6 +2448,8 @@ class TitleViewModel(
 
     companion object {
         private const val TITLE_QUIET_REFRESH_TTL_MS = 3 * 60_000L
+        private const val TRANSITION_SETTLE_MS = 280L
+        private const val TRACKER_SECTION_TIMEOUT_MS = 15_000L
         private val titleRefreshStamps = java.util.concurrent.ConcurrentHashMap<Long, Long>()
     }
 }

@@ -67,8 +67,15 @@ object CoverCache {
     // A whole shelf at once would be a burst of requests: a few are fetched at a time.
     private val permits = Semaphore(4)
 
-    // Covers warmed in this process (or being fetched now): a paging list that reports the same page twice is free.
-    private val warmed = Collections.synchronizedSet(HashSet<String>())
+    // Covers warmed in this process (or being fetched now): bounded LRU so long sessions never grow unboundedly.
+    private val warmed = Collections.synchronizedSet(
+        Collections.newSetFromMap(
+            object : LinkedHashMap<String, Boolean>(64, 0.75f, true) {
+                override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?): Boolean =
+                    size > MAX_WARMED_TRACKED
+            },
+        ),
+    )
 
     /** Hook provided by the app layer to gate background cover warming on data-saver / metered networks. */
     @Volatile
@@ -175,6 +182,7 @@ object CoverCache {
     private val THUMBNAIL = Size(300, 450)
 
     private const val MAX_WARMED = 80
+    private const val MAX_WARMED_TRACKED = 512
 }
 
 /**
@@ -238,7 +246,7 @@ object CoverAspectCache {
         return synchronized(lock) { sourceStats[sourceId]?.isPredominantlyWide() == true }
     }
 
-    internal fun clear() {
+    fun clear() {
         synchronized(lock) {
             urlRatios.clear()
             sourceStats.clear()

@@ -47,7 +47,7 @@ fun LiquidActionDock(
     val button = rememberGlassMaterial(group, backdrop)
     val interaction = remember { MutableInteractionSource() }
     Box(modifier.fillMaxWidth()) {
-        if (group != null) Spacer(Modifier.matchParentSize().joinedGlass(group, backdrop))
+        if (group != null) JoinedGlassOverlay(group, backdrop, Modifier.matchParentSize())
         Column(
             Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(panelSpacing),

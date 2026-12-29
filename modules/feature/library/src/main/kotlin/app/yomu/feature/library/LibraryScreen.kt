@@ -1,5 +1,6 @@
 package app.yomu.feature.library
 
+import app.yomu.core.ui.components.layoutChangeMotion
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
@@ -41,6 +42,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -205,6 +207,9 @@ import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.OneTimeHint
 import app.yomu.core.ui.components.PillTab
 import app.yomu.core.ui.components.PillTabRow
+import app.yomu.core.ui.components.rememberTabSwipeState
+import app.yomu.core.ui.components.tabSwipeContainer
+import app.yomu.core.ui.components.tabSwipeOffset
 import app.yomu.core.ui.components.RadialAction
 import app.yomu.core.ui.components.RadialMenu
 import app.yomu.core.ui.components.ReadingGlyph
@@ -617,10 +622,15 @@ fun LibraryScreen(
     // "All" without books: a compact card offers the import instead of the full-screen empty state.
     val noBooksCard = !inOnline && !inTab && !filtered && total == 0 && onlineLoaded && onlineCount > 0
     val fullEmpty = !inOnline && !inTab && !filtered && total == 0 && onlineLoaded && onlineCount == 0
+    // Keep LibraryGrid mounted across brief Paging refreshes (e.g. returning from the reader after
+    // saving progress) so gridState/listState keep their exact scroll offset without flashing a skeleton.
+    var hadLocalBooks by rememberSaveable { mutableStateOf(false) }
+    if (bookCount > 0) hadLocalBooks = true
+    if (total == 0) hadLocalBooks = false
     // Decoupled loading: show local books immediately once Paging has data; keep loading for online-only or empty pending states.
-    val loading = (booksLoading && showBooks) ||
+    val loading = (booksLoading && showBooks && !hadLocalBooks) ||
         (!showBooks && !onlineLoaded) ||
-        (bookCount == 0 && (total < 0 || !onlineLoaded))
+        (bookCount == 0 && !hadLocalBooks && (total < 0 || !onlineLoaded))
     if (app.yomu.core.ui.components.LocalReportLibraryFrame.current &&
         androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsStateWithLifecycle().value == androidx.lifecycle.Lifecycle.State.RESUMED
     ) {
@@ -635,7 +645,7 @@ fun LibraryScreen(
             },
         )
     }
-    val emptyResults = bookCount == 0 && onlineLoaded && onlineTiles.isEmpty() && !shelf && !noBooksCard
+    val emptyResults = !booksLoading && bookCount == 0 && onlineLoaded && onlineTiles.isEmpty() && !shelf && !noBooksCard
     val drawBehindTopBar = inOnline || (!loading && !fullEmpty && !emptyResults)
     val toolbarBackdrop = rememberHazeState()
     val onlineGrid = rememberLazyGridState()
@@ -988,42 +998,51 @@ fun LibraryScreen(
         snackbarHost = { YomuSnackbarHost(snackbar, backdrop = toolbarBackdrop.takeIf { drawBehindTopBar }) },
     ) { padding ->
         val topInset = if (drawBehindTopBar) padding.calculateTopPadding() else 0.dp
-        TopLevelBody(padding, Modifier.fillMaxSize(), drawBehindTopBar = drawBehindTopBar) {
+        val swipeSelectedKey = when {
+            inOnline -> TAB_ONLINE
+            else -> filter.collectionId?.toString() ?: TAB_ALL
+        }
+        val swipeTabKeys = remember(onlineShownTab, collections) {
+            buildList {
+                add(TAB_ALL)
+                if (onlineShownTab) add(TAB_ONLINE)
+                collections.forEach { add(it.id.toString()) }
+            }
+        }
+        val activeTabIdx = remember(swipeTabKeys, swipeSelectedKey) {
+            swipeTabKeys.indexOf(swipeSelectedKey).coerceAtLeast(0)
+        }
+        val libraryTabSwipe = rememberTabSwipeState(
+            tabIndex = activeTabIdx,
+            tabCount = swipeTabKeys.size,
+            enabled = !selecting && !searching && swipeTabKeys.size > 1,
+            onSelectTab = { idx ->
+                val targetKey = swipeTabKeys.getOrNull(idx) ?: return@rememberTabSwipeState
+                when (targetKey) {
+                    TAB_ALL -> { onlineTab = false; viewModel.setCollection(null) }
+                    TAB_ONLINE -> { bulkSelect = false; viewModel.clearSelection(); onlineTab = true }
+                    else -> { onlineTab = false; viewModel.setCollection(targetKey.toLong()) }
+                }
+            },
+        )
+        TopLevelBody(
+            padding,
+            Modifier.fillMaxSize().tabSwipeContainer(libraryTabSwipe),
+            drawBehindTopBar = drawBehindTopBar,
+        ) {
             YomuPullToRefresh(
                 isRefreshing = refreshing,
                 onRefresh = { if (!selecting) viewModel.refresh() },
                 state = refreshState,
                 indicatorTopPadding = topInset,
-                modifier = Modifier.fillMaxSize().then(if (drawBehindTopBar) Modifier.hazeSource(toolbarBackdrop) else Modifier),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .tabSwipeOffset(libraryTabSwipe)
+                    .then(if (drawBehindTopBar) Modifier.hazeSource(toolbarBackdrop) else Modifier),
             ) {
                 val emptyPane = Modifier.fillMaxSize().padding(bottom = navBarBottomPadding())
-                val shiftPx = with(LocalDensity.current) { 14.dp.roundToPx() }
-                AnimatedContent(
-                    targetState = inOnline,
-                    modifier = Modifier.fillMaxSize(),
-                    transitionSpec = {
-                        if (reduce) {
-                            EnterTransition.None togetherWith ExitTransition.None
-                        } else {
-                            val dir = if ((targetState) != rtl) 1 else -1
-                            (slideInHorizontally(tween(YomuMotion.TAB_SWITCH_MS, easing = GlassEase)) { dir * shiftPx } +
-                                fadeIn(tween(220, easing = GlassEase))) togetherWith
-                                (slideOutHorizontally(tween(YomuMotion.TAB_SWITCH_MS, easing = GlassEase)) { -dir * (shiftPx / 2) } +
-                                    fadeOut(tween(180, delayMillis = 30, easing = GlassEase)))
-                        }
-                    },
-                    label = "library-pane-switch",
-                ) { paneOnline ->
-                    val paneModifier = if (paneOnline == inOnline) {
-                        Modifier.fillMaxSize()
-                    } else {
-                        Modifier.fillMaxSize().clearAndSetSemantics {}.pointerInput(paneOnline) {
-                            awaitPointerEventScope {
-                                while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
-                            }
-                        }
-                    }
-                    Box(paneModifier) {
+                val paneOnline = inOnline
+                Box(Modifier.fillMaxSize()) {
                         when {
                             paneOnline && online != null -> online.pane(snackbar, search, topInset, onlineGrid)
                             loading -> if (grid) SkeletonGrid() else SkeletonList()
@@ -1066,6 +1085,12 @@ fun LibraryScreen(
                                         if (total > 0) bulkSelect = true else showImport = true
                                     },
                                 )
+                            }
+                            hadLocalBooks && showBooks && bookCount == 0 && !filtered && !inTab && !inOnline -> {
+                                // Wait 1 frame for cachedIn(viewModelScope) PagingData to reattach so
+                                // LazyGridState/LazyListState is not clamped to index 0 by a transient
+                                // 0-item layout pass when returning from BookDetails or Reader.
+                                Box(Modifier.fillMaxSize())
                             }
                             else -> {
                                 LibraryGrid(
@@ -1154,7 +1179,6 @@ fun LibraryScreen(
                                 )
                             }
                         }
-                    }
                 }
                 if (bookCount > 0 && !selecting && !inOnline) {
                     OneTimeHint(
@@ -1745,17 +1769,19 @@ private fun DisplaySheet(
                                 Choice(stringResource(R.string.library_grid_mode), grid) { viewModel.setGrid(true) }
                                 Choice(stringResource(R.string.library_list_mode), !grid) { viewModel.setGrid(false) }
                             }
-                            if (grid) {
-                                SheetSectionHeader(stringResource(R.string.library_columns))
-                                val columnChoices = listOf(0, 2, 3, 4, 5, 6)
-                                YomuOptions(
-                                    labels = columnChoices.map { count ->
-                                        if (count == 0) stringResource(R.string.library_columns_auto) else count.toString()
-                                    },
-                                    selectedIndex = columnChoices.indexOf(columns).coerceAtLeast(0),
-                                    onSelect = { viewModel.setColumns(columnChoices[it]) },
-                                    modifier = Modifier.padding(horizontal = Dimens.l),
-                                )
+                            ExpandVisibility(grid) {
+                                Column(verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
+                                    SheetSectionHeader(stringResource(R.string.library_columns))
+                                    val columnChoices = listOf(0, 2, 3, 4, 5, 6)
+                                    YomuOptions(
+                                        labels = columnChoices.map { count ->
+                                            if (count == 0) stringResource(R.string.library_columns_auto) else count.toString()
+                                        },
+                                        selectedIndex = columnChoices.indexOf(columns).coerceAtLeast(0),
+                                        onSelect = { viewModel.setColumns(columnChoices[it]) },
+                                        modifier = Modifier.padding(horizontal = Dimens.l),
+                                    )
+                                }
                             }
                             SheetSectionHeader(stringResource(R.string.library_grouping))
                             SettingsGroup {
@@ -2032,7 +2058,7 @@ private fun OnlineShelf(
         )
         LazyRow(contentPadding = PaddingValues(horizontal = Dimens.s), horizontalArrangement = Arrangement.spacedBy(Dimens.xs)) {
             items(entries.take(SHELF_MAX), key = { LibraryProjectionKey.Online(it.id).key }) { e ->
-                OnlineTile(e, Modifier.width(Dimens.coverWidth), onOpen, onLongPress)
+                OnlineTile(e, motionItem().width(Dimens.coverWidth), onOpen, onLongPress)
             }
         }
     }
@@ -2051,6 +2077,7 @@ private fun OnlineTile(
         title = e.title,
         subtitle = e.author,
         cover = e.coverUrl,
+        coverModifier = Modifier.sharedCover("title-${e.id}"),
         progress = e.readFraction().takeIf { e.lastReadAt > 0 } ?: 0f,
         finished = e.readingState == ReadingStatus.FINISHED,
         badge = if (e.readingState != ReadingStatus.FINISHED && e.unread > 0) e.unread.toString() else null,
@@ -2150,6 +2177,46 @@ private fun FormatGroup.label(): Int = when (this) {
 private fun LazyPagingItems<Book>.stableKey(index: Int): Any =
     if (index in 0 until itemCount) peek(index)?.let { LibraryProjectionKey.Book(it.id).key } ?: "empty-$index" else "empty-$index"
 
+/** Geometric placeholder matching [BookGridItem] dimensions so Paging placeholders never collapse scroll offsets. */
+@Composable
+private fun BookGridPlaceholder() {
+    Column(Modifier.padding(Dimens.xs)) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(2f / 3f)
+                .clip(MaterialTheme.shapes.small)
+                .background(MaterialTheme.colorScheme.surfaceContainer),
+        )
+        Spacer(Modifier.height(62.dp))
+    }
+}
+
+/** Geometric placeholder matching [BookListItem] row height while a Paging window reloads. */
+@Composable
+private fun BookListPlaceholder() {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = Dimens.touch)
+            .padding(horizontal = Dimens.l, vertical = Dimens.s),
+        horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .width(56.dp)
+                .aspectRatio(2f / 3f)
+                .clip(MaterialTheme.shapes.small)
+                .background(MaterialTheme.colorScheme.surfaceContainer),
+        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(Modifier.fillMaxWidth(0.7f).height(16.dp).clip(MaterialTheme.shapes.extraSmall).background(MaterialTheme.colorScheme.surfaceContainer))
+            Box(Modifier.fillMaxWidth(0.45f).height(12.dp).clip(MaterialTheme.shapes.extraSmall).background(MaterialTheme.colorScheme.surfaceContainerLow))
+        }
+    }
+}
+
 /** Books (paged) after the [header] and the online titles of the tab, as a grid or a list. */
 @Composable
 private fun LibraryGrid(
@@ -2196,6 +2263,7 @@ private fun LibraryGrid(
     }
     val scrollDescription = stringResource(R.string.library_fast_scroll)
     // Both layouts use the same sequence of header, section labels and book keys.
+    val layoutModifier = Modifier.fillMaxSize().layoutChangeMotion(grid)
     val previousGrid = remember { booleanArrayOf(grid) }
     LaunchedEffect(grid) {
         if (previousGrid[0] != grid) {
@@ -2208,7 +2276,7 @@ private fun LibraryGrid(
         app.yomu.core.ui.components.OnTabReselect { reduced ->
             if (reduced) gridState.scrollToItem(0) else gridState.animateScrollToItem(0)
         }
-        Box(Modifier.fillMaxSize()) {
+        Box(layoutModifier) {
             LazyVerticalGrid(
                 state = gridState,
                 columns = if (columns <= 0) GridCells.Adaptive(Dimens.gridMin) else GridCells.Fixed(columns),
@@ -2243,12 +2311,15 @@ private fun LibraryGrid(
                         )
                     }
                 }
-                items(bookCount, key = { index -> books.stableKey(index) }, contentType = { "book" }) { index ->
+                items(bookCount, key = { index -> books.stableKey(index) }, contentType = { index -> if (index in 0 until books.itemCount && books.peek(index) != null) "book" else "book-placeholder" }) { index ->
                     // The index is checked against the live count (it can drop to zero between building this range and
                     // composing a row after a refresh or filter change), then items[index] is used: unlike peek() it
                     // reports the access to Paging, which is what asks for the next page.
                     val book = if (index in 0 until books.itemCount) books[index] else null
-                    if (book == null) return@items
+                    if (book == null) {
+                        BookGridPlaceholder()
+                        return@items
+                    }
                     BookGridItem(
                         title = book.title,
                         subtitle = book.authorsText,
@@ -2278,7 +2349,7 @@ private fun LibraryGrid(
         app.yomu.core.ui.components.OnTabReselect { reduced ->
             if (reduced) listState.scrollToItem(0) else listState.animateScrollToItem(0)
         }
-        Box(Modifier.fillMaxSize()) {
+        Box(layoutModifier) {
             LazyColumn(state = listState, contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(96.dp)), modifier = Modifier.fillMaxSize()) {
                 item(key = "header", contentType = "header") { Column { header() } }
                 if (onlineTiles.isNotEmpty()) {
@@ -2296,6 +2367,7 @@ private fun LibraryGrid(
                             title = e.title,
                             subtitle = e.author,
                             cover = e.coverUrl,
+                            coverModifier = Modifier.sharedCover("title-${e.id}"),
                             progress = e.readFraction().takeIf { e.lastReadAt > 0 } ?: 0f,
                             meta = e.personal.status?.let { stringResource(it.label()) }
                                 ?: if (e.unread > 0) pluralStringResource(R.plurals.library_unread_chapters, e.unread, e.unread) else null,
@@ -2316,11 +2388,14 @@ private fun LibraryGrid(
                         )
                     }
                 }
-                items(bookCount, key = { index -> books.stableKey(index) }, contentType = { "book" }) { index ->
+                items(bookCount, key = { index -> books.stableKey(index) }, contentType = { index -> if (index in 0 until books.itemCount && books.peek(index) != null) "book" else "book-placeholder" }) { index ->
                     // items[index] (not peek) reports the access to Paging so the next page is requested; the index is
                     // checked against the live count because the list can shrink between building this range and drawing.
                     val book = if (index in 0 until books.itemCount) books[index] else null
-                    if (book == null) return@items
+                    if (book == null) {
+                        BookListPlaceholder()
+                        return@items
+                    }
                     val finished = book.status == ReadingStatus.FINISHED
                     SwipeActionsBox(
                         modifier = (if (batchImport) Modifier else motionItem()).then(bookDrag(book)),

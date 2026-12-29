@@ -69,6 +69,8 @@ import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 
 /** Material only. Existing shapes, shadows, input and layout belong to the control. */
 enum class GlassFinishRole(
@@ -199,14 +201,76 @@ fun Modifier.glassFinish(
     return if (role == GlassFinishRole.TopBar) material else material.glassReflection(role, shape, dark, rimTint)
 }
 
+private var hazeShaderWarmed = false
+
+/**
+ * Warms Skia/OpenGL's blur shader for Haze once per process during a quiet screen (such as onboarding),
+ * moving the one-time ~120-150 ms shader compile off the animated transition into the Library.
+ */
+@OptIn(ExperimentalHazeApi::class)
+@Composable
+fun HazeShaderWarmup() {
+    if (hazeShaderWarmed || android.os.Build.VERSION.SDK_INT < 31) return
+    val stage = remember { mutableStateOf(0) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(250L)
+        stage.value = 1
+        androidx.compose.runtime.withFrameNanos {}
+        androidx.compose.runtime.withFrameNanos {}
+        hazeShaderWarmed = true
+        stage.value = 2
+    }
+    if (stage.value != 1) return
+    val warmupState = rememberHazeState()
+    val page = MaterialTheme.colorScheme.background
+    Box(
+        Modifier
+            .layout { measurable, _ ->
+                val placeable = measurable.measure(Constraints.fixed(4, 4))
+                layout(0, 0) { placeable.place(0, 0) }
+            }
+            .graphicsLayer { alpha = 0.01f },
+    ) {
+        Box(Modifier.fillMaxSize().hazeSource(warmupState).background(page))
+        Box(
+            Modifier.fillMaxSize().hazeEffect(warmupState) {
+                backgroundColor = page
+                blurRadius = GlassFinishRole.Dock.blur
+                inputScale = HazeInputScale.Auto
+                tints = emptyList()
+                fallbackTint = HazeTint(page)
+                noiseFactor = 0f
+            },
+        )
+    }
+}
+
+/**
+ * Mounts the shared offscreen Haze layer only while any surface in [group] is actively pressed or settling,
+ * avoiding a permanent ~28 MB offscreen RenderTarget while the dock is at rest.
+ */
+@Composable
+internal fun JoinedGlassOverlay(
+    group: GlassSurfaceGroup,
+    backdrop: GlassBackdrop,
+    modifier: Modifier = Modifier,
+) {
+    if (group.isPressed.value) {
+        androidx.compose.runtime.DisposableEffect(group) {
+            onDispose { group.layerCoordinates = null }
+        }
+        androidx.compose.foundation.layout.Spacer(modifier.joinedGlass(group, backdrop))
+    }
+}
+
 /** A single capture underneath both moving controls. The mask and the tint use
  * the same distance field, so the blur continues right across the join. */
 @OptIn(ExperimentalHazeApi::class)
 @Composable
 internal fun Modifier.joinedGlass(group: GlassSurfaceGroup, backdrop: GlassBackdrop): Modifier {
     if (android.os.Build.VERSION.SDK_INT < 33) return this
-    val renderer = remember { GlassSurfaceBlend() }
-    val mask = remember { GlassSurfaceBlend() }
+    val renderer = GlassSurfaceBlend.shared
+    val mask = GlassSurfaceBlend.shared
     val page = MaterialTheme.colorScheme.background
     val capture = backdrop as? GlassBackdrop.Capture
     val layer = layout { measurable, constraints ->

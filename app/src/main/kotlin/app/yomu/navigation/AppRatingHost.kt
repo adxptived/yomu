@@ -42,7 +42,7 @@ internal fun rememberAppRatingController(
     val scope = rememberCoroutineScope()
     val openTierLatest by rememberUpdatedState(onOpenTierList)
 
-    val primaryScale by settings.primaryRatingScale.flow.collectAsStateWithLifecycle(
+    val primaryScaleState = settings.primaryRatingScale.flow.collectAsStateWithLifecycle(
         initialValue = RatingScale.STARS_5,
     )
 
@@ -88,16 +88,16 @@ internal fun rememberAppRatingController(
         }.flowOn(Dispatchers.Default)
     }
 
-    val ratingsMap by ratingsFlow.collectAsStateWithLifecycle(initialValue = emptyMap())
-    val primaryUiScale = primaryScale.toUiScale()
+    val ratingsState = ratingsFlow.collectAsStateWithLifecycle(initialValue = emptyMap())
 
-    return remember(primaryUiScale, ratingsMap, db, scope) {
+    return remember(db, scope) {
         object : AppRatingController {
-            override val primaryScale: UiRatingScale = primaryUiScale
+            override val primaryScale: UiRatingScale
+                get() = primaryScaleState.value.toUiScale()
 
             @Composable
             override fun observeWork(workKey: String, fallbackStars5: Int): WorkRatingInfo {
-                return ratingsMap[workKey] ?: WorkRatingInfo(score100 = RatingScale.fromStars5(fallbackStars5))
+                return ratingsState.value[workKey] ?: WorkRatingInfo(score100 = RatingScale.fromStars5(fallbackStars5))
             }
 
             override fun setScore100(workKey: String, bookId: Long?, catalogItemId: Long?, score100: Int) {

@@ -87,7 +87,7 @@ val yomuModules = listOf(
 
 open class YomuApp : Application(), SingletonImageLoader.Factory {
     private val processStartMs = System.currentTimeMillis()
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default + app.yomu.core.common.AntiCrash.backgroundHandler)
 
     protected open fun applicationModules(): List<Module> = yomuModules
 
@@ -114,6 +114,15 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
             )
         }
         ErrorLog.install(this, BuildConfig.VERSION_NAME)
+        val safeMode = app.yomu.core.common.AntiCrash.init(this)
+        if (safeMode) {
+            Timber.w("AntiCrash Safe Mode active after repeated startup crashes")
+        } else {
+            appScope.launch {
+                delay(5_000L)
+                app.yomu.core.common.AntiCrash.markHealthy()
+            }
+        }
         if (BuildConfig.DEBUG && Timber.forest().none { it is Timber.DebugTree }) Timber.plant(Timber.DebugTree())
         // Pictures moved out of the cache directory (they are kept across starts now): the old copy is dead weight.
         appScope.launch(Dispatchers.IO) {
@@ -196,16 +205,18 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
         Notifications.launchIntentFactory = { ctx ->
             Intent(ctx, YomuActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
-        Notifications.watch(appScope, get())
         val appLock = get<AppLockController>()
         appLock.start()
         val launcherIcons = get<AppLauncherIcons>()
         launcherIcons.start()
         appScope.launch(Dispatchers.IO) { launcherIcons.apply() }
-        get<AutoSync>().start()
-        // Each start queries AppWidgetManager synchronously, even on devices without widgets.
+        // Defer background observers and widget startups past the first frame so Application.onCreate() stays lean.
         appScope.launch(Dispatchers.IO) {
             delay(DEFERRED_INIT_DELAY_MS)
+            Notifications.watch(appScope, get())
+            val autoSync = get<AutoSync>()
+            kotlinx.coroutines.withContext(Dispatchers.Main) { autoSync.start() }
+            get<PdfAnnotationStore>().start(appScope)
             ContinueWidgets.start(this@YomuApp)
             NewChaptersWidgets.start(this@YomuApp)
             StreakWidgets.start(this@YomuApp)
@@ -213,7 +224,6 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
             FlashcardWidgets.start(this@YomuApp)
             QuickActionsWidgets.start(this@YomuApp)
         }
-        get<PdfAnnotationStore>().start(appScope)
 
         val settings = get<AppSettings>()
         val externalControlsAllowed = kotlinx.coroutines.flow.MutableStateFlow(false)
@@ -227,12 +237,18 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
                 settings.incognito.flow,
                 appLock.locked,
                 app.yomu.widget.WidgetThemes.observe(this@YomuApp, settings),
-            ) { incognito, locked, _ -> incognito to locked }.collect { (incognito, locked) ->
+            ) { incognito, locked, theme -> Triple(incognito, locked, theme) }.collect { (incognito, locked, theme) ->
                 externalControlsAllowed.value = !incognito
                 if (locked != null && !externalControlsReady.isCompleted) {
                     externalControlsReady.complete(Unit)
                 }
-                AudioWidgetProvider().render(this@YomuApp)
+                if (AudioWidgetProvider.hasWidgets(this@YomuApp)) {
+                    AudioWidgetProvider().renderWith(
+                        this@YomuApp,
+                        hideCovers = settings.hideCovers.get(),
+                        theme = theme,
+                    )
+                }
             }
         }
         // Resume any pending download tasks when the user brings the app back to the foreground.
@@ -264,6 +280,7 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
         // Defer non-critical cold-start housekeeping so it never competes with first-frame DataStore/Room reads.
         appScope.launch(Dispatchers.IO) {
             delay(DEFERRED_INIT_DELAY_MS)
+            runCatching { get<app.yomu.feature.settings.AppUpdates>().cleanupStaleApks() }
             runCatching { get<app.yomu.data.dictionary.DictionaryRepository>().removeUnfinished(processStartMs) }
             runCatching { get<app.yomu.data.download.DownloadRepository>().sweepStaleTempOnColdStart(processStartMs) }
             runCatching {
@@ -323,7 +340,7 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
         appScope.launch(Dispatchers.IO) {
             delay(DEFERRED_INIT_DELAY_MS)
             runCatching { settings.migrateContentPreference() }.onFailure { Timber.w(it, "Content preference migration failed") }
-            runCatching { get<WorkScheduler>().scheduleAll() }.onFailure { Timber.w(it, "Scheduling background work failed") }
+            runCatching { get<WorkScheduler>().scheduleAll(updateExisting = false) }.onFailure { Timber.w(it, "Scheduling background work failed") }
             if (!BuildConfig.DEBUG && settings.verboseLogging.flow.first()) Timber.plant(Timber.DebugTree())
         }
         // One client serves search, downloads, covers and the connection probe; the User-Agent it sends follows the
@@ -373,16 +390,25 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
                     }
             }.onFailure { Timber.w(it, "Hub cache invalidation watcher failed") }
         }
-        // Covers of the online shelf are fetched once the first screen has settled, so a later entry loads them from
-        // the device (and they are there offline). Hidden covers are not fetched at all.
-        appScope.launch {
-            delay(COVER_WARMUP_DELAY_MS)
-            runCatching {
-                if (DataSaver.active || DataSaver.blockCovers || monitor.isMetered) return@runCatching
-                val covers = favoriteCovers.await()
-                if (settings.hideCovers.flow.first()) return@runCatching
-                CoverCache.warm(this@YomuApp, covers)
-            }.onFailure { Timber.w(it, "Warming covers failed") }
+        // Warm up the Chromium WebView provider once on main-looper idle only when the user actually has books
+        // in the library (avoiding ~40-70 MB Chromium PSS on empty/fresh installs; details screens also trigger warmup).
+        if (!safeMode) {
+            appScope.launch(Dispatchers.IO) {
+                delay(WEBVIEW_WARMUP_DELAY_MS)
+                val hasBooks = runCatching { get<app.yomu.data.repository.BookRepositoryImpl>().observeCount().first() > 0 }.getOrDefault(false)
+                if (hasBooks) app.yomu.core.ui.components.WebViewWarmup.schedule(this@YomuApp)
+            }
+            // Covers of the online shelf are fetched once the first screen has settled, so a later entry loads them from
+            // the device (and they are there offline). Hidden covers are not fetched at all.
+            appScope.launch {
+                delay(COVER_WARMUP_DELAY_MS)
+                runCatching {
+                    if (DataSaver.active || DataSaver.blockCovers || monitor.isMetered) return@runCatching
+                    val covers = favoriteCovers.await()
+                    if (settings.hideCovers.flow.first()) return@runCatching
+                    CoverCache.warm(this@YomuApp, covers)
+                }.onFailure { Timber.w(it, "Warming covers failed") }
+            }
         }
     }
 
@@ -439,9 +465,14 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        // The app went to the background (or memory is low): store the traffic counters and release idle native OCR models.
+        // The app went to the background (or memory is low): store the traffic counters and release caches/native models.
         TrafficMeter.flush()
+        if (level >= TRIM_MEMORY_UI_HIDDEN) {
+            app.yomu.core.ui.components.clearCoverColorCache()
+            app.yomu.core.ui.components.CoverAspectCache.clear()
+        }
         if (level >= TRIM_MEMORY_BACKGROUND) {
+            runCatching { SingletonImageLoader.get(this).memoryCache?.clear() }
             runCatching { get<app.yomu.data.ocr.OcrService>().close() }
         }
     }
@@ -498,6 +529,7 @@ private fun warmUpRobolectricNativeGraphics() {
 
 /** The first screen composes first; fetching every shelf cover at the same moment would only compete with it. */
 private const val COVER_WARMUP_DELAY_MS = 3_000L
+private const val WEBVIEW_WARMUP_DELAY_MS = 1_800L
 
 /** With covers blocked by Data Saver, images from the internet come only from the cache; also counts cache hits. */
 private object CoverTrafficInterceptor : Interceptor {

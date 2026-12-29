@@ -34,6 +34,7 @@ internal class GlassSurfaceBlend {
         if (area.isEmpty) return
         setCapsule("a", first, firstRest)
         setCapsule("b", second, secondRest)
+        shader.setFloatUniform("material", 0f, 0f, 0f)
         shader.setColorUniform("inkA", firstColor.toArgb())
         shader.setColorUniform("inkB", secondColor.toArgb())
         shader.setFloatUniform("reach", reach)
@@ -110,7 +111,10 @@ internal class GlassSurfaceBlend {
         shader.setFloatUniform(name + "Radius", r * box.width / rest.width, r * box.height / rest.height)
     }
 
-    private companion object {
+    internal companion object {
+        /** Shared per-process instance on the UI thread so AGSL RuntimeShader compiles once instead of per button. */
+        val shared: GlassSurfaceBlend by lazy { GlassSurfaceBlend() }
+
         const val SURFACE = """
             uniform float4 a, b, c;
             uniform float extraWidth;

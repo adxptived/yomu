@@ -187,7 +187,7 @@ fun FloatingNavBar(
         val tint = palette.dockTint.copy(alpha = palette.dockTint.alpha * incognitoLevel)
         val dock = rememberGlassMaterial(group, glass, tint)
         val action = rememberGlassMaterial(group, glass)
-        if (group != null) Spacer(Modifier.matchParentSize().joinedGlass(group, glass))
+        if (group != null) JoinedGlassOverlay(group, glass, Modifier.matchParentSize())
         val compact = resume != null && maxWidth < 368.dp
         val margin = FloatingNavBarDefaults.sideMargin(maxWidth, resume != null)
         Row(
