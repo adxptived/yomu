@@ -1,0 +1,488 @@
+<!doctype html>
+<html lang="en" data-type="software">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="page-type" content="software">
+  <meta name="site-kind" content="software">
+  <title>Yomu — Open-source Android Reader for Books, Manga, Light Novels & Audiobooks</title>
+  <meta name="description" content="Yomu is a free, open-source (Apache-2.0) Android reader for EPUB, PDF, FB2, MOBI, DOCX, manga, light novels, and audiobooks with offline dictionaries, manga OCR, Mihon/LNReader extensions, and Audiobookshelf sync.">
+  <meta name="keywords" content="Yomu, Yomu Android, Yomu GitHub, open source ebook reader Android, manga reader Android, Mihon extensions, LNReader plugins, Audiobookshelf Android client, offline dictionary reader, EPUB PDF reader">
+  <meta name="theme-color" content="#0B0B0E">
+  <link rel="canonical" href="https://adxptived.github.io/yomu/">
+  <link rel="icon" type="image/png" href="assets/icon.png">
+
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://adxptived.github.io/yomu/">
+  <meta property="og:title" content="Yomu — Open-source Android Reader for Books, Manga & Audiobooks">
+  <meta property="og:description" content="Books, manga, light novels, audiobooks, offline dictionaries, and manga OCR in one free open-source Material 3 Android app.">
+  <meta property="og:image" content="https://adxptived.github.io/yomu/assets/icon.png">
+
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="Yomu — Open-source Android Reader">
+  <meta name="twitter:description" content="Books, manga, light novels, audiobooks, offline dictionaries & Audiobookshelf sync in one open-source Android app.">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Yomu",
+    "alternateName": "Yomu Reader",
+    "operatingSystem": "Android 8.0+",
+    "applicationCategory": "ReferenceApplication",
+    "license": "https://www.apache.org/licenses/LICENSE-2.0",
+    "url": "https://adxptived.github.io/yomu/",
+    "downloadUrl": "https://github.com/adxptived/yomu/releases/latest",
+    "codeRepository": "https://github.com/adxptived/yomu",
+    "softwareVersion": "3.0.5",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    },
+    "description": "Free, open-source Android reader for books (EPUB, PDF, FB2, MOBI, DOCX), manga, light novels, and audiobooks with offline dictionaries, manga OCR, Mihon/LNReader plugin support, and Audiobookshelf two-way sync."
+  }
+  </script>
+
+  <style>
+    :root {
+      --bg: #0b0b0e;
+      --surface: #141419;
+      --surface-hover: #1a1a22;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.14);
+      --text: #f3f3f7;
+      --muted: #a1a1b2;
+      --accent: #a78bfa;
+      --accent-soft: rgba(167, 139, 250, 0.14);
+      --max-w: 1120px;
+      --radius: 16px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, "Helvetica Neue", Arial, sans-serif;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: inherit; text-decoration: none; }
+
+    .container {
+      width: 100%;
+      max-width: var(--max-w);
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Header */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(11, 11, 14, 0.82);
+      backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav {
+      height: 64px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 18px;
+      letter-spacing: -0.02em;
+    }
+    .brand img {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+    }
+    .brand span.jp {
+      color: var(--muted);
+      font-weight: 500;
+      font-size: 14px;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 22px;
+      font-size: 14px;
+      color: var(--muted);
+    }
+    .nav-links a:hover { color: var(--text); }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 12px 20px;
+      border-radius: 12px;
+      font-weight: 600;
+      font-size: 15px;
+      border: 1px solid transparent;
+      transition: transform 0.14s ease, background 0.14s ease, border-color 0.14s ease;
+    }
+    .btn:hover { transform: translateY(-1px); }
+    .btn:active { transform: translateY(0); }
+    .btn-primary {
+      background: var(--accent);
+      color: #0b0b0e;
+    }
+    .btn-primary:hover { background: #b8a1fc; }
+    .btn-secondary {
+      background: var(--surface);
+      color: var(--text);
+      border-color: var(--border-strong);
+    }
+    .btn-secondary:hover { background: var(--surface-hover); }
+
+    /* Hero */
+    .hero {
+      padding: 72px 0 80px;
+      background: radial-gradient(760px 420px at 78% 42%, rgba(167, 139, 250, 0.11), transparent 70%);
+    }
+    .hero-grid {
+      display: grid;
+      grid-template-columns: 1.08fr 0.92fr;
+      gap: 48px;
+      align-items: center;
+    }
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--accent);
+      background: var(--accent-soft);
+      border: 1px solid rgba(167, 139, 250, 0.28);
+      padding: 6px 12px;
+      border-radius: 999px;
+      margin-bottom: 20px;
+    }
+    h1 {
+      font-size: clamp(34px, 4.6vw, 52px);
+      line-height: 1.08;
+      letter-spacing: -0.03em;
+      margin-bottom: 18px;
+    }
+    .hero-lead {
+      font-size: 17px;
+      color: var(--muted);
+      max-width: 540px;
+      margin-bottom: 28px;
+    }
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .meta-note {
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .hero-screens {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      align-items: start;
+    }
+    .hero-screens img {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 22px;
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 24px 48px rgba(0, 0, 0, 0.55);
+      transition: transform 0.22s ease;
+    }
+    .hero-screens img:nth-child(2) {
+      margin-top: 28px;
+    }
+    .hero-screens img:hover {
+      transform: translateY(-3px);
+    }
+
+    /* Sections */
+    section.block {
+      padding: 72px 0;
+      border-top: 1px solid var(--border);
+    }
+    .section-head {
+      max-width: 640px;
+      margin-bottom: 36px;
+    }
+    h2 {
+      font-size: clamp(26px, 3.2vw, 34px);
+      letter-spacing: -0.025em;
+      line-height: 1.15;
+      margin-bottom: 10px;
+    }
+    .section-head p {
+      color: var(--muted);
+      font-size: 16px;
+    }
+
+    /* Features grid */
+    .features {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px;
+      transition: border-color 0.16s ease, transform 0.16s ease;
+    }
+    .card:hover {
+      border-color: var(--border-strong);
+      transform: translateY(-2px);
+    }
+    .card h3 {
+      font-size: 17px;
+      margin-bottom: 8px;
+      letter-spacing: -0.01em;
+    }
+    .card p {
+      font-size: 14px;
+      color: var(--muted);
+    }
+
+    /* Gallery */
+    .gallery {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 18px;
+    }
+    .gallery img {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 20px;
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 18px 36px rgba(0, 0, 0, 0.45);
+      transition: transform 0.2s ease;
+    }
+    .gallery img:hover {
+      transform: translateY(-3px);
+    }
+
+    /* Install / Links */
+    .install-grid {
+      display: grid;
+      grid-template-columns: 1.2fr 0.8fr;
+      gap: 20px;
+    }
+    .install-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 26px;
+    }
+    .install-box h3 {
+      font-size: 18px;
+      margin-bottom: 10px;
+    }
+    .install-box p {
+      font-size: 14px;
+      color: var(--muted);
+      margin-bottom: 18px;
+    }
+    .guide-list {
+      list-style: none;
+      display: grid;
+      gap: 10px;
+      font-size: 14px;
+    }
+    .guide-list a {
+      color: var(--text);
+      display: flex;
+      justify-content: space-between;
+      padding: 10px 12px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      transition: border-color 0.14s ease, background 0.14s ease;
+    }
+    .guide-list a:hover {
+      border-color: var(--border-strong);
+      background: rgba(255, 255, 255, 0.05);
+    }
+    .guide-list span { color: var(--muted); }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 32px 0;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .footer-links {
+      display: flex;
+      gap: 18px;
+    }
+    .footer-links a:hover { color: var(--text); }
+
+    @media (max-width: 960px) {
+      .hero-grid, .install-grid { grid-template-columns: 1fr; }
+      .features { grid-template-columns: repeat(2, 1fr); }
+      .gallery { grid-template-columns: repeat(2, 1fr); }
+      .hero { padding: 48px 0 56px; }
+    }
+    @media (max-width: 600px) {
+      .nav-links { display: none; }
+      .features { grid-template-columns: 1fr; }
+      .hero-screens img:nth-child(2) { margin-top: 14px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <a class="brand" href="#top">
+        <img src="assets/icon.png" alt="Yomu icon" width="30" height="30">
+        Yomu <span class="jp">読む</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#features">Features</a>
+        <a href="#screens">Screenshots</a>
+        <a href="#download">Download</a>
+        <a href="https://github.com/adxptived/yomu" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <div class="eyebrow">Open source · Apache-2.0 · Android 8.0+</div>
+          <h1>Books, manga, light novels &amp; audiobooks in one Android app.</h1>
+          <p class="hero-lead">
+            Yomu is a local-first Material 3 reader built with Kotlin and Jetpack Compose. Read EPUB and PDF books, browse Mihon and LNReader sources, look up words offline, translate manga speech bubbles, and sync with Audiobookshelf — with no ads and no accounts.
+          </p>
+          <div class="cta-row">
+            <a class="btn btn-primary" href="https://github.com/adxptived/yomu/releases/latest">Download APK</a>
+            <a class="btn btn-secondary" href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/adxptived/yomu">Get on Obtainium</a>
+            <a class="btn btn-secondary" href="https://github.com/adxptived/yomu">Source on GitHub</a>
+          </div>
+          <p class="meta-note">Free · No ads · No telemetry · Import Mihon (.tachibk) &amp; Kotatsu backups directly</p>
+        </div>
+
+        <div class="hero-screens">
+          <img src="assets/library.png" alt="Yomu library screen" loading="eager">
+          <img src="assets/manga.png" alt="Yomu manga reader screen" loading="eager">
+        </div>
+      </div>
+    </section>
+
+    <section class="block" id="features">
+      <div class="container">
+        <div class="section-head">
+          <h2>Everything for reading and listening, without juggling five apps</h2>
+          <p>Designed around local files, open protocols, and extensions you already use.</p>
+        </div>
+
+        <div class="features">
+          <article class="card">
+            <h3>Books &amp; documents</h3>
+            <p>EPUB with whole-book pagination, PDF with margin crop, multi-column text reflow and in-file highlights, plus FB2, MOBI/AZW3, DOCX (A4 print layout), TXT, HTML, TTS read-aloud, and an E-ink preset.</p>
+          </article>
+          <article class="card">
+            <h3>Manga &amp; light novels</h3>
+            <p>Webtoon, RTL, LTR, and dual-page spread modes. Supports Mihon/Tachiyomi extension repos (lib 1.4 &amp; 1.6), sandboxed LNReader JS plugins, OPDS (Calibre/Kavita/Komga), and direct Mihon &amp; Kotatsu backup imports.</p>
+          </article>
+          <article class="card">
+            <h3>Dictionaries, OCR &amp; Anki</h3>
+            <p>Tap any word for offline StarDict, DSL, JMdict, and Wiktionary definitions. Long-press manga pages for speech-bubble OCR translation, generate bilingual EPUBs, and export flashcards with context to Anki.</p>
+          </article>
+          <article class="card">
+            <h3>Audiobooks &amp; podcasts</h3>
+            <p>Two-way Audiobookshelf sync, direct streaming, RSS podcasts, YouTube audio, ReplayGain, silence skip, adaptive rewind, and offline downloads. Link a text edition to an audiobook to switch seamlessly.</p>
+          </article>
+          <article class="card">
+            <h3>Offline downloads &amp; trackers</h3>
+            <p>Background chapter and audiobook download queue with auto-download, download-ahead, CBZ packing, and Wi-Fi-only mode. Automatic progress tracking for AniList, MyAnimeList, Shikimori, Kitsu, and MangaUpdates.</p>
+          </article>
+          <article class="card">
+            <h3>Sync &amp; built-in editor</h3>
+            <p>Sync reading progress, highlights, notes, words, and files over WebDAV, a private GitHub repo, Dropbox, OneDrive, or Syncthing. Edit EPUB chapters, metadata, covers, and manga archives right on your phone.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="block" id="screens">
+      <div class="container">
+        <div class="section-head">
+          <h2>Clean Material 3 interface</h2>
+          <p>Dark, light, sepia, pure black AMOLED, and Material You dynamic colors.</p>
+        </div>
+
+        <div class="gallery">
+          <img src="assets/discover.png" alt="Yomu discover and catalog screen" loading="lazy">
+          <img src="assets/dictionary.png" alt="Yomu offline dictionary and review screen" loading="lazy">
+          <img src="assets/details.png" alt="Yomu title details and tracking screen" loading="lazy">
+          <img src="assets/journal.png" alt="Yomu reading activity and statistics screen" loading="lazy">
+        </div>
+      </div>
+    </section>
+
+    <section class="block" id="download">
+      <div class="container install-grid">
+        <div class="install-box">
+          <h3>Install Yomu on Android</h3>
+          <p>Download the latest signed APK directly from GitHub Releases (arm64-v8a or x86_64, verified with SHA256SUMS.txt), or add Yomu to Obtainium for automatic updates.</p>
+          <div class="cta-row">
+            <a class="btn btn-primary" href="https://github.com/adxptived/yomu/releases/latest">Latest Release (APK)</a>
+            <a class="btn btn-secondary" href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/adxptived/yomu">Install via Obtainium</a>
+          </div>
+          <p class="meta-note">Yomu hosts no content and is not affiliated with any external source or extension.</p>
+        </div>
+
+        <div class="install-box">
+          <h3>Guides &amp; documentation</h3>
+          <ul class="guide-list">
+            <li><a href="https://github.com/adxptived/yomu/blob/main/guide/USER_GUIDE.md">User Guide <span>EN / RU →</span></a></li>
+            <li><a href="https://github.com/adxptived/yomu/blob/main/guide/EXTENSIONS.md">Extensions &amp; Sources <span>EN / RU →</span></a></li>
+            <li><a href="https://github.com/adxptived/yomu/blob/main/guide/TRACKING.md">Trackers Setup <span>EN / RU →</span></a></li>
+            <li><a href="https://github.com/adxptived/yomu/blob/main/guide/PRIVACY.md">Privacy Policy <span>EN / RU →</span></a></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <div>Yomu · Licensed under Apache-2.0</div>
+      <div class="footer-links">
+        <a href="https://github.com/adxptived/yomu">GitHub</a>
+        <a href="https://github.com/adxptived/yomu/releases">Releases</a>
+        <a href="https://github.com/adxptived/yomu/issues">Issues</a>
+        <a href="https://github.com/adxptived/yomu/blob/main/README.ru.md">Русский</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
