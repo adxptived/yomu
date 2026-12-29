@@ -226,7 +226,7 @@ jobs:
           target: google_apis
           force-avd-creation: false
           emulator-port: 5554
-          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -feature -Vulkan -memory 3072 -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-snapshot -no-window -gpu ${{ matrix.api == 36 && 'guest' || 'swiftshader_indirect' }} -memory 3072 -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: python3 .github/tools/audit/emulator_smoke.py emulator-5554 smoke --release-apk dist/*-x86_64.apk --api ${{ matrix.api }}
       - uses: actions/upload-artifact@v7
