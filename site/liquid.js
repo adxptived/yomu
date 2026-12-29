@@ -11,7 +11,7 @@ const hero = document.querySelector('.hero')
 let pointerY = .5
 let pressure = 0
 // A single pointer listener drives both static and dynamically added controls.
-const controlSelector = '.git,.btn,.outline,.picker button,nav a,.jump a,.package,.viewer button'
+const controlSelector = '.git,.btn,.outline,.picker button,nav a,.jump a,.package,.stat,.viewer button'
 let activeControl
 let releaseTimer
 
@@ -93,7 +93,7 @@ if ('IntersectionObserver' in window) {
       if (!reduced.matches) entry.target.classList.add('arrive')
     }
   })
-  document.querySelectorAll('.tour, .strip, .split, .list section').forEach(section => sections.observe(section))
+  document.querySelectorAll('.tour, .strip, .split, .stats, .list section').forEach(section => sections.observe(section))
 }
 
 
