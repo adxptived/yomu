@@ -1,9 +1,6 @@
-<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url>
-    <loc>https://adxptived.github.io/yomu/</loc>
-    <lastmod>2026-12-29</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>1.0</priority>
-  </url>
+  <url><loc>https://adxptived.github.io/yomu/</loc></url>
+  <url><loc>https://adxptived.github.io/yomu/features.html</loc></url>
+  <url><loc>https://adxptived.github.io/yomu/guides.html</loc></url>
+  <url><loc>https://adxptived.github.io/yomu/download.html</loc></url>
 </urlset>
