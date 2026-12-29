@@ -1,4 +1,5 @@
-* { box-sizing:border-box }
+* { box-sizing:border-box; -webkit-tap-highlight-color:transparent }
+nav a,.picker button,.git,.outline,.btn,.jump a,.package,.viewer button,.shot figcaption { user-select:none; -webkit-user-select:none; touch-action:manipulation }
 :root {
   color-scheme:dark;
   --paper:#100f17;
