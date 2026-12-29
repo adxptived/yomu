@@ -7,13 +7,14 @@ plugins {
     alias(libs.plugins.roborazzi)
 }
 
-val releaseKeystore: String? = System.getenv("YOMU_KEYSTORE_PATH")
+val releaseKeystore: String? = providers.environmentVariable("YOMU_KEYSTORE_PATH").orNull
 
 // "-nightly.42", "-beta.1": appended to versionName by the GitHub workflows (-Pyomu.versionSuffix=…), see docs/RELEASING.md.
 val versionSuffix: String? = providers.gradleProperty("yomu.versionSuffix").orNull?.trim()?.takeIf { it.isNotEmpty() }
 // OAuth client ids of the tracking services (2.0.0, docs/TRACKING.md): -PYOMU_ANILIST_CLIENT_ID=… or the environment
 // variable of the same name. Empty = the user enters their own in Settings → Tracking.
-fun trackerKey(name: String): String = (providers.gradleProperty(name).orNull ?: System.getenv(name)).orEmpty().trim().replace("\"", "")
+fun trackerKey(name: String): String =
+    (providers.gradleProperty(name).orNull ?: providers.environmentVariable(name).orNull).orEmpty().trim().replace("\"", "")
 // gradle/debug.keystore (password "android"): the shared key of debug builds, see signingConfigs.
 val sharedDebugKey: File? = rootProject.file("gradle/debug.keystore").takeIf { it.isFile }
 
@@ -51,9 +52,9 @@ android {
         create("release") {
             if (releaseKeystore != null) {
                 storeFile = file(releaseKeystore)
-                storePassword = System.getenv("YOMU_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("YOMU_KEY_ALIAS")
-                keyPassword = System.getenv("YOMU_KEY_PASSWORD")
+                storePassword = providers.environmentVariable("YOMU_KEYSTORE_PASSWORD").orNull
+                keyAlias = providers.environmentVariable("YOMU_KEY_ALIAS").orNull
+                keyPassword = providers.environmentVariable("YOMU_KEY_PASSWORD").orNull
             }
         }
     }
@@ -123,7 +124,7 @@ tasks.configureEach {
 
 tasks.withType<Test>().configureEach {
     maxHeapSize = "2048m"
-    forkEvery = 10L
+    forkEvery = 30L
     systemProperty("robolectric.logging", "stdout")
     jvmArgs(
         "--add-opens=java.base/java.lang=ALL-UNNAMED",
