@@ -66,6 +66,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.yomu.core.common.ScreenErrors
 import app.yomu.core.common.TimeFormat
+import app.yomu.core.common.UiState
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.ui.R as CoreR
 import app.yomu.core.ui.components.ActionIcons
@@ -79,6 +80,7 @@ import app.yomu.core.ui.components.RadialAction
 import app.yomu.core.ui.components.RadialMenu
 import app.yomu.core.ui.components.SearchableBarTitle
 import app.yomu.core.ui.components.SkeletonList
+import app.yomu.core.ui.components.StateContent
 import app.yomu.core.ui.components.SwipeAction
 import app.yomu.core.ui.components.SwipeActionsBox
 import app.yomu.core.ui.components.TopBarTitle
@@ -353,104 +355,107 @@ fun HistoryPane(
         )
     }
 
-    Column(modifier.fillMaxSize().radialHost(wheel)) {
-        var typeFilter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("all") }
-        val rawList = days
-        val list = remember(rawList, typeFilter) {
-            when (typeFilter) {
-                "audio" -> rawList?.mapNotNull { d -> d.items.filter { it.isAudio }.takeIf { it.isNotEmpty() }?.let { d.copy(items = it) } }
-                "books" -> rawList?.mapNotNull { d -> d.items.filter { !it.isAudio && it.bookId != null }.takeIf { it.isNotEmpty() }?.let { d.copy(items = it) } }
-                "manga" -> rawList?.mapNotNull { d -> d.items.filter { !it.isAudio && it.catalogItemId != null }.takeIf { it.isNotEmpty() }?.let { d.copy(items = it) } }
-                else -> rawList
-            }
-        }
-        if (!rawList.isNullOrEmpty()) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState(), overscrollEffect = null)
-                    .padding(horizontal = Dimens.l, vertical = Dimens.xs)
-                    .padding(top = topInset),
-                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                listOf(
-                    Triple("all", stringResource(CoreR.string.pages_filter_all), Icons.Outlined.GridView),
-                    Triple("books", stringResource(CoreR.string.history_filter_books), Icons.AutoMirrored.Outlined.MenuBook),
-                    Triple("manga", stringResource(CoreR.string.history_filter_manga), Icons.Outlined.AutoStories),
-                    Triple("audio", stringResource(CoreR.string.history_filter_audio), Icons.Outlined.Headphones),
-                ).forEach { (key, label, icon) ->
-                    YomuFilterChip(
-                        selected = typeFilter == key,
-                        onClick = { typeFilter = key },
-                        leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                        label = { Text(label) },
-                    )
+    StateContent(
+        state = days?.let { UiState.Data(it) } ?: UiState.Loading,
+        loading = { SkeletonList(modifier.padding(top = topInset)) },
+    ) { rawList ->
+        Column(modifier.fillMaxSize().radialHost(wheel)) {
+            var typeFilter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("all") }
+            val list = remember(rawList, typeFilter) {
+                when (typeFilter) {
+                    "audio" -> rawList.mapNotNull { d -> d.items.filter { it.isAudio }.takeIf { it.isNotEmpty() }?.let { d.copy(items = it) } }
+                    "books" -> rawList.mapNotNull { d -> d.items.filter { !it.isAudio && it.bookId != null }.takeIf { it.isNotEmpty() }?.let { d.copy(items = it) } }
+                    "manga" -> rawList.mapNotNull { d -> d.items.filter { !it.isAudio && it.catalogItemId != null }.takeIf { it.isNotEmpty() }?.let { d.copy(items = it) } }
+                    else -> rawList
                 }
             }
-        }
-        val listContentTop = if (rawList.isNullOrEmpty()) topInset else 0.dp
-        when {
-            list == null -> SkeletonList(Modifier.padding(top = listContentTop))
-            list.isEmpty() && query.isBlank() && typeFilter == "all" -> EmptyState(
-                title = stringResource(R.string.history_empty_title),
-                message = stringResource(R.string.history_empty_text),
-                icon = Icons.Outlined.History,
-                modifier = Modifier.padding(top = listContentTop),
-            )
-            list.isEmpty() -> EmptyState(
-                title = stringResource(R.string.history_nothing_found),
-                icon = ActionIcons.Search,
-                actionLabel = stringResource(R.string.library_clear_search),
-                onAction = {
-                    viewModel.query.value = ""
-                    typeFilter = "all"
-                },
-                modifier = Modifier.padding(top = listContentTop),
-            )
-            else -> Box(Modifier.fillMaxSize()) {
-                LazyColumn(
-                    Modifier.fillMaxSize(),
-                    state = listState,
-                    contentPadding = PaddingValues(top = listContentTop, bottom = navBarBottomPadding(Dimens.xl)),
+            if (rawList.isNotEmpty()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState(), overscrollEffect = null)
+                        .padding(horizontal = Dimens.l, vertical = Dimens.xs)
+                        .padding(top = topInset),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (showToday) {
-                        today?.takeIf { query.isBlank() }?.let { t ->
-                            item(key = "today") { TodayCard(t, onOpenStats) }
-                        }
+                    listOf(
+                        Triple("all", stringResource(CoreR.string.pages_filter_all), Icons.Outlined.GridView),
+                        Triple("books", stringResource(CoreR.string.history_filter_books), Icons.AutoMirrored.Outlined.MenuBook),
+                        Triple("manga", stringResource(CoreR.string.history_filter_manga), Icons.Outlined.AutoStories),
+                        Triple("audio", stringResource(CoreR.string.history_filter_audio), Icons.Outlined.Headphones),
+                    ).forEach { (key, label, icon) ->
+                        YomuFilterChip(
+                            selected = typeFilter == key,
+                            onClick = { typeFilter = key },
+                            leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            label = { Text(label) },
+                        )
                     }
-                    list.forEach { day ->
-                        stickyHeader(key = "d:${day.day}") { DayHeader(day) }
-                        items(day.items, key = { it.key }) { item ->
-                            val remove: () -> Unit = {
-                                viewModel.remove(item)
-                                scope.launch {
-                                    snackbar.currentSnackbarData?.dismiss()
-                                    snackbar.showSnackbar(resources.getString(R.string.history_removed, item.title))
+                }
+            }
+            val listContentTop = if (rawList.isEmpty()) topInset else 0.dp
+            when {
+                list.isEmpty() && query.isBlank() && typeFilter == "all" -> EmptyState(
+                    title = stringResource(R.string.history_empty_title),
+                    message = stringResource(R.string.history_empty_text),
+                    icon = Icons.Outlined.History,
+                    modifier = Modifier.padding(top = listContentTop),
+                )
+                list.isEmpty() -> EmptyState(
+                    title = stringResource(R.string.history_nothing_found),
+                    icon = ActionIcons.Search,
+                    actionLabel = stringResource(R.string.library_clear_search),
+                    onAction = {
+                        viewModel.query.value = ""
+                        typeFilter = "all"
+                    },
+                    modifier = Modifier.padding(top = listContentTop),
+                )
+                else -> Box(Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        Modifier.fillMaxSize(),
+                        state = listState,
+                        contentPadding = PaddingValues(top = listContentTop, bottom = navBarBottomPadding(Dimens.xl)),
+                    ) {
+                        if (showToday) {
+                            today?.takeIf { query.isBlank() }?.let { t ->
+                                item(key = "today") { TodayCard(t, onOpenStats) }
+                            }
+                        }
+                        list.forEach { day ->
+                            stickyHeader(key = "d:${day.day}") { DayHeader(day) }
+                            items(day.items, key = { it.key }) { item ->
+                                val remove: () -> Unit = {
+                                    viewModel.remove(item)
+                                    scope.launch {
+                                        snackbar.currentSnackbarData?.dismiss()
+                                        snackbar.showSnackbar(resources.getString(R.string.history_removed, item.title))
+                                    }
+                                }
+                                SwipeActionsBox(
+                                    modifier = motionItem(),
+                                    end = SwipeAction.destructive(stringResource(R.string.history_remove), remove),
+                                ) {
+                                    HistoryRow(
+                                        item = item,
+                                        timeFormat = timeFormat,
+                                        onOpen = { open(item) },
+                                        onDetails = { details(item) },
+                                        onRemove = remove,
+                                        onLongClick = { openWheel(item, remove) },
+                                    )
                                 }
                             }
-                            SwipeActionsBox(
-                                modifier = motionItem(),
-                                end = SwipeAction.destructive(stringResource(R.string.history_remove), remove),
-                            ) {
-                                HistoryRow(
-                                    item = item,
-                                    timeFormat = timeFormat,
-                                    onOpen = { open(item) },
-                                    onDetails = { details(item) },
-                                    onRemove = remove,
-                                    onLongClick = { openWheel(item, remove) },
-                                )
-                            }
                         }
                     }
+                    app.yomu.core.ui.components.FastScroller(
+                        target = listState.asFastScrollTarget(),
+                        contentDescription = stringResource(R.string.history_search),
+                        modifier = Modifier.align(Alignment.CenterEnd).padding(top = listContentTop, bottom = navBarBottomPadding(Dimens.xl)),
+                        label = { null },
+                    )
                 }
-                app.yomu.core.ui.components.FastScroller(
-                    target = listState.asFastScrollTarget(),
-                    contentDescription = stringResource(R.string.history_search),
-                    modifier = Modifier.align(Alignment.CenterEnd).padding(top = listContentTop, bottom = navBarBottomPadding(Dimens.xl)),
-                    label = { null },
-                )
             }
         }
     }

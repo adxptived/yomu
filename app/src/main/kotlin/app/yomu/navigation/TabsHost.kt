@@ -69,6 +69,10 @@ class TabsState(initial: TopLevel, val start: TopLevel = initial) {
 
     /** Tabs composed so far, in the order they were opened (or prepared). */
     internal val composed = mutableStateListOf(initial)
+    private var firstVisit = initial == TopLevel.LIBRARY
+
+    internal fun canPrepareActivity(shown: List<TopLevel>): Boolean =
+        firstVisit && TopLevel.HISTORY in shown && composed.singleOrNull() == TopLevel.LIBRARY
     private val reselects = androidx.compose.runtime.mutableStateMapOf<TopLevel, Int>()
 
     fun reselectVersion(tab: TopLevel): Int = reselects[tab] ?: 0
@@ -89,6 +93,7 @@ class TabsState(initial: TopLevel, val start: TopLevel = initial) {
 
     /** The tabs were disposed (a screen opened over them): when they come back, only the selected one is composed. */
     internal fun keepOnlySelected() {
+        firstVisit = false
         composed.retainAll { it == selected }
         if (composed.isEmpty()) composed += selected
     }

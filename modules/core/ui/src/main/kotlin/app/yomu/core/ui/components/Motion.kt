@@ -1,5 +1,6 @@
 package app.yomu.core.ui.components
 
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.AnimatedVisibility
@@ -190,13 +191,40 @@ internal fun repeatingMotionEnabled(): Boolean =
 /** The "Hide covers" setting: covers show only their generated placeholder (provided by the app root). */
 val LocalHideCovers = androidx.compose.runtime.compositionLocalOf { false }
 
+/** Keep just one paging list, gesture handler and shared cover per book during a layout change. */
+@Composable
+fun Modifier.layoutChangeMotion(layout: Any): Modifier {
+    val reduce = LocalReduceMotion.current
+    var settled by remember { mutableStateOf(layout) }
+    if (reduce) {
+        androidx.compose.runtime.SideEffect { settled = layout }
+        return this
+    }
+    if (layout == settled) return this
+    val phase = remember(layout) { Animatable(0f) }
+    LaunchedEffect(layout) {
+        phase.animateTo(1f, tween(YomuMotion.TAB_SWITCH_MS, easing = YomuMotion.ScreenEase))
+        settled = layout
+    }
+    return graphicsLayer {
+        val remaining = 1f - phase.value
+        alpha = 1f - 0.65f * remaining
+        scaleX = 1f - 0.018f * remaining
+        scaleY = scaleX
+    }
+}
+
+private val itemArrival = tween<Float>(YomuMotion.CONTENT_ENTER_MS, easing = YomuMotion.ScreenEase)
+private val itemMovement = tween<IntOffset>(YomuMotion.SCREEN_ENTER_MS, easing = GlassEase)
+private val itemRemoval = tween<Float>(YomuMotion.CONTENT_EXIT_MS, easing = GlassEase)
+
 /** Animates insertions, removals and moves of a list row, unless motion is reduced. */
 @Composable
-fun LazyItemScope.motionItem(): Modifier = if (LocalReduceMotion.current) Modifier else Modifier.animateItem()
+fun LazyItemScope.motionItem(): Modifier = if (LocalReduceMotion.current) Modifier else Modifier.animateItem(itemArrival, itemMovement, itemRemoval)
 
 /** Animates insertions, removals and moves of a grid cell, unless motion is reduced. */
 @Composable
-fun LazyGridItemScope.motionItem(): Modifier = if (LocalReduceMotion.current) Modifier else Modifier.animateItem()
+fun LazyGridItemScope.motionItem(): Modifier = if (LocalReduceMotion.current) Modifier else Modifier.animateItem(itemArrival, itemMovement, itemRemoval)
 
 /** [spec], or an instant change when motion is reduced. */
 @Composable

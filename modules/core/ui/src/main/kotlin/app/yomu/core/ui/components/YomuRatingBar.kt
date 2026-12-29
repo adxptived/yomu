@@ -24,7 +24,29 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
-/** Cascading wave star rating bar using [YomuStar] / [YomuStarOutline] with `65 ms` stagger per star. */
+/** Only the stars that change participate, starting at the previous score in either direction. */
+@Composable
+internal fun rememberStarPulse(star: Int, rating: Int, scrubbing: Boolean = false): androidx.compose.runtime.State<Float> {
+    val reduce = LocalReduceMotion.current
+    val scale = remember { Animatable(1f) }
+    val previous = remember { intArrayOf(rating) }
+    LaunchedEffect(rating, reduce, scrubbing) {
+        val from = previous[0]
+        previous[0] = rating
+        if (reduce || scrubbing || (star <= from) == (star <= rating)) {
+            scale.snapTo(1f)
+            return@LaunchedEffect
+        }
+        val adding = rating > from
+        val order = if (adding) star - from - 1 else from - star
+        delay(order.coerceIn(0, 5) * 38L)
+        scale.animateTo(if (adding) 1.16f else 0.86f, tween(115, easing = GlassEase))
+        scale.animateTo(1f, tween(YomuMotion.CONTENT_ENTER_MS, easing = YomuMotion.ScreenEase))
+    }
+    return scale.asState()
+}
+
+
 @Composable
 fun YomuRatingBar(
     rating: Int,
@@ -35,25 +57,11 @@ fun YomuRatingBar(
     activeColor: Color = MaterialTheme.colorScheme.primary,
     inactiveColor: Color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
 ) {
-    val reduce = LocalReduceMotion.current
     val haptic = rememberHaptic()
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
         for (i in 1..maxStars) {
             val filled = i <= rating
-            val scale = remember { Animatable(1f) }
-            val previousRating = remember { intArrayOf(rating) }
-            LaunchedEffect(rating) {
-                val rising = rating > previousRating[0] && filled
-                previousRating[0] = rating
-                if (reduce || !rising) {
-                    scale.snapTo(1f)
-                    return@LaunchedEffect
-                }
-                delay((i - 1) * 65L)
-                scale.snapTo(0.75f)
-                scale.animateTo(1.16f, tween(180, easing = YomuMotion.IconEase))
-                scale.animateTo(1f, tween(300, easing = YomuMotion.IconEase))
-            }
+            val scale = rememberStarPulse(i, rating)
             val interaction = remember { MutableInteractionSource() }
             Box(
                 Modifier

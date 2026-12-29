@@ -329,10 +329,10 @@ fun RadialMenu(
     LaunchedEffect(state.active) { if (state.active != null) haptic.tick() }
     val reduce = LocalReduceMotion.current
     val scope = rememberCoroutineScope()
-    val progress = remember { Animatable(0f) }
+    val progress = remember { Animatable(if (reduce) 1f else 0f) }
     var closing by remember { mutableStateOf(false) }
     LaunchedEffect(reduce) {
-        if (reduce) progress.snapTo(1f) else progress.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 580f))
+        if (reduce) progress.snapTo(1f) else progress.animateTo(1f, tween(YomuMotion.MENU_OPEN_MS, easing = YomuMotion.ScreenEase))
     }
     val colors = MaterialTheme.colorScheme
     val over = state.active?.let(ringActions::getOrNull)
@@ -378,7 +378,7 @@ fun RadialMenu(
             return
         }
         scope.launch {
-            progress.animateTo(0f, tween(110))
+            progress.animateTo(0f, tween(YomuMotion.MENU_CLOSE_MS, easing = GlassEase))
             after()
         }
     }

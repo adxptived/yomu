@@ -333,6 +333,8 @@ private fun buildDiagnosticDetails(error: Throwable, appError: AppError, details
         if (diag?.extensionPkg != null) appendLine("Extension: ${diag.extensionPkg}")
         AppError.networkSummaryProvider?.invoke()?.takeIf { it.isNotBlank() }?.let { appendLine("Network: $it") }
         ErrorLog.currentVersion()?.let { appendLine("Version: $it") }
+        appendLine("Android: ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})")
+        appendLine("Device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
         appendLine("Time: $local (${now})")
         ErrorLog.currentScreen()?.let { appendLine("Screen: $it") }
         appendLine("Stage: ${ErrorLog.currentStage().code}")
@@ -414,8 +416,24 @@ fun ErrorState(
     val extraNetworkAction = (e is AppError.DnsFailure || e is AppError.ConnectionBlocked || e is AppError.SslError) &&
         globalActions.onOpenNetworkSettings != null &&
         resolvedOnSecondary !== globalActions.onOpenNetworkSettings
+    // When caller passed a generic Back action (e.g. ReaderScreen), keep contextual WebView/Extensions recovery available.
+    val extraWebViewAction = webViewUrl != null && globalActions.onOpenWebView != null &&
+        secondaryLabel != null && onSecondary != null && resolvedSecondaryLabel != stringResource(R.string.open_webview)
+    val extraExtensionsAction = (e is AppError.Incompatible || e is AppError.BadData) && globalActions.onOpenExtensions != null &&
+        secondaryLabel != null && onSecondary != null && resolvedSecondaryLabel != stringResource(R.string.error_action_extensions)
+    val isSourceError = !diag?.sourceName.isNullOrBlank() || e is AppError.Http || e is AppError.NeedsWebView ||
+        e is AppError.Incompatible || e is AppError.BadData
 
     var expanded by rememberSaveable { mutableStateOf(false) }
+    var showReportDialog by rememberSaveable { mutableStateOf(false) }
+    if (showReportDialog) {
+        IssueReportDialog(
+            kind = if (isSourceError) IssueReportKind.BROKEN_SOURCE else IssueReportKind.BUG,
+            onDismiss = { showReportDialog = false },
+            diagnosticDetails = richDetails ?: buildDiagnosticDetails(error, e, details),
+            sourceName = diag?.sourceName,
+        )
+    }
     val scroll = rememberScrollState()
     val enter = rememberStateEntrance()
     BoxWithConstraints(modifier.fillMaxSize()) {
@@ -539,11 +557,36 @@ fun ErrorState(
                         onClick = { globalActions.onOpenNetworkSettings?.invoke() },
                     )
                 }
+                if (extraWebViewAction && webViewUrl != null) {
+                    ErrorActionButton(
+                        label = stringResource(R.string.open_webview),
+                        primary = false,
+                        onClick = { globalActions.onOpenWebView?.invoke(webViewUrl) },
+                    )
+                }
+                if (extraExtensionsAction) {
+                    ErrorActionButton(
+                        label = stringResource(R.string.error_action_extensions),
+                        primary = false,
+                        onClick = { globalActions.onOpenExtensions?.invoke() },
+                    )
+                }
+            }
+            FlowRow(
+                Modifier.padding(top = Dimens.s),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.xs, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+            ) {
+                YomuTextButton(onClick = { showReportDialog = true }) {
+                    Text(stringResource(if (isSourceError) R.string.report_broken_source else R.string.report_problem))
+                }
+                if (details != null) {
+                    YomuTextButton(onClick = { expanded = !expanded }) {
+                        Text(stringResource(if (expanded) R.string.error_hide_details else R.string.error_details))
+                    }
+                }
             }
             if (details != null) {
-                YomuTextButton(onClick = { expanded = !expanded }, modifier = Modifier.padding(top = Dimens.s)) {
-                    Text(stringResource(if (expanded) R.string.error_hide_details else R.string.error_details))
-                }
                 val reduce = LocalReduceMotion.current
                 AnimatedVisibility(
                     visible = expanded,

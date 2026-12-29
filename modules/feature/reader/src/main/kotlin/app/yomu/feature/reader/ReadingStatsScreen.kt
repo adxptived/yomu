@@ -1,5 +1,6 @@
 package app.yomu.feature.reader
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -116,6 +117,8 @@ import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.YomuTextButton
 import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.glassTopBarColors
+import app.yomu.core.ui.components.LocalReduceMotion
+import app.yomu.core.ui.components.yomuTabTransition
 import app.yomu.core.ui.components.motionSpec
 import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.components.rememberHaptic
@@ -327,76 +330,16 @@ private fun StatsContent(
                 listOf(colors.primary.copy(alpha = 0.11f), Color.Transparent),
             )
             YomuCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.fillMaxWidth().background(heroWash).padding(Dimens.l)) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-                    ) {
-                        StatsSectionIcon(Icons.Outlined.BarChart, tint = colors.primary)
-                        Text(
-                            stringResource(R.string.stats_total),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = colors.onSurfaceVariant,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (period != StatsPeriod.ALL && ui.allTimeMs > s.totalMs) {
-                            StatsPill(
-                                text = "${stringResource(R.string.stats_all)} · ${duration(ui.allTimeMs)}",
-                                containerColor = colors.surfaceContainerHighest,
-                                contentColor = colors.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(Dimens.s))
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-                    ) {
-                        Text(
-                            duration(s.totalMs),
-                            style = MaterialTheme.typography.displaySmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontFeatureSettings = "tnum",
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        if (period != StatsPeriod.ALL && s.previousTotalMs > 0) {
-                            val change = ((s.totalMs - s.previousTotalMs) * 100 / s.previousTotalMs).toInt()
-                            val positive = change >= 0
-                            val tint = if (positive) colors.primary else colors.error
-                            Surface(
-                                shape = CircleShape,
-                                color = tint.copy(alpha = 0.14f),
-                                contentColor = tint,
-                            ) {
-                                Row(
-                                    Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                ) {
-                                    Icon(
-                                        if (positive) Icons.AutoMirrored.Outlined.TrendingUp else Icons.AutoMirrored.Outlined.TrendingDown,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(14.dp),
-                                    )
-                                    Text(
-                                        stringResource(if (positive) R.string.stats_more_than_before else R.string.stats_less_than_before, kotlin.math.abs(change)),
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontFeatureSettings = "tnum",
-                                        ),
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(Dimens.m))
-                    ActivityChart(s, ui.goalMinutes)
+                val reduce = LocalReduceMotion.current
+                AnimatedContent(
+                    targetState = ui,
+                    contentKey = { it.summary.period },
+                    transitionSpec = {
+                        yomuTabTransition(forward = true, rtl = false, reduceMotion = reduce, shiftPx = 0)
+                    },
+                    label = "stats-period",
+                ) { snapshot ->
+                    PeriodSummary(snapshot, heroWash)
                 }
             }
         }
@@ -595,6 +538,83 @@ private fun StatsContent(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PeriodSummary(ui: StatsUi, heroWash: Brush) {
+    val colors = MaterialTheme.colorScheme
+    val s = ui.summary
+    Column(Modifier.fillMaxWidth().background(heroWash).padding(Dimens.l)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+        ) {
+            StatsSectionIcon(Icons.Outlined.BarChart, tint = colors.primary)
+            Text(
+                stringResource(R.string.stats_total),
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            if (s.period != StatsPeriod.ALL && ui.allTimeMs > s.totalMs) {
+                StatsPill(
+                    text = "${stringResource(R.string.stats_all)} · ${duration(ui.allTimeMs)}",
+                    containerColor = colors.surfaceContainerHighest,
+                    contentColor = colors.onSurfaceVariant,
+                )
+            }
+        }
+        Spacer(Modifier.height(Dimens.s))
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+        ) {
+            Text(
+                duration(s.totalMs),
+                style = MaterialTheme.typography.displaySmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontFeatureSettings = "tnum",
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (s.period != StatsPeriod.ALL && s.previousTotalMs > 0) {
+                val change = ((s.totalMs - s.previousTotalMs) * 100 / s.previousTotalMs).toInt()
+                val positive = change >= 0
+                val tint = if (positive) colors.primary else colors.error
+                Surface(
+                    shape = CircleShape,
+                    color = tint.copy(alpha = 0.14f),
+                    contentColor = tint,
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Icon(
+                            if (positive) Icons.AutoMirrored.Outlined.TrendingUp else Icons.AutoMirrored.Outlined.TrendingDown,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            stringResource(if (positive) R.string.stats_more_than_before else R.string.stats_less_than_before, kotlin.math.abs(change)),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum",
+                            ),
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(Dimens.m))
+        ActivityChart(s, ui.goalMinutes)
     }
 }
 

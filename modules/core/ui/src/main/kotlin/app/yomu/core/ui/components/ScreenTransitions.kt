@@ -25,9 +25,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.isActive
@@ -196,7 +194,6 @@ fun <S> HierarchicalDeck(
         Box(modifier.fillMaxSize()) { content(current) }
         return
     }
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val currentKey = DeckKey(current)
     val initialDepth = remember { depthOf(current) }
     val transitionState = remember { SeekableTransitionState(currentKey) }
@@ -239,10 +236,11 @@ fun <S> HierarchicalDeck(
             val from = initialState.value
             val to = targetState.value
             val isBack = depthOf(to) < depthOf(from) || (canGoBack(from) && parentOf(from) == to)
+            // Seek the same push/pop used by NavHost, including on predictive Back.
             val transform = if (isBack) {
-                yomuPopEnter(rtl, reduceMotion = false) togetherWith yomuPopExit(rtl, reduceMotion = false)
+                yomuPopEnter(false, reduce) togetherWith yomuPopExit(false, reduce)
             } else {
-                yomuPushEnter(rtl, reduceMotion = false) togetherWith yomuPushExit(rtl, reduceMotion = false)
+                yomuPushEnter(false, reduce) togetherWith yomuPushExit(false, reduce)
             }
             transform.apply {
                 targetContentZIndex = (depthOf(to) - initialDepth).toFloat()

@@ -1,7 +1,6 @@
 package app.yomu.core.ui.components
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -102,10 +101,10 @@ fun QuickActionMenu(
     }
     val reduce = LocalReduceMotion.current
     val scope = rememberCoroutineScope()
-    val progress = remember { Animatable(0f) }
+    val progress = remember { Animatable(if (reduce) 1f else 0f) }
     var closing by remember { mutableStateOf(false) }
     LaunchedEffect(reduce) {
-        if (reduce) progress.snapTo(1f) else progress.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 520f))
+        if (reduce) progress.snapTo(1f) else progress.animateTo(1f, tween(YomuMotion.MENU_OPEN_MS, easing = YomuMotion.ScreenEase))
     }
     val dismiss by rememberUpdatedState(onDismiss)
     val chosen by rememberUpdatedState(onActionChosen)
@@ -117,7 +116,7 @@ fun QuickActionMenu(
             return
         }
         scope.launch {
-            progress.animateTo(0f, tween(110))
+            progress.animateTo(0f, tween(YomuMotion.MENU_CLOSE_MS, easing = GlassEase))
             after()
         }
     }

@@ -2,7 +2,6 @@ package app.yomu.core.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloat
@@ -272,17 +271,17 @@ fun YomuDropdownMenu(
         transitionSpec = {
             when {
                 reduce -> snap()
-                targetState -> tween(YomuMotion.MENU_OPEN_MS, easing = CubicBezierEasing(0.17f, 0.52f, 0.29f, 1f))
+                targetState -> tween(YomuMotion.MENU_OPEN_MS, easing = YomuMotion.ScreenEase)
                 else -> tween(YomuMotion.MENU_CLOSE_MS, easing = GlassEase)
             }
         },
         label = "menu-scale",
-    ) { shown -> if (shown) 1f else 0.08f }
+    ) { shown -> if (shown) 1f else 0.88f }
     val alpha by transition.animateFloat(
         transitionSpec = {
             when {
                 reduce -> snap()
-                targetState -> tween(145, easing = GlassEase)
+                targetState -> tween(YomuMotion.CONTENT_ENTER_MS, easing = YomuMotion.ScreenEase)
                 else -> tween(YomuMotion.MENU_CLOSE_MS, easing = GlassEase)
             }
         },
@@ -317,7 +316,7 @@ fun YomuDropdownMenu(
                 tonalElevation = 0.dp,
                 shadowElevation = 0.dp,
             ) {
-                val scrub = remember { MenuScrubState(compactText = true, reveal = { scale }) }
+                val scrub = remember { MenuScrubState(compactText = true, reveal = { alpha }) }
                 val scrollState = rememberScrollState()
                 val haptic = rememberHaptic()
                 val finish = Modifier.glassDropdownFinish(DropdownShape)

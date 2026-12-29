@@ -12,7 +12,21 @@
     <string name="onboarding_goal_manga">Читать мангу и комиксы</string>
     <string name="onboarding_goal_audio">Слушать аудиокниги</string>
     <string name="onboarding_goal_language">Учить язык</string>
-    <string name="onboarding_goal_switch">Выбор можно изменить в любой момент; он ничего не скрывает.</string>
+    <string name="onboarding_genres_title">Какие жанры вам нравятся?</string>
+    <string name="onboarding_genres_hint">Выберите несколько жанров для рекомендаций. Позже их можно изменить в разделе «Для вас».</string>
+    <string name="onboarding_genre_fantasy">Фэнтези</string>
+    <string name="onboarding_genre_adventure">Приключения</string>
+    <string name="onboarding_genre_romance">Романтика</string>
+    <string name="onboarding_genre_comedy">Комедия</string>
+    <string name="onboarding_genre_drama">Драма</string>
+    <string name="onboarding_genre_sci_fi">Фантастика</string>
+    <string name="onboarding_genre_action">Экшен</string>
+    <string name="onboarding_genre_mystery">Мистика</string>
+    <string name="onboarding_genre_thriller">Триллер</string>
+    <string name="onboarding_genre_historical">История</string>
+    <string name="onboarding_genre_horror">Ужасы</string>
+    <string name="onboarding_genre_slice_of_life">Повседневность</string>
+    <string name="onboarding_goal_switch">При любом выборе доступны все функции.</string>
     <string name="onboarding_manga_title">Где ваша манга?</string>
     <string name="onboarding_manga_text">Выберите папку глав или один архив CBZ/ZIP. Папки с несколькими сериями группируются в книги.</string>
     <string name="onboarding_audio_title">Где ваши аудиокниги?</string>
@@ -34,7 +48,7 @@
     <string name="onboarding_folder_hint">Этот шаг можно пропустить и позже импортировать отдельные файлы из библиотеки.</string>
     <string name="onboarding_language_title">Язык перевода</string>
     <string name="onboarding_language_text">На этот язык будут переводиться слова и фразы. Его можно поменять в настройках.</string>
-    <string name="onboarding_restore_hint">Уже пользовались Yomu? Восстановите копию — вернутся библиотека, прогресс, заметки и настройки.</string>
+    <string name="onboarding_restore_hint">Восстановите копию Yomu или перенесите библиотеку из другой читалки.</string>
     <string name="onboarding_restore_failed">Не удалось восстановить файл. Возможно, он повреждён или создан более новой версией.</string>
     <plurals name="import_result">
         <item quantity="one">Добавлена %d книга</item>
@@ -548,7 +562,9 @@
     </plurals>
     <string name="onboarding_open_catalog">Найти книгу в каталоге</string>
     <string name="cloud_login_retry">Начните вход заново из Yomu.</string>
-    <string name="onboarding_kotatsu_import">Импорт из Kotatsu</string>
+    <string name="onboarding_backup_short">Из копии</string>
+    <string name="onboarding_reader_import">Импорт</string>
+    <string name="onboarding_choose_reader">Выберите читалку</string>
     <string name="onboarding_kotatsu_done">Импортировано из Kotatsu: избранного — %1$d, истории — %2$d, закладок — %3$d, категорий — %4$d, трекинга — %5$d</string>
     <plurals name="onboarding_kotatsu_skipped">
         <item quantity="one">Пропущена %1$d несовместимая запись</item>

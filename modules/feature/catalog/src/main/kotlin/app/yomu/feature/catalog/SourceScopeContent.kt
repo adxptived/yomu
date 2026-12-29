@@ -1,5 +1,6 @@
 package app.yomu.feature.catalog
 
+import app.yomu.core.ui.components.layoutChangeMotion
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
@@ -780,7 +781,7 @@ private fun SourceScopeFeedList(
             },
             state = refreshState,
             indicatorTopPadding = topInset,
-            modifier = modifier.fillMaxSize(),
+            modifier = modifier.fillMaxSize().layoutChangeMotion(viewLayout),
         ) {
             if (isListLayout) {
                 LazyColumn(

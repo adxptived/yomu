@@ -373,6 +373,7 @@ fun YomuSheet(
                     Modifier
                         .fillMaxWidth()
                         .glassSheetFinish(sheetShape, blurredWindow = windowBlurred)
+                        .yomuAnimateContentSize(YomuMotion.EXPAND_MS)
                         .nestedScroll(SheetFlingBoundary)
                         .navigationBarsPadding()
                         .padding(bottom = Dimens.l),

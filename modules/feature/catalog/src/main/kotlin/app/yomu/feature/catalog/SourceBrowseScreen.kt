@@ -1,5 +1,6 @@
 package app.yomu.feature.catalog
 
+import app.yomu.core.ui.components.layoutChangeMotion
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -437,7 +438,7 @@ private fun BrowseList(
                 CoverCache.refresh(context, items.itemSnapshotList.items.map { it.thumbnailUrl })
                 items.refresh()
             },
-            modifier = modifier.fillMaxSize(),
+            modifier = modifier.fillMaxSize().layoutChangeMotion(viewLayout),
         ) {
             if (isListLayout) {
                 LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(Dimens.xl))) {

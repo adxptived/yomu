@@ -2509,16 +2509,18 @@ internal fun isRussianLocale(): Boolean {
 @Composable
 internal fun CatalogTabs(activeTab: CatalogTab, updates: Int, onSelectTab: (CatalogTab) -> Unit) {
     val scrollState = rememberScrollState()
-    val tabsScrollable by remember(scrollState) {
-        androidx.compose.runtime.derivedStateOf { scrollState.maxValue in 1 until Int.MAX_VALUE }
-    }
-    LaunchedEffect(activeTab) {
+    val reduce = LocalReduceMotion.current
+    val overflow = scrollState.maxValue
+    val tabsScrollable = overflow in 1 until Int.MAX_VALUE
+    // Wait for measurement and re-align after a font, window or update-count change.
+    LaunchedEffect(activeTab, overflow, reduce) {
+        if (!tabsScrollable) return@LaunchedEffect
         val target = when (activeTab) {
             CatalogTab.DISCOVER -> 0
-            CatalogTab.SOURCES -> scrollState.maxValue / 2
-            CatalogTab.RECOMMENDATIONS -> scrollState.maxValue
+            CatalogTab.SOURCES -> overflow / 2
+            CatalogTab.RECOMMENDATIONS -> overflow
         }
-        scrollState.animateScrollTo(target)
+        if (reduce) scrollState.scrollTo(target) else scrollState.animateScrollTo(target)
     }
     Row(
         Modifier

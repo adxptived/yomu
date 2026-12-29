@@ -41,6 +41,7 @@ import app.yomu.core.ui.theme.YomuTheme
 import app.yomu.navigation.TabsHost
 import app.yomu.navigation.TabsState
 import app.yomu.navigation.TopLevel
+import app.yomu.navigation.prepareActivityWhenIdle
 import app.yomu.ui.CrashReportDialog
 import app.yomu.ui.crashSummary
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
@@ -125,6 +126,35 @@ class Release190Test {
             app.yomu.navigation.preparationOrder(shown, listOf(TopLevel.SETTINGS)),
         )
         assertEquals(emptyList<TopLevel>(), app.yomu.navigation.preparationOrder(shown, shown))
+    }
+
+    @Test
+    fun activityPreparationOnlyRunsOnTheFirstUndisturbedLibraryVisit() = runBlocking {
+        val shown = listOf(TopLevel.LIBRARY, TopLevel.HISTORY, TopLevel.CATALOG)
+        val tabs = TabsState(TopLevel.LIBRARY)
+        tabs.prepareActivityWhenIdle(shown - TopLevel.HISTORY) { error("Hidden tab") }
+        TabsState(TopLevel.CATALOG).prepareActivityWhenIdle(shown) { error("Not Library") }
+        tabs.prepareActivityWhenIdle(shown) { false }
+        assertEquals(listOf(TopLevel.LIBRARY), tabs.composed.toList())
+        tabs.prepareActivityWhenIdle(shown) {
+            tabs.prepare(TopLevel.CATALOG)
+            true
+        }
+        assertEquals(listOf(TopLevel.LIBRARY, TopLevel.CATALOG), tabs.composed.toList())
+        tabs.keepOnlySelected()
+        tabs.prepareActivityWhenIdle(shown) { error("Returning from another screen") }
+    }
+
+    @Test
+    fun activityPreparationWaitsForQuietAndKeepsLibrarySelected() = runBlocking {
+        val shown = listOf(TopLevel.LIBRARY, TopLevel.HISTORY)
+        val tabs = TabsState(TopLevel.LIBRARY)
+        var attempts = 0
+        tabs.prepareActivityWhenIdle(shown) { ++attempts == 2 }
+        assertEquals(2, attempts)
+        assertEquals(shown, tabs.composed.toList())
+        assertEquals(TopLevel.LIBRARY, tabs.selected)
+        tabs.prepareActivityWhenIdle(shown) { error("Already prepared") }
     }
 
     private class Probe : ViewModel()

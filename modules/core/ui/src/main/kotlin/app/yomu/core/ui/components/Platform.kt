@@ -113,6 +113,7 @@ val LocalSharedElementsEnabled = staticCompositionLocalOf<State<Boolean>> { muta
 
 @Composable
 fun Modifier.sharedCover(key: String): Modifier {
+    if (LocalReduceMotion.current) return this
     val shared = LocalSharedTransitionScope.current ?: return this
     val anim = LocalNavAnimatedScope.current ?: return this
     val enabled = LocalSharedElementsEnabled.current
@@ -121,7 +122,13 @@ fun Modifier.sharedCover(key: String): Modifier {
             override val SharedTransitionScope.SharedContentState.isEnabled: Boolean get() = enabled.value
         }
     }
-    return with(shared) { this@sharedCover.sharedElement(rememberSharedContentState("cover-$key", config), anim) }
+    return with(shared) {
+        this@sharedCover.sharedElement(
+            rememberSharedContentState("cover-$key", config),
+            anim,
+            boundsTransform = { _, _ -> tween(YomuMotion.SCREEN_ENTER_MS, easing = YomuMotion.ScreenEase) },
+        )
+    }
 }
 
 /** Haptics that respect the user setting. */

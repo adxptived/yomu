@@ -1,5 +1,7 @@
 package app.yomu.feature.catalog
 
+import app.yomu.core.ui.components.layoutChangeMotion
+import app.yomu.core.ui.components.sharedCover
 import app.yomu.core.ui.components.PinTiltIcon
 import app.yomu.core.ui.components.RefreshSpinIcon
 import app.yomu.core.ui.components.MoreActionIcon
@@ -509,7 +511,7 @@ private fun SourcesTab(
         }
         val wideSourceAction = fontScale >= 1.35f || configuration.screenWidthDp < 340
         LazyColumn(
-            Modifier.fillMaxSize(),
+            Modifier.fillMaxSize().layoutChangeMotion(grid),
             state = list,
             contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(Dimens.xl)),
         ) {
@@ -1371,6 +1373,7 @@ internal fun LibraryTab(
                         title = e.title,
                         subtitle = e.author ?: contentLabel(context, e.type),
                         cover = e.coverUrl,
+                        coverModifier = Modifier.sharedCover("title-${e.id}"),
                         progress = 0f,
                         badge = if (e.unread > 0) e.unread.toString() else null,
                         modifier = motionItem(),

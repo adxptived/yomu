@@ -96,8 +96,12 @@ import app.yomu.core.ui.components.YomuDropdownMenu
 import app.yomu.core.ui.components.YomuFilterChip
 import app.yomu.core.ui.components.YomuMenuItem
 import app.yomu.core.ui.components.YomuSecondaryButton
+import app.yomu.core.ui.components.TabCrossfade
 import app.yomu.core.ui.components.YomuSegmentedTab
 import app.yomu.core.ui.components.YomuSegmentedTabs
+import app.yomu.core.ui.components.rememberTabSwipeState
+import app.yomu.core.ui.components.tabSwipeContainer
+import app.yomu.core.ui.components.tabSwipeOffset
 import app.yomu.core.ui.components.YomuSheet
 import app.yomu.core.ui.components.YomuStar
 import app.yomu.core.ui.components.motionItem
@@ -238,6 +242,9 @@ internal fun RatingsPane(
     }
 
     val tierMap = remember(state.tiers) { state.tiers.associate { it.tier.id to it.tier } }
+    val orderedScales = remember {
+        listOf(RatingScale.TIER, RatingScale.SCORE_10, RatingScale.SCORE_100, RatingScale.STARS_5)
+    }
     val tabs = listOf(
         YomuSegmentedTab(RatingScale.TIER.name, stringResource(R.string.ratings_scale_tier)),
         YomuSegmentedTab(RatingScale.SCORE_10.name, stringResource(R.string.ratings_scale_10)),
@@ -245,152 +252,171 @@ internal fun RatingsPane(
         YomuSegmentedTab(RatingScale.STARS_5.name, stringResource(R.string.ratings_scale_stars)),
     )
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(
-            start = Dimens.l,
-            end = Dimens.l,
-            top = topInset + Dimens.s,
-            bottom = navBarBottomPadding(Dimens.xl),
-        ),
-        verticalArrangement = Arrangement.spacedBy(Dimens.m),
+    val ratingsTabSwipe = rememberTabSwipeState(
+        tabIndex = orderedScales.indexOf(activeScale).coerceAtLeast(0),
+        tabCount = orderedScales.size,
+        enabled = true,
+        onSelectTab = { idx ->
+            selectedScaleName = orderedScales[idx.coerceIn(0, orderedScales.lastIndex)].name
+        },
+    )
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .tabSwipeContainer(ratingsTabSwipe),
     ) {
-        item(key = "scale-switcher", contentType = "switcher") {
-            Column(verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                YomuSegmentedTabs(
-                    tabs = tabs,
-                    selectedKey = activeScale.name,
-                    onSelect = { key ->
-                        haptic.tick()
-                        selectedScaleName = key
-                    },
-                    glass = true,
-                    contentPadding = PaddingValues(0.dp),
-                )
-                PrimaryScaleBar(
-                    activeScale = activeScale,
-                    primaryScale = state.primaryScale,
-                    onMakePrimary = {
-                        haptic.perform()
-                        viewModel.setPrimaryScale(activeScale)
-                    },
-                )
-            }
-        }
-
-        if (activeScale == RatingScale.TIER) {
-            item(key = "tier-stats", contentType = "stats") {
-                val rankedTotal = state.tiers.sumOf { it.items.size }
-                RatingsSummaryRow(
-                    leftLabel = stringResource(R.string.ratings_stat_ranked),
-                    leftValue = rankedTotal,
-                    rightLabel = stringResource(R.string.ratings_stat_rated),
-                    rightText = "${state.ratedWorks.size} / ${state.allWorks.size}",
-                )
-            }
-
-            items(state.tiers, key = { "tier-${it.tier.id}" }, contentType = { "tier-row" }) { group ->
-                TierRowCard(
-                    group = group,
-                    modifier = motionItem(),
-                    onEditTier = { editingTier = group.tier },
-                    onAddWork = { pickWorkForTier = group.tier },
-                    onTapWork = { editingWork = it },
-                )
-            }
-
-            item(key = "add-tier-btn", contentType = "action") {
-                GlassButton(
-                    onClick = { addingTier = true },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Icon(Icons.Filled.Add, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(Dimens.s))
-                    Text(stringResource(R.string.ratings_add_tier))
+        val paneScale = activeScale
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .tabSwipeOffset(ratingsTabSwipe),
+            contentPadding = PaddingValues(
+                start = Dimens.l,
+                end = Dimens.l,
+                top = topInset + Dimens.s,
+                bottom = navBarBottomPadding(Dimens.xl),
+            ),
+            verticalArrangement = Arrangement.spacedBy(Dimens.m),
+        ) {
+            item(key = "scale-switcher", contentType = "switcher") {
+                Column(verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
+                    YomuSegmentedTabs(
+                        tabs = tabs,
+                        selectedKey = activeScale.name,
+                        onSelect = { key ->
+                            haptic.tick()
+                            val idx = RatingScale.entries.indexOfFirst { it.name == key }
+                            if (idx >= 0) ratingsTabSwipe.switchTo(idx) else selectedScaleName = key
+                        },
+                        glass = true,
+                        contentPadding = PaddingValues(0.dp),
+                    )
+                    PrimaryScaleBar(
+                        activeScale = activeScale,
+                        primaryScale = state.primaryScale,
+                        onMakePrimary = {
+                            haptic.perform()
+                            viewModel.setPrimaryScale(activeScale)
+                        },
+                    )
                 }
             }
 
-            if (state.unrankedForTier.isNotEmpty()) {
-                item(key = "unranked-header", contentType = "section") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(MaterialTheme.shapes.medium)
-                            .clickable(role = Role.Button) { unrankedExpanded = !unrankedExpanded }
-                            .padding(vertical = Dimens.s, horizontal = Dimens.xs),
-                        verticalAlignment = Alignment.CenterVertically,
+            if (paneScale == RatingScale.TIER) {
+                item(key = "tier-stats", contentType = "stats") {
+                    val rankedTotal = state.tiers.sumOf { it.items.size }
+                    RatingsSummaryRow(
+                        leftLabel = stringResource(R.string.ratings_stat_ranked),
+                        leftValue = rankedTotal,
+                        rightLabel = stringResource(R.string.ratings_stat_rated),
+                        rightText = "${state.ratedWorks.size} / ${state.allWorks.size}",
+                    )
+                }
+
+                items(state.tiers, key = { "tier-${it.tier.id}" }, contentType = { "tier-row" }) { group ->
+                    TierRowCard(
+                        group = group,
+                        modifier = motionItem(),
+                        onEditTier = { editingTier = group.tier },
+                        onAddWork = { pickWorkForTier = group.tier },
+                        onTapWork = { editingWork = it },
+                    )
+                }
+
+                item(key = "add-tier-btn", contentType = "action") {
+                    GlassButton(
+                        onClick = { addingTier = true },
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(
-                            "${stringResource(R.string.ratings_unranked)} (${state.unrankedForTier.size})",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f),
-                        )
-                        ExpandChevronIcon(
-                            expanded = unrankedExpanded,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        Icon(Icons.Filled.Add, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(Dimens.s))
+                        Text(stringResource(R.string.ratings_add_tier))
+                    }
+                }
+
+                if (state.unrankedForTier.isNotEmpty()) {
+                    item(key = "unranked-header", contentType = "section") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(MaterialTheme.shapes.medium)
+                                .clickable(role = Role.Button) { unrankedExpanded = !unrankedExpanded }
+                                .padding(vertical = Dimens.s, horizontal = Dimens.xs),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "${stringResource(R.string.ratings_unranked)} (${state.unrankedForTier.size})",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f),
+                            )
+                            ExpandChevronIcon(
+                                expanded = unrankedExpanded,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    if (unrankedExpanded) {
+                        items(state.unrankedForTier, key = { "unranked-${it.workKey}" }, contentType = { "work-row" }) { work ->
+                            RatedWorkRow(
+                                work = work,
+                                activeScale = paneScale,
+                                tier = null,
+                                modifier = motionItem(),
+                                onClick = { editingWork = work },
+                            )
+                        }
+                    }
+                } else if (state.loaded && state.allWorks.isEmpty()) {
+                    item(key = "empty-tier") {
+                        EmptyState(
+                            title = stringResource(R.string.ratings_no_works),
+                            icon = Icons.Outlined.ViewList,
                         )
                     }
                 }
-                if (unrankedExpanded) {
-                    items(state.unrankedForTier, key = { "unranked-${it.workKey}" }, contentType = { "work-row" }) { work ->
+            } else {
+                item(key = "score-stats", contentType = "stats") {
+                    RatingsSummaryRow(
+                        leftLabel = stringResource(R.string.ratings_stat_rated),
+                        leftValue = state.ratedWorks.size,
+                        rightLabel = stringResource(R.string.ratings_stat_average),
+                        rightText = RatingScale.formatAverage(paneScale, state.averageScore100),
+                    )
+                }
+                item(key = "score-filters", contentType = "filters") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
+                        YomuFilterChip(
+                            selected = !showOnlyRated,
+                            onClick = { showOnlyRated = false },
+                            label = { Text("${stringResource(R.string.ratings_filter_all)} (${state.allWorks.size})") },
+                        )
+                        YomuFilterChip(
+                            selected = showOnlyRated,
+                            onClick = { showOnlyRated = true },
+                            label = { Text("${stringResource(R.string.ratings_filter_rated)} (${state.ratedWorks.size})") },
+                        )
+                    }
+                }
+                val list = if (showOnlyRated) state.ratedWorks else state.allWorks
+                if (list.isEmpty() && state.loaded) {
+                    item(key = "empty-scores") {
+                        EmptyState(
+                            title = stringResource(if (showOnlyRated) R.string.ratings_no_rated else R.string.ratings_no_works),
+                            icon = Icons.Outlined.StarOutline,
+                        )
+                    }
+                } else {
+                    items(list, key = { "work-${it.workKey}" }, contentType = { "work-row" }) { work ->
                         RatedWorkRow(
                             work = work,
-                            activeScale = activeScale,
-                            tier = null,
+                            activeScale = paneScale,
+                            tier = work.tierId?.let { tierMap[it] },
                             modifier = motionItem(),
                             onClick = { editingWork = work },
                         )
                     }
-                }
-            } else if (state.loaded && state.allWorks.isEmpty()) {
-                item(key = "empty-tier") {
-                    EmptyState(
-                        title = stringResource(R.string.ratings_no_works),
-                        icon = Icons.Outlined.ViewList,
-                    )
-                }
-            }
-        } else {
-            item(key = "score-stats", contentType = "stats") {
-                RatingsSummaryRow(
-                    leftLabel = stringResource(R.string.ratings_stat_rated),
-                    leftValue = state.ratedWorks.size,
-                    rightLabel = stringResource(R.string.ratings_stat_average),
-                    rightText = RatingScale.formatAverage(activeScale, state.averageScore100),
-                )
-            }
-            item(key = "score-filters", contentType = "filters") {
-                Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                    YomuFilterChip(
-                        selected = !showOnlyRated,
-                        onClick = { showOnlyRated = false },
-                        label = { Text("${stringResource(R.string.ratings_filter_all)} (${state.allWorks.size})") },
-                    )
-                    YomuFilterChip(
-                        selected = showOnlyRated,
-                        onClick = { showOnlyRated = true },
-                        label = { Text("${stringResource(R.string.ratings_filter_rated)} (${state.ratedWorks.size})") },
-                    )
-                }
-            }
-            val list = if (showOnlyRated) state.ratedWorks else state.allWorks
-            if (list.isEmpty() && state.loaded) {
-                item(key = "empty-scores") {
-                    EmptyState(
-                        title = stringResource(if (showOnlyRated) R.string.ratings_no_rated else R.string.ratings_no_works),
-                        icon = Icons.Outlined.StarOutline,
-                    )
-                }
-            } else {
-                items(list, key = { "work-${it.workKey}" }, contentType = { "work-row" }) { work ->
-                    RatedWorkRow(
-                        work = work,
-                        activeScale = activeScale,
-                        tier = work.tierId?.let { tierMap[it] },
-                        modifier = motionItem(),
-                        onClick = { editingWork = work },
-                    )
                 }
             }
         }

@@ -200,12 +200,13 @@ fun DownloadStateIcon(
     progress: Float? = null,
     contentDescription: String? = null,
     tint: Color = LocalContentColor.current,
+    completionFraction: Float? = null,
 ) {
-    val checkProgress by animateFloatAsState(
+    val checkProgress = completionFraction ?: animateFloatAsState(
         targetValue = if (state == DownloadIconState.Done) 1f else 0f,
         animationSpec = motionSpec(tween(YomuMotion.ICON_MORPH_MS, easing = YomuMotion.IconEase)),
         label = "download-check",
-    )
+    ).value
     val spin = if (state == DownloadIconState.Downloading && progress == null && repeatingMotionEnabled()) {
         rememberInfiniteTransition(label = "download-spin").animateFloat(
             0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "download-angle",
@@ -669,7 +670,7 @@ fun HeartFillAnimatedIcon(
     val pulse = remember { Animatable(1f) }
     val burst = remember { Animatable(1f) }
     val prev = remember { booleanArrayOf(filled) }
-    LaunchedEffect(filled) {
+    LaunchedEffect(filled, reduce) {
         val added = filled && !prev[0]
         prev[0] = filled
         if (reduce || !added) {

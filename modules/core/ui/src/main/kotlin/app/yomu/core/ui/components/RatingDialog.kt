@@ -1,9 +1,7 @@
 package app.yomu.core.ui.components
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -63,7 +61,6 @@ import app.yomu.core.ui.R as CoreR
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.core.ui.theme.yomuAccentContainerColor
 import app.yomu.core.ui.theme.yomuAccentContentColor
-import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 /** UI mirror of the user's chosen primary rating scale (decoupled from `:domain`). */
@@ -138,7 +135,7 @@ fun AdaptiveWorkRatingRow(
                 modifier
                     .fillMaxWidth()
                     .clickable(onClick = onOpenStarDialog)
-                    .padding(horizontal = Dimens.m, vertical = Dimens.s),
+                    .padding(horizontal = Dimens.l, vertical = Dimens.m),
                 verticalArrangement = Arrangement.spacedBy(Dimens.xs),
             ) {
                 Row(
@@ -727,23 +724,9 @@ fun RatingStars(current: Int, onRate: (Int) -> Unit, modifier: Modifier = Modifi
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val reduce = LocalReduceMotion.current
         for (star in 1..5) {
             val active = star <= shownRating
-            val wave = remember { Animatable(1f) }
-            val previousRating = remember { intArrayOf(shownRating) }
-            LaunchedEffect(shownRating) {
-                val rising = shownRating > previousRating[0] && active
-                previousRating[0] = shownRating
-                if (reduce || !rising || scrubbing) {
-                    wave.snapTo(1f)
-                    return@LaunchedEffect
-                }
-                delay((star - 1) * 65L)
-                wave.snapTo(0.72f)
-                wave.animateTo(1.24f, tween(180, easing = YomuMotion.IconEase))
-                wave.animateTo(1f, tween(300, easing = YomuMotion.IconEase))
-            }
+            val wave = rememberStarPulse(star, shownRating, scrubbing)
             val scrubScale by animateFloatAsState(
                 if (scrubbing && star == preview) 1.22f else 1f,
                 motionSpec(),

@@ -17,8 +17,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -62,9 +62,9 @@ import app.yomu.core.ui.theme.ThemeReveal
 import app.yomu.core.ui.theme.YomuTheme
 import app.yomu.domain.model.RadialLabelStyle
 import app.yomu.feature.settings.AppLockScreen
+import app.yomu.navigation.LocalHomeEntering
 import app.yomu.navigation.YomuNavigation
 import kotlinx.coroutines.flow.combine
-import kotlin.math.roundToInt
 
 private data class AppUiState(
     val incognito: Boolean = false,
@@ -160,8 +160,8 @@ fun YomuRoot(viewModel: MainViewModel, lock: AppLockController, hints: HintStore
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     Box(Modifier.fillMaxSize()) {
-                        AnimatedContent(
-                            targetState = s.onboardingDone,
+                        val handoff = updateTransition(s.onboardingDone, label = "onboarding-handoff")
+                        handoff.AnimatedContent(
                             modifier = Modifier.fillMaxSize().graphicsLayer {
                                 val p = launchProgress.value
                                 if (p < 1f) {
@@ -175,16 +175,16 @@ fun YomuRoot(viewModel: MainViewModel, lock: AppLockController, hints: HintStore
                                 if (reduceMotion) {
                                     EnterTransition.None togetherWith ExitTransition.None
                                 } else if (targetState) {
-                                    ((fadeIn(tween(280, easing = GlassEase)) +
-                                        scaleIn(tween(340, easing = GlassEase), initialScale = 0.96f)) togetherWith
-                                        (slideOutVertically(tween(320, easing = GlassEase)) { (it * 0.12f).roundToInt() } +
-                                            fadeOut(tween(260, easing = GlassEase))))
+                                    // Draw the incoming home once at its final size. Only the opaque
+                                    // welcome screen above it needs to fade to reveal the destination.
+                                    (EnterTransition.None togetherWith
+                                        (fadeOut(tween(280, easing = GlassEase)) +
+                                            scaleOut(tween(280, easing = GlassEase), targetScale = 0.985f)))
                                         .apply { targetContentZIndex = -1f }
                                 } else {
                                     fadeIn(tween(220, easing = GlassEase)) togetherWith fadeOut(tween(180, easing = GlassEase))
                                 }
                             },
-                            label = "onboarding-handoff",
                         ) { done ->
                             val isCurrent = done == s.onboardingDone
                             Box(
@@ -200,7 +200,9 @@ fun YomuRoot(viewModel: MainViewModel, lock: AppLockController, hints: HintStore
                             ) {
                                 GlassOverlayHost {
                                     if (done) {
-                                        YomuNavigation(viewModel, reduceMotion, s.navLabels, s.navTabs)
+                                        CompositionLocalProvider(LocalHomeEntering provides !handoff.currentState) {
+                                            YomuNavigation(viewModel, reduceMotion, s.navLabels, s.navTabs)
+                                        }
                                     } else {
                                         OnboardingScreen(viewModel.settings, onDone = viewModel::finishOnboarding)
                                     }

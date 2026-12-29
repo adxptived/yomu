@@ -5,10 +5,12 @@ import android.os.MessageQueue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -24,6 +26,7 @@ import app.yomu.feature.library.PrepareLibraryData
 import app.yomu.feature.settings.SettingsViewModel
 import app.yomu.profile.ProfileViewModel
 import kotlin.coroutines.resume
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
@@ -45,18 +48,40 @@ private suspend fun nextIdleFrame() {
     }
 }
 
-/** Start only local reads, one visible dock destination at a time. No off-screen UI or event collectors. */
+internal val LocalHomeEntering = compositionLocalOf { false }
+
+internal suspend fun TabsState.prepareActivityWhenIdle(shown: List<TopLevel>, quietWindow: suspend () -> Boolean) {
+    // Fall back to the usual preparation on press if the user is already busy.
+    repeat(4) {
+        if (!canPrepareActivity(shown)) return
+        if (quietWindow()) {
+            if (canPrepareActivity(shown)) prepare(TopLevel.HISTORY)
+            return
+        }
+    }
+}
+
+/** Start local reads first. Only Activity also prepares its layout on a quiet first visit to Library. */
 @Composable
 internal fun PrepareHomeTabs(tabs: TabsState, shown: List<TopLevel>) {
+    if (LocalHomeEntering.current) return
     val stores = viewModel { TabStores() }
     val owner = LocalLifecycleOwner.current
+    val view = LocalView.current
     val prepared = remember(tabs, shown) { mutableStateListOf<TopLevel>() }
-    LaunchedEffect(tabs, shown, owner) {
+    LaunchedEffect(tabs, shown, owner, view) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             for (tab in preparationOrder(shown, tabs.composed)) {
                 if (tab in prepared) continue
                 nextIdleFrame()
                 if (tab !in tabs.composed) prepared.add(tab)
+            }
+            // A queue idle between animation frames is not enough. Wait for scrolling and the launch reveal to stop.
+            tabs.prepareActivityWhenIdle(shown) {
+                val lastDraw = view.drawingTime
+                delay(450)
+                nextIdleFrame()
+                view.hasWindowFocus() && view.drawingTime == lastDraw
             }
         }
     }

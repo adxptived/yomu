@@ -1,5 +1,8 @@
 package app.yomu
 
+import androidx.compose.foundation.lazy.items
+import app.yomu.core.ui.components.motionItem
+import app.yomu.core.ui.components.layoutChangeMotion
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
@@ -48,6 +51,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import app.yomu.core.common.UiState
 import app.yomu.core.database.BookEntity
 import app.yomu.core.database.YomuDatabase
 import app.yomu.core.datastore.AppSettings
@@ -59,11 +63,13 @@ import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.NavTab
 import app.yomu.core.ui.components.PagerDots
 import app.yomu.core.ui.components.SkeletonBox
+import app.yomu.core.ui.components.StateContent
 import app.yomu.core.ui.components.TabCrossfade
 import app.yomu.core.ui.components.TopLevelBody
 import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.item
 import app.yomu.core.ui.components.topLevelContentInsets
+import app.yomu.core.ui.components.yomuAnimateContentSize
 import app.yomu.core.ui.theme.ThemeConfig
 import app.yomu.core.ui.theme.ThemeMode
 import app.yomu.core.ui.theme.YomuTheme
@@ -319,6 +325,178 @@ class MotionTransitionsScreensTest {
         compose.waitForIdle()
         compose.onNodeWithText("Tab LIBRARY").assertIsDisplayed()
         compose.onAllNodesWithText("Tab SETTINGS").assertCountEquals(0)
+    }
+
+    @Test
+    fun layoutSwitchOnlyRevealsTheCurrentModeAndHonorsReducedMotion() {
+        var grid by mutableStateOf(true)
+        var reduce by mutableStateOf(false)
+        compose.setContent {
+            CompositionLocalProvider(LocalReduceMotion provides reduce) {
+                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                    Box(Modifier.fillMaxSize().layoutChangeMotion(grid).background(Color.White)) {
+                        Text(if (grid) "Grid" else "List")
+                    }
+                }
+            }
+        }
+        compose.mainClock.autoAdvance = false
+        try {
+            fun frames(count: Int) = repeat(count) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+            }
+            frames(2)
+            assertTrue(brightness(150, 150) > 0.98f)
+            compose.runOnIdle { grid = false }
+            frames(4)
+            compose.onAllNodesWithText("Grid").assertCountEquals(0)
+            compose.onNodeWithText("List").assertIsDisplayed()
+            val midway = brightness(150, 150)
+            assertTrue("midway=$midway", midway in 0.35f..0.97f)
+            frames(18)
+            assertTrue(brightness(150, 150) > 0.98f)
+            compose.runOnIdle { grid = true }
+            frames(3)
+            compose.runOnIdle { grid = false }
+            frames(2)
+            compose.onAllNodesWithText("List").assertCountEquals(1)
+            compose.runOnIdle { reduce = true; grid = true }
+            frames(2)
+            assertTrue(brightness(150, 150) > 0.98f)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun keyedBookRowsMoveWithoutLosingTheirIdentity() {
+        var books by mutableStateOf(listOf("A", "B", "C"))
+        var reduce by mutableStateOf(false)
+        compose.setContent {
+            CompositionLocalProvider(LocalReduceMotion provides reduce) {
+                LazyColumn {
+                    items(books, key = { it }) { book ->
+                        Text(book, motionItem().size(64.dp))
+                    }
+                }
+            }
+        }
+        fun top() = compose.onNodeWithText("B").getUnclippedBoundsInRoot().top
+        val start = top()
+        compose.mainClock.autoAdvance = false
+        try {
+            fun frames(count: Int) = repeat(count) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+            }
+            compose.runOnIdle { books = listOf("A", "C", "B") }
+            frames(7)
+            val middle = top()
+            frames(20)
+            val end = top()
+            assertTrue("start=$start middle=$middle end=$end", start < middle && middle < end)
+            compose.runOnIdle { books = listOf("A", "B", "D") }
+            frames(24)
+            compose.onNodeWithText("D").assertIsDisplayed()
+            compose.onAllNodesWithText("C").assertCountEquals(0)
+            assertEquals(start, top())
+            compose.runOnIdle { reduce = true; books = listOf("A", "D", "B") }
+            frames(2)
+            assertEquals(end, top())
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun skeletonFadesOnceAndCardResizesWithoutRestartingLoading() {
+        var state by mutableStateOf<UiState<Int>>(UiState.Loading)
+        var reduced by mutableStateOf(false)
+        compose.setContent {
+            YomuTheme(dark) {
+                CompositionLocalProvider(LocalReduceMotion provides reduced) {
+                    Column {
+                        StateContent(
+                            state = state,
+                            loading = {
+                                Box {
+                                    SkeletonBox(Modifier.size(80.dp))
+                                    Text("Loading")
+                                }
+                            },
+                        ) { height ->
+                            Box(Modifier.fillMaxWidth().yomuAnimateContentSize()) {
+                                Text("Loaded", Modifier.size(height.dp))
+                            }
+                        }
+                        Text("Next card")
+                    }
+                }
+            }
+        }
+        // A new layer needs a layout pass before its fade and size clocks can start.
+        fun frames(count: Int) = repeat(count) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+        }
+        fun nextTop() = compose.onNodeWithText("Next card").getUnclippedBoundsInRoot().top
+        compose.onNodeWithText("Loading").assertIsDisplayed()
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle { state = UiState.Data(80) }
+            frames(5)
+            compose.onNodeWithText("Loading").assertIsDisplayed()
+            compose.onNodeWithText("Loaded").assertIsDisplayed()
+            compose.mainClock.advanceTimeBy(600)
+            compose.onAllNodesWithText("Loading").assertCountEquals(0)
+            val start = nextTop()
+            compose.runOnIdle { state = UiState.Data(200) }
+            frames(10)
+            val middle = nextTop()
+            compose.onAllNodesWithText("Loading").assertCountEquals(0)
+            compose.mainClock.advanceTimeBy(600)
+            val end = nextTop()
+            assertTrue(start < middle && middle < end)
+            compose.runOnIdle {
+                reduced = true
+                state = UiState.Data(80)
+            }
+            frames(2)
+            assertEquals(start, nextTop())
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun ratingsSwitchKeepsOnlyTheSelectedScaleAccessible() {
+        val reduced = mutableStateOf(false)
+        compose.setContent {
+            YomuTheme(dark) {
+                CompositionLocalProvider(LocalReduceMotion provides reduced.value) {
+                    app.yomu.profile.RatingsPane(koinViewModel(), {}, {}, 0.dp, 0)
+                }
+            }
+        }
+        compose.onNodeWithText("Stars").performClick()
+        compose.awaitText("Average")
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithText("Tier List").performClick()
+            compose.mainClock.advanceTimeBy(96)
+            compose.onNodeWithText("In tiers").assertIsDisplayed()
+            compose.onAllNodesWithText("Average").assertCountEquals(0)
+            compose.onNodeWithText("1–10").performClick()
+            compose.mainClock.advanceTimeBy(500)
+            compose.onNodeWithText("Average").assertIsDisplayed()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.runOnIdle { reduced.value = true }
+        compose.onNodeWithText("Tier List").performClick()
+        compose.onNodeWithText("In tiers").assertIsDisplayed()
+        compose.onAllNodesWithText("Average").assertCountEquals(0)
     }
 
     @Test

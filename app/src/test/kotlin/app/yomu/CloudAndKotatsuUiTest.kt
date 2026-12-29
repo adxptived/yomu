@@ -7,6 +7,7 @@ import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.hasClickAction
@@ -24,6 +25,11 @@ import androidx.test.core.app.ApplicationProvider
 import app.yomu.core.common.SecretCipher
 import app.yomu.core.database.YomuDatabase
 import app.yomu.core.datastore.AppSettings
+import app.yomu.domain.recommendations.RecommendationsRepository
+import app.yomu.domain.recommendations.TagPreferenceState
+import app.yomu.core.ui.components.LocalReduceMotion
+import app.yomu.core.ui.theme.ThemeConfig
+import app.yomu.core.ui.theme.ThemeMode
 import app.yomu.core.ui.theme.YomuTheme
 import app.yomu.data.backup.AppFolderOAuth
 import app.yomu.data.backup.AppFolderOAuthConfig
@@ -34,6 +40,9 @@ import app.yomu.data.work.WorkScheduler
 import app.yomu.domain.backup.KotatsuBackupEntry
 import app.yomu.domain.backup.KotatsuBackupFile
 import app.yomu.data.backup.KotatsuBackupCodec
+import app.yomu.data.backup.MihonBackup
+import app.yomu.data.backup.MihonCategory
+import app.yomu.data.backup.MihonImporter
 import app.yomu.feature.settings.AppUpdates
 import app.yomu.feature.settings.SettingsLinks
 import app.yomu.feature.settings.SettingsScreen
@@ -61,6 +70,7 @@ import org.koin.core.context.stopKoin
 import org.koin.dsl.module
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -300,19 +310,159 @@ class CloudAndKotatsuUiTest {
         compose.onNodeWithText("Learn a language").assertIsDisplayed().performScrollTo().performClick()
         compose.onNodeWithText("Learn a language").assertIsSelected()
         next.performClick()
-        compose.awaitText("Import from Kotatsu")
+        compose.awaitText("What genres do you like?")
+        skip.performClick()
+        compose.awaitText("Import")
         next.performClick()
         compose.awaitText("Translate into")
         skip.assertDoesNotExist()
         val start = compose.onNodeWithText("Get started")
         assertTrue(start.getUnclippedBoundsInRoot().let { it.right - it.left } > half)
         compose.onNodeWithContentDescription("Back").performClick()
-        compose.awaitText("Import from Kotatsu")
+        compose.awaitText("Import")
         next.assertIsDisplayed()
     }
 
     @Test
-    fun onboardingPageShowsKotatsuImportButton() {
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun onboardingGenreLikesSurviveBackAndKeepExistingExclusions() {
+        val settings = testCipherSettings()
+        val repo = GlobalContext.get().get<RecommendationsRepository>()
+        runBlocking { repo.setTagPreference("horror", TagPreferenceState.EXCLUDED) }
+        var done = false
+        compose.setContent { YomuTheme { OnboardingScreen(settings) { done = true } } }
+        val next = compose.onNodeWithText("Next")
+        next.performClick()
+        compose.awaitText("Fantasy")
+        compose.onNodeWithText("Fantasy").performClick()
+        compose.onNodeWithText("Drama").performClick()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/genres.png")
+        next.performClick()
+        compose.awaitText("Where are your books?")
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.awaitText("Fantasy")
+        compose.onNodeWithText("Fantasy").assertIsSelected()
+        next.performClick()
+        compose.awaitText("Get started")
+        compose.onNodeWithText("Get started").performClick()
+        compose.waitUntil(5_000) { done }
+        val tags = runBlocking { repo.observeTagPreferences().first() }.associate { it.tagKey to it.state }
+        assertEquals(TagPreferenceState.LIKED, tags["fantasy"])
+        assertEquals(TagPreferenceState.LIKED, tags["drama"])
+        assertEquals(TagPreferenceState.EXCLUDED, tags["horror"])
+    }
+
+    @Test
+    fun onboardingSkipDoesNotSaveTentativeGenres() {
+        val settings = testCipherSettings()
+        val repo = GlobalContext.get().get<RecommendationsRepository>()
+        val before = runBlocking { repo.observeTagPreferences().first() }
+        var done = false
+        compose.setContent { YomuTheme { OnboardingScreen(settings) { done = true } } }
+        compose.onNodeWithText("Next").performClick()
+        compose.awaitText("Fantasy")
+        compose.onNodeWithText("Fantasy").performClick()
+        compose.onNodeWithText("Skip").performClick()
+        compose.awaitText("Where are your books?")
+        compose.onNodeWithText("Get started").performClick()
+        compose.waitUntil(5_000) { done }
+        assertEquals(before, runBlocking { repo.observeTagPreferences().first() })
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun onboardingAppearancePreservesChosenGoal() {
+        val settings = testCipherSettings()
+        compose.setContent {
+            YomuTheme(ThemeConfig(mode = ThemeMode.DARK)) { OnboardingScreen(settings, onDone = {}) }
+        }
+        compose.onNodeWithText("Listen to audiobooks").performClick()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/welcome_audio.png")
+        compose.onNodeWithText("Appearance").performClick()
+        compose.awaitText("Light")
+        compose.onNodeWithText("Light").performClick()
+        compose.waitUntil(5_000) { runBlocking { settings.themeMode.flow.first() } == "LIGHT" }
+        compose.onNodeWithText("Listen to audiobooks").assertIsSelected()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "ru-w360dp-h780dp-xhdpi")
+    fun onboardingRussianGoalsFitAboveActions() {
+        val settings = testCipherSettings()
+        compose.setContent {
+            YomuTheme(ThemeConfig(mode = ThemeMode.DARK)) { OnboardingScreen(settings, onDone = {}) }
+        }
+        compose.onNodeWithText("Учить язык").assertIsDisplayed()
+        compose.onNodeWithText("Читать мангу и комиксы").performClick()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/welcome_ru.png")
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "ru-w360dp-h780dp-xhdpi")
+    fun onboardingImportActionsInRussian() {
+        val settings = testCipherSettings()
+        compose.setContent {
+            YomuTheme(ThemeConfig(mode = ThemeMode.DARK)) { OnboardingScreen(settings, onDone = {}) }
+        }
+        compose.onNodeWithText("Читать мангу и комиксы").performClick()
+        compose.onNodeWithText("Далее").performClick()
+        compose.onNodeWithText("Пропустить").performClick()
+        listOf("Выбрать папку", "Выбрать файл", "Из копии", "Импорт", "Найти книгу в каталоге").forEach {
+            compose.onNode(hasText(it) and hasClickAction()).assertIsDisplayed()
+        }
+        compose.onNodeWithContentDescription("Восстановить из копии").assertIsDisplayed()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/import_ru.png")
+        compose.onNodeWithText("Kotatsu").assertDoesNotExist()
+        compose.onNodeWithText("Импорт").performClick()
+        compose.onNode(hasText("Kotatsu") and hasClickAction()).assertIsDisplayed()
+        compose.onNode(hasText("Mihon / Tachiyomi") and hasClickAction()).assertIsDisplayed()
+        compose.onNode(androidx.compose.ui.test.isDialog()).captureRoboImage("build/outputs/roborazzi/import_readers.png")
+        compose.onNodeWithText("Mihon / Tachiyomi").performClick()
+        compose.onNodeWithText("Mihon / Tachiyomi").assertDoesNotExist()
+        val backup = MihonBackup(backupCategories = listOf(MihonCategory(name = "Mihon shelf")))
+        withPickedBackup(".tachibk", MihonImporter.encode(backup)) {
+            compose.awaitText("Импорт завершён")
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "ru-w320dp-h640dp-xhdpi")
+    fun onboardingLargeRussianTextKeepsActionsReachable() {
+        // Modal sheets have their own window and do not inherit a density override on the page.
+        RuntimeEnvironment.setFontScale(2f)
+        compose.activityRule.scenario.recreate()
+        val settings = testCipherSettings()
+        compose.setContent {
+            YomuTheme {
+                CompositionLocalProvider(LocalReduceMotion provides true) { OnboardingScreen(settings, onDone = {}) }
+            }
+        }
+        compose.onNodeWithText("Учить язык").performScrollTo().performClick()
+        compose.onNodeWithText("Учить язык").assertIsSelected()
+        compose.onNodeWithText("Пропустить").assertIsDisplayed()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/welcome_ru_large.png")
+        compose.onNodeWithText("Далее").performClick()
+        compose.onNodeWithText("Повседневность").performScrollTo().performClick()
+        compose.onNodeWithText("Повседневность").assertIsSelected()
+        compose.onNodeWithContentDescription("Назад").assertIsDisplayed()
+        compose.onNodeWithText("Далее").performClick()
+        compose.onNode(hasText("Из копии") and hasClickAction()).performScrollTo().assertIsDisplayed()
+        compose.onNode(hasText("Импорт") and hasClickAction()).performScrollTo().assertIsDisplayed()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/import_ru_large.png")
+        compose.onNodeWithText("Импорт").performClick()
+        compose.onNodeWithText("Mihon / Tachiyomi").performScrollTo().assertIsDisplayed()
+        compose.onNode(androidx.compose.ui.test.isDialog()).captureRoboImage("build/outputs/roborazzi/import_readers_large.png")
+        compose.onNodeWithContentDescription("Закрыть").performScrollTo().performClick()
+        compose.onNodeWithText("Kotatsu").assertDoesNotExist()
+        compose.onNodeWithText("Импорт").assertIsDisplayed()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun onboardingReaderChoiceOpensKotatsuPicker() {
         val settings = testCipherSettings()
         compose.setContent {
             YomuTheme {
@@ -320,10 +470,38 @@ class CloudAndKotatsuUiTest {
             }
         }
         compose.onNode(hasText("Next") and hasClickAction()).performClick()
-        compose.awaitText("Import from Kotatsu")
-        compose.onNodeWithText("Import from Kotatsu").assertIsDisplayed()
+        compose.awaitText("What genres do you like?")
+        compose.onNodeWithText("Skip").performClick()
+        compose.awaitText("Import")
+        compose.onNodeWithText("Import").assertIsDisplayed()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/welcome_import.png")
         compose.onNodeWithText("Get started").assertIsDisplayed()
         compose.onNodeWithText("Skip").assertDoesNotExist()
+        compose.onNodeWithText("Import").performClick()
+        compose.onNodeWithText("Kotatsu").performClick()
+        compose.onNodeWithText("Kotatsu").assertDoesNotExist()
+        val bytes = java.io.ByteArrayOutputStream()
+        KotatsuBackupCodec().write(KotatsuBackupFile(categories = listOf("Kotatsu shelf")), bytes)
+        withPickedBackup(".bk.zip", bytes.toByteArray()) {
+            compose.awaitNode(hasText("Imported from Kotatsu:", substring = true))
+        }
         assertEquals(SyncManager.FOLDER, runBlocking { settings.syncBackend.flow.first() })
+    }
+
+    private fun withPickedBackup(suffix: String, bytes: ByteArray, checkResult: () -> Unit) {
+        val request = shadowOf(compose.activity).nextStartedActivityForResult
+        assertEquals(Intent.ACTION_OPEN_DOCUMENT, request.intent.action)
+        val file = File.createTempFile("welcome-", suffix, context.cacheDir)
+        try {
+            file.writeBytes(bytes)
+            compose.runOnIdle {
+                compose.activity.activityResultRegistry.dispatchResult(
+                    request.requestCode, android.app.Activity.RESULT_OK, Intent().setData(Uri.fromFile(file)),
+                )
+            }
+            checkResult()
+        } finally {
+            file.delete()
+        }
     }
 }

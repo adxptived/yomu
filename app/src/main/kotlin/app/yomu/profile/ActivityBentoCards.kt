@@ -64,6 +64,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -99,6 +100,7 @@ import app.yomu.core.common.ErrorLog
 import app.yomu.core.common.Files
 import app.yomu.core.common.Share
 import app.yomu.core.common.TimeFormat
+import app.yomu.core.common.UiState
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.AnimatedCountLabel
 import app.yomu.core.ui.components.AnimatedCounter
@@ -109,12 +111,14 @@ import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.LocalIncognito
 import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.LocalSettingsStyle
+import app.yomu.core.ui.components.LocalTabVisible
 import app.yomu.core.ui.components.PlayPauseMorphIcon
 import app.yomu.core.ui.components.PreferenceHeader
 import app.yomu.core.ui.components.PreferenceItem
 import app.yomu.core.ui.components.RadialAction
 import app.yomu.core.ui.components.RadialMenu
 import app.yomu.core.ui.components.SheetRowDivider
+import app.yomu.core.ui.components.StateContent
 import app.yomu.core.ui.components.YomuCard
 import app.yomu.core.ui.components.YomuMotion
 import app.yomu.core.ui.components.YomuProgressBar
@@ -128,6 +132,7 @@ import app.yomu.core.ui.components.radialHost
 import app.yomu.core.ui.components.rememberActionMotion
 import app.yomu.core.ui.components.rememberHaptic
 import app.yomu.core.ui.components.rememberRadialWheelController
+import app.yomu.core.ui.components.yomuAnimateContentSize
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.core.ui.theme.isDarkScheme
 import app.yomu.data.download.DownloadSummary
@@ -143,6 +148,7 @@ import java.time.LocalDate
 import java.time.format.TextStyle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
@@ -185,7 +191,11 @@ internal fun ActivityOverviewPane(
     val hub by viewModel.hubSummary.collectAsStateWithLifecycle()
     val syncBusy by viewModel.syncBusy.collectAsStateWithLifecycle()
     val incognito = LocalIncognito.current
-    LaunchedEffect(Unit) { viewModel.refreshStorage() }
+    val visible = LocalTabVisible.current
+    LaunchedEffect(viewModel, visible) {
+        snapshotFlow { visible?.value != false }.first { it }
+        viewModel.refreshStorage()
+    }
 
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -305,21 +315,27 @@ internal fun ActivityOverviewPane(
     ) {
         if (showRecent) {
             item(key = "continue") {
-                when {
-                    recent == null || state == null -> ContinuePlaceholder()
-                    recent.isNotEmpty() -> ContinueAndRecentCard(
-                        recent = recent,
-                        place = place,
-                        onOpen = ::openRecent,
-                        onLongClick = ::openRecentWheel,
-                        onOpenAllHistory = onOpenHistory,
-                    )
-                    state.sessions > 0 -> ChooseBookCard(
-                        hint = stringResource(R.string.profile_choose_book_hint),
-                        onOpenLibrary = onOpenLibrary,
-                        onOpenCatalog = onOpenCatalog,
-                    )
-                    else -> StartReadingCard(onOpenLibrary, onOpenCatalog)
+                StateContent(
+                    state = if (recent == null || state == null) UiState.Loading else UiState.Data(recent to state.sessions),
+                    loading = { ContinuePlaceholder() },
+                ) { (books, sessions) ->
+                    Box(Modifier.fillMaxWidth().yomuAnimateContentSize()) {
+                        when {
+                            books.isNotEmpty() -> ContinueAndRecentCard(
+                                recent = books,
+                                place = place,
+                                onOpen = ::openRecent,
+                                onLongClick = ::openRecentWheel,
+                                onOpenAllHistory = onOpenHistory,
+                            )
+                            sessions > 0 -> ChooseBookCard(
+                                hint = stringResource(R.string.profile_choose_book_hint),
+                                onOpenLibrary = onOpenLibrary,
+                                onOpenCatalog = onOpenCatalog,
+                            )
+                            else -> StartReadingCard(onOpenLibrary, onOpenCatalog)
+                        }
+                    }
                 }
             }
         }
@@ -929,7 +945,9 @@ private fun SparklineBars(
     val max = remember(values) { values.maxOrNull()?.coerceAtLeast(1L) ?: 1L }
     val bars = if (values.isEmpty()) List(7) { 0L } else values
     val grow = remember(reduce) { Animatable(if (reduce) 1f else 0f) }
-    LaunchedEffect(values, reduce) {
+    val visible = LocalTabVisible.current
+    LaunchedEffect(values, reduce, visible) {
+        snapshotFlow { visible?.value != false }.first { it }
         if (reduce) grow.snapTo(1f)
         else {
             grow.snapTo(0f)
@@ -1117,7 +1135,7 @@ private fun TrackingBentoCard(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(Dimens.l),
+            modifier = Modifier.fillMaxWidth().yomuAnimateContentSize().padding(Dimens.l),
             verticalArrangement = Arrangement.spacedBy(Dimens.s),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {

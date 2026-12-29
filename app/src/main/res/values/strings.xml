@@ -13,7 +13,21 @@
     <string name="onboarding_goal_manga">Read manga and comics</string>
     <string name="onboarding_goal_audio">Listen to audiobooks</string>
     <string name="onboarding_goal_language">Learn a language</string>
-    <string name="onboarding_goal_switch">You can change this at any time; the choice does not hide anything.</string>
+    <string name="onboarding_genres_title">What genres do you like?</string>
+    <string name="onboarding_genres_hint">Pick as many as you like for recommendations. You can change them later in For you.</string>
+    <string name="onboarding_genre_fantasy">Fantasy</string>
+    <string name="onboarding_genre_adventure">Adventure</string>
+    <string name="onboarding_genre_romance">Romance</string>
+    <string name="onboarding_genre_comedy">Comedy</string>
+    <string name="onboarding_genre_drama">Drama</string>
+    <string name="onboarding_genre_sci_fi">Sci-fi</string>
+    <string name="onboarding_genre_action">Action</string>
+    <string name="onboarding_genre_mystery">Mystery</string>
+    <string name="onboarding_genre_thriller">Thriller</string>
+    <string name="onboarding_genre_historical">Historical</string>
+    <string name="onboarding_genre_horror">Horror</string>
+    <string name="onboarding_genre_slice_of_life">Slice of life</string>
+    <string name="onboarding_goal_switch">All features stay available whatever you choose.</string>
     <string name="onboarding_manga_title">Where is your manga?</string>
     <string name="onboarding_manga_text">Pick a folder of chapters or one CBZ/ZIP archive. Folders with several series are grouped into books.</string>
     <string name="onboarding_audio_title">Where are your audiobooks?</string>
@@ -35,7 +49,7 @@
     <string name="onboarding_folder_hint">You can skip this step and import single files from the library later.</string>
     <string name="onboarding_language_title">Translate into</string>
     <string name="onboarding_language_text">Words and sentences you look up will be translated into this language. You can change it in the settings.</string>
-    <string name="onboarding_restore_hint">Already used Yomu? Restore a backup to bring back the library, progress, notes and settings.</string>
+    <string name="onboarding_restore_hint">Restore a Yomu backup or import your library from another reader.</string>
     <string name="onboarding_restore_failed">Could not restore this file. It may be damaged or made by a newer version.</string>
     <plurals name="import_result">
         <item quantity="one">%d book added</item>
@@ -524,7 +538,11 @@
     <string name="onboarding_yomu_accent">Yomu accent</string>
     <string name="onboarding_classic_accent">Classic accent</string>
     <string name="cloud_login_retry">Start sign-in again from Yomu.</string>
-    <string name="onboarding_kotatsu_import">Import from Kotatsu</string>
+    <string name="onboarding_backup_short">Backup</string>
+    <string name="onboarding_kotatsu_short" translatable="false">Kotatsu</string>
+    <string name="onboarding_reader_import">Import</string>
+    <string name="onboarding_choose_reader">Which reader did you use?</string>
+    <string name="onboarding_mihon_short" translatable="false">Mihon / Tachiyomi</string>
     <string name="onboarding_kotatsu_done">Imported from Kotatsu: %1$d favorites, %2$d history, %3$d bookmarks, %4$d categories, %5$d trackers</string>
     <plurals name="onboarding_kotatsu_skipped">
         <item quantity="one">%1$d incompatible entry skipped</item>

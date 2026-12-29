@@ -72,6 +72,7 @@ import androidx.lifecycle.viewModelScope
 import app.yomu.R
 import app.yomu.core.common.ScreenErrors
 import app.yomu.core.common.Share
+import app.yomu.core.common.UiState
 import app.yomu.core.common.runCatchingApp
 import app.yomu.core.database.TrackEntity
 import app.yomu.core.database.YomuDatabase
@@ -87,9 +88,11 @@ import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.SheetRowDivider
 import app.yomu.core.ui.components.SkeletonList
+import app.yomu.core.ui.components.StateContent
 import app.yomu.core.ui.components.YomuCard
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.navBarBottomPadding
+import app.yomu.core.ui.components.yomuAnimateContentSize
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.data.tracking.TrackerManager
 import app.yomu.data.tracking.TrackerManager.Companion.toEntry
@@ -340,18 +343,33 @@ fun TrackingPane(
 ) {
     val context = LocalContext.current
     val state by viewModel.state.collectAsStateWithLifecycle()
+    LaunchedEffect(viewModel) {
+        viewModel.events.collect { e -> snackbar.showSnackbar(eventMessage(context, e)) }
+    }
+    StateContent(
+        state = state?.let { UiState.Data(it) } ?: UiState.Loading,
+        loading = { SkeletonList(modifier.padding(top = topInset)) },
+    ) { loaded ->
+        TrackingContent(loaded, viewModel, onOpenTitle, onBookDetails, onOpenSettings, modifier, onOpenTrackerPage, topInset)
+    }
+}
+
+@Composable
+private fun TrackingContent(
+    s: TrackingUi,
+    viewModel: ProfileTrackingViewModel,
+    onOpenTitle: (Long) -> Unit,
+    onBookDetails: (Long) -> Unit,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier,
+    onOpenTrackerPage: ((TrackService, Long) -> Unit)?,
+    topInset: Dp,
+) {
+    val context = LocalContext.current
     val mergedByTitleKey by viewModel.mergedByTitleKey.collectAsStateWithLifecycle()
     val remoteGroups by viewModel.remoteGroups.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     var filter by rememberSaveable { mutableStateOf<TrackStatus?>(null) }
-    LaunchedEffect(viewModel) {
-        viewModel.events.collect { e -> snackbar.showSnackbar(eventMessage(context, e)) }
-    }
-    val s = state
-    if (s == null) {
-        SkeletonList(modifier.padding(top = topInset))
-        return
-    }
     val shown = remember(s, filter) { filter?.let { f -> s.titles.filter { it.has(f) } } ?: s.titles }
     var signOut by remember { mutableStateOf<TrackService?>(null) }
     var passwordService by remember { mutableStateOf<TrackService?>(null) }
@@ -547,7 +565,7 @@ private fun AccountsCard(
     onAccountClick: (TrackerAccount) -> Unit,
 ) {
     YomuCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(vertical = Dimens.m)) {
+        Column(Modifier.yomuAnimateContentSize().padding(vertical = Dimens.m)) {
             Text(
                 stringResource(R.string.profile_track_accounts),
                 style = MaterialTheme.typography.titleMedium,

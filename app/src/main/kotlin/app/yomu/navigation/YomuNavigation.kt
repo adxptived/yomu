@@ -961,7 +961,7 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                 onOpenWebView = { nav.openBrowser(it) },
             )
         }
-        screen<TitleRoute>(reduceState) { entry ->
+        screen<TitleRoute>(reduceState, ScreenTransitionStyle.COVER_DETAIL) { entry ->
             val r = entry.toRoute<TitleRoute>()
             TitleScreen(
                 viewModel = koinViewModel { parametersOf(r.entryId) },
