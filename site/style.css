@@ -1,8 +1,8 @@
 * { box-sizing:border-box }
-:root { color-scheme:dark; --accent:#d3bcff; --line:#ffffff25; --sky:clamp(710px,58vw,940px) }
+:root { color-scheme:dark; --accent:#e1ccff; --line:#ffffff25; --sky:clamp(710px,58vw,940px) }
 body { margin:0; background:#0e0d18; color:#fbfaff; font:1rem/1.55 "Segoe UI",Arial,sans-serif }
-body::before { content:""; position:absolute; inset:0 0 auto; height:490px; z-index:-1; background:linear-gradient(#0e0d1877,#0e0d18),url(assets/night.webp) center/cover }
-.home::before { height:var(--sky); background:linear-gradient(transparent 78%,#0e0d18),url(assets/night.webp) center/100% 100% }
+body::before { content:""; position:absolute; inset:0 0 auto; height:490px; z-index:-1; background:linear-gradient(#0e0d1899,#0e0d18),url(assets/dusk.webp) center/cover }
+.home::before { height:var(--sky); background:linear-gradient(#0e0d1850,transparent 44%,transparent 78%,#0e0d18),url(assets/dusk.webp) center/100% 100% }
 .wrap { width:min(88%,1220px); margin:auto }
 a { color:var(--accent); text-underline-offset:5px }
 a:hover { color:white }
@@ -20,20 +20,29 @@ nav a[aria-current] { color:white; box-shadow:inset 0 -2px var(--accent) }
 .btn:hover,.actions .btn:hover { background:#eadfff }
 .outline:hover,.git:hover { background:#52456a }
 .hero,.split { display:grid; grid-template-columns:1fr 1fr; align-items:center }
-.hero { min-height:calc(var(--sky) - 102px); padding:30px 0 80px }
+.hero { min-height:calc(var(--sky) - 102px); padding:10px 0 50px }
 h1,h2,p { margin:0 }
 h1,h2 { line-height:1.06; letter-spacing:-.055em; font-weight:600 }
-h1 { font-size:clamp(3.6rem,6.6vw,6.4rem) }
+h1 { font-size:clamp(3.6rem,6.1vw,6.4rem) }
 em { font-family:Georgia,serif; font-weight:400; color:var(--accent); letter-spacing:-.045em }
 p { font-size:1.15rem; color:#d3cfde; margin:1.4rem 0; max-width:46ch }
-.hero p { font-size:clamp(1.12rem,1.46vw,1.34rem); max-width:43ch; margin:1.8rem 0 2rem }
+.hero p { font-size:clamp(1.12rem,1.46vw,1.34rem); max-width:38ch; margin:1.8rem 0 2rem }
 .actions,footer { flex-wrap:wrap }
 .pair { position:relative; width:100%; aspect-ratio:1 }
 .phone { display:block; width:238px; padding:5px; background:#09090e; border:2px solid #817b8c; border-radius:12% / 6%; box-shadow:0 20px 45px #08061470, inset 0 0 0 1px #41414b }
 .phone img { display:block; width:100%; height:auto; border-radius:10% / 5% }
 .pair .phone { position:absolute }
-.pair .library { width:47%; top:1%; left:12%; transform:rotate(-7deg) }
-.pair .manga { width:42%; top:9%; left:52%; transform:rotate(10deg) }
+.pair .library { width:44%; top:3%; left:13% }
+.pair .manga { width:37%; top:10%; left:54% }
+.showcase { min-width:0 }
+.picker:not([hidden]) { display:flex; flex-wrap:wrap; justify-content:center; margin:12px auto 0; gap:2px }
+.picker button { font:inherit; font-size:.91rem; color:#e0dae9; background:#100e2080; border:0; border-radius:24px; padding:0 13px; min-height:46px; cursor:pointer }
+.picker button:hover { background:#ffffff22 }
+.picker [aria-pressed=true] { background:var(--accent); color:#241a34 }
+.brand img { border-radius:26% }
+@media(max-width:510px) {
+ .picker button { font-size:.82rem; padding:0 7px }
+}
 .strip { display:grid; grid-template-columns:repeat(4,1fr); gap:3rem; padding:48px 0; border-block:1px solid var(--line) }
 .strip a { color:#bcb7cd }
 .strip h2 { color:white; font-size:1.38rem; letter-spacing:-.03em; margin-bottom:12px }
@@ -63,7 +72,7 @@ footer .brand { margin-right:auto }
 }
 @media(max-width:900px) {
  .hero,.split { grid-template-columns:1fr; text-align:center; gap:42px; padding:44px 0 }
- .home::before { top:410px; height:560px; background:linear-gradient(#0e0d18,transparent 28%,transparent 75%,#0e0d18),url(assets/night.webp) 88% center/auto 100% }
+ .home::before { top:410px; height:560px; background:linear-gradient(#0e0d18,transparent 28%,transparent 75%,#0e0d18),url(assets/dusk.webp) 58% center/auto 100% }
  .pair { width:min(100%,460px); margin:auto; transform:translateX(-3%) }
  .hero p,.split p { margin:22px auto }
  .actions { justify-content:center }
