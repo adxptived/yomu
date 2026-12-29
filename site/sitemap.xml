@@ -1,6 +1,10 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://adxptived.github.io/yomu/</loc></url>
-  <url><loc>https://adxptived.github.io/yomu/features.html</loc></url>
-  <url><loc>https://adxptived.github.io/yomu/guides.html</loc></url>
   <url><loc>https://adxptived.github.io/yomu/download.html</loc></url>
+  <url><loc>https://adxptived.github.io/yomu/download.ru.html</loc></url>
+  <url><loc>https://adxptived.github.io/yomu/features.html</loc></url>
+  <url><loc>https://adxptived.github.io/yomu/features.ru.html</loc></url>
+  <url><loc>https://adxptived.github.io/yomu/guides.html</loc></url>
+  <url><loc>https://adxptived.github.io/yomu/guides.ru.html</loc></url>
+  <url><loc>https://adxptived.github.io/yomu/</loc></url>
+  <url><loc>https://adxptived.github.io/yomu/index.ru.html</loc></url>
 </urlset>
