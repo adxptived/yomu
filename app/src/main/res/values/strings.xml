@@ -66,6 +66,13 @@
     <string name="whats_new_title">What\'s new in Yomu</string>
     <string name="whats_new_ok">Got it</string>
     <string name="whats_new_all">All changes</string>
+    <string-array name="whats_new_3_0_8">
+        <item>Major performance boost — up to 14% faster startup, 43% less graphics memory on tabs, up to 66% faster Activity loading, and up to 45% less memory in the background.</item>
+        <item>New Flashcards and Quick Actions home-screen widgets, plus refreshed glass, clear, and Material styles across all widgets.</item>
+        <item>Faster EPUB, FB2, PDF, and manga reading with saved jump-back history, richer multi-source book metadata, and interactive character &amp; staff cards.</item>
+        <item>Safer offline reading with Trash recovery, broken-chapter repair, library health checks, Safe Mode, and 32-bit Android support.</item>
+    </string-array>
+
     <string-array name="whats_new_3_0_7">
         <item>Full German, French, and Spanish localizations — pick your language in Settings → Appearance → App language.</item>
         <item>Smart dark mode for PDF keeps photos and color illustrations natural instead of turning them into negatives.</item>

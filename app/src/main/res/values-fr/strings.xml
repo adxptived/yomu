@@ -65,6 +65,13 @@
     <string name="whats_new_title">Nouveautés dans Yomu</string>
     <string name="whats_new_ok">Compris</string>
     <string name="whats_new_all">Tous les changements</string>
+    <string-array name="whats_new_3_0_8">
+        <item>Gros gain de performances — démarrage jusqu\'à 14 % plus rapide, 43 % de mémoire graphique en moins sur les onglets, Activité jusqu\'à 66 % plus rapide et jusqu\'à 45 % de RAM en moins en arrière-plan.</item>
+        <item>Nouveaux widgets Cartes mémoire et Actions rapides pour l\'écran d\'accueil, plus des styles verre, transparent et Material repensés pour tous les widgets.</item>
+        <item>Lecture EPUB, FB2, PDF et manga plus rapide avec historique de retour sauvegardé, fiches livres enrichies depuis plusieurs catalogues et cartes de personnages interactives.</item>
+        <item>Lecture hors ligne plus sûre avec corbeille, réparation de chapitres, vérification de la bibliothèque, mode sans échec et prise en charge des appareils Android 32 bits.</item>
+    </string-array>
+
     <string-array name="whats_new_3_0_7">
         <item>Traduction complète en allemand, français et espagnol — choisissez votre langue dans Paramètres → Apparence → Langue de l\'application.</item>
         <item>Le mode sombre intelligent pour PDF assombrit les pages et éclaircit le texte tout en gardant des photos et illustrations naturelles.</item>

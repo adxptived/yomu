@@ -1,0 +1,4 @@
+- Großer Leistungsschub: bis zu 14 % schnellerer Start, 43 % weniger GPU-Speicher, Aktivität bis zu 66 % schneller und bis zu 45 % weniger RAM im Hintergrund.
+- Neue Widgets für Vokabelkarten und Schnellaktionen plus frische Glas- und Material-Designs.
+- Schnelleres EPUB-, FB2-, PDF- und Manga-Lesen mit Sprungverlauf, reicheren Buchinfos und Charakterkarten.
+- Papierkorb, Kapitelreparatur, abgesicherter Modus und 32-Bit-Android-Support.

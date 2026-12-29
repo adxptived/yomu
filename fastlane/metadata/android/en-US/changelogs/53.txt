@@ -1,0 +1,4 @@
+- Major performance boost: up to 14% faster startup, 43% less graphics memory on tabs, up to 66% faster Activity loading, and up to 45% less RAM in background.
+- New Flashcards and Quick Actions home-screen widgets, plus refreshed glass and Material themes.
+- Faster EPUB, FB2, PDF, and manga reading with saved jump-back history, richer book metadata, and character cards.
+- Trash recovery, chapter repair, Safe Mode, and 32-bit Android support.

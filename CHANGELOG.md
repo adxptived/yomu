@@ -2,6 +2,34 @@
 
 All notable changes to Yomu are documented in this file. Each version lists what was added, changed and fixed.
 
+## 3.0.8
+
+A major performance and smoothness update — up to 14% faster cold startup, 43% less graphics memory on tabs, up to 66% faster Activity loading, up to 45% less memory in the background, and faster EPUB, PDF, and manga reading — alongside new Flashcards and Quick Actions home-screen widgets, richer multi-source book metadata, Trash recovery, Safe Mode, and 32-bit Android support.
+
+### Added
+
+- **Flashcard & Quick Actions widgets** — Review saved vocabulary right from your home screen with the new Flashcards widget, or jump straight into Library, Search, or your latest read with the Quick Actions widget. All home-screen widgets now support glass, clear, light, dark, and AMOLED themes with compact and expanded layouts.
+- **Interactive character & staff details** — Tap any character or staff member on an AniList title page to open their full detail sheet and save their artwork directly to your gallery.
+- **Trash recovery & library health checks** — Recover recently deleted books from Trash, scan your library for missing or damaged files, and repair broken downloaded chapters right inside Yomu.
+- **Safe Mode & privacy-first issue reports** — If Yomu ever crashes repeatedly on launch, Safe Mode helps you recover without losing your library. When reporting a bug, you can preview anonymized diagnostic logs before sending.
+- **32-bit Android device support** — Added 32-bit ARM release builds so Yomu can be installed on older Android phones and tablets.
+
+### Improved
+
+- **Faster app launch & smoother first run** — Cold startup is up to 14% faster, and moving through onboarding (goals, genres, and library import) into your Library is up to 45% smoother with up to 28–41% fewer frame drops.
+- **Smoother tab switching & faster Activity** — Switching between Library, Catalog, Activity, and Settings uses 43% less graphics memory with 22% fewer stutters, and opening the Activity tab for the first time is up to 66% faster.
+- **Silky scrolling in large libraries & steady return position** — Browsing libraries with hundreds of book covers stays smooth without sudden hitches, sorting large collections uses 96% less temporary memory, View & Sort animations are 50% smoother, translucent glass surfaces feel much lighter, and returning from Book Details or the Reader keeps your exact scroll position without jumping.
+- **Faster EPUB, FB2, PDF & manga reading** — Books and chapters open more quickly, switching fonts or reading modes in EPUB and dark mode in PDF feels snappier, manga and comic archives (including folders and long webtoon strips) load pages faster, and your jump-back reading history stays saved even after closing the reader.
+- **Lower memory usage & better battery life** — Yomu now frees 31–45% of its memory when you switch to another app (nearly 100 MB on large libraries), keeps cover memory usage in check for big collections, and uses less battery during background backups and audiobook playback.
+- **Smoother tab swipes & refined transitions** — Swipe naturally between tabs across Library, Catalog, Title pages, and Ratings, with unified screen transitions, smoother cover animations, and refined context menus.
+- **Richer, faster book metadata** — Book pages now combine descriptions, covers, and edition details from Google Books, Apple Books, Open Library, and FantLab, with faster file links and smoother animated metadata cards.
+- **More reliable sources, trackers & media controls** — Automatic backoff when sources or trackers are temporarily busy, faster AniList loading, and cleaner Android 13+ media notification controls.
+- **Easier library import from other readers** — Importing your library from Kotatsu, Mihon, or Tachiyomi during setup or from Library is now more convenient with clearer, localized step-by-step prompts.
+
+### Fixed
+
+- **Backups, sync & offline reliability** — Fixed edge cases in backup restoration, sync merging, offline download readiness, and EPUB/DOCX progress saving, with automatic safety backups before major app updates.
+
 ## 3.0.7
 
 Full German, French, and Spanish app localizations, smart dark mode for PDF that preserves color illustrations, customizable translation context and term teaching, built-in offline manga OCR, and smoother update and navigation flows.
