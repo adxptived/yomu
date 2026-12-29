@@ -37,6 +37,9 @@ val LocalNavBarInset = compositionLocalOf { 0.dp }
  */
 val LocalNavBarHidden = staticCompositionLocalOf<MutableState<Boolean>?> { null }
 
+/** Keep controls aligned with the optional resume button even while it is absent. */
+val LocalNavActionDiameter = compositionLocalOf { FloatingNavBarDefaults.pillHeight(true) }
+
 object FloatingNavBarDefaults {
     val maxWidth = 520.dp
     val actionGap = 6.dp

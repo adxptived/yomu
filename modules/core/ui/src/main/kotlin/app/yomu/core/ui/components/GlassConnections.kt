@@ -297,6 +297,7 @@ internal class GlassMaterial(
     val dark: Boolean,
     private val shape: Shape? = null,
     val topAligned: Boolean = false,
+    val liftWhenAnchored: Boolean = false,
 ) {
     fun radius(box: Rect, density: Density, direction: LayoutDirection): Float {
         val outline = shape?.createOutline(box.size, direction, density)

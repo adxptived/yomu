@@ -27,6 +27,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -79,27 +82,33 @@ internal fun ChapterActions(
     val currentStart by rememberUpdatedState(start)
     val currentEnd by rememberUpdatedState(end)
     val currentDeleting by rememberUpdatedState(deleting)
-    var offset by remember(enabled, start?.label, end?.label) { mutableFloatStateOf(0f) }
-    var progress by remember(enabled, start?.label, end?.label) { mutableFloatStateOf(0f) }
+    var offset by remember(enabled) { mutableFloatStateOf(0f) }
+    var progress by remember(enabled) { mutableFloatStateOf(0f) }
+
+    // A committed download can enter the queue before the capsule has closed.
+    var closingAction by remember(enabled) { mutableStateOf<SwipeAction?>(null) }
+    var returning by remember(enabled) { mutableStateOf<Job?>(null) }
 
     Box(
         modifier.fillMaxWidth().clipToBounds()
             .pointerInput(enabled, start?.label, end?.label, rtl, reduce) {
                 if (!enabled || (start == null && end == null)) return@pointerInput
-                var returning: Job? = null
                 var travel = 0f
                 fun settle() {
+                    closingAction = if (offset > 0f) currentStart else currentEnd
                     val from = offset
                     val fraction = progress
                     if (reduce) {
                         offset = 0f
                         progress = 0f
+                        closingAction = null
                     } else {
                         returning = scope.launch {
-                            animate(1f, 0f, animationSpec = YomuMotion.effectsTween(YomuMotion.PRESS_UP_MS)) { value, _ ->
+                            animate(1f, 0f, animationSpec = YomuMotion.effectsTween(YomuMotion.TAB_SWITCH_MS)) { value, _ ->
                                 offset = from * value
                                 progress = fraction * value
                             }
+                            closingAction = null
                         }
                     }
                 }
@@ -120,9 +129,8 @@ internal fun ChapterActions(
                         return@awaitEachGesture
                     }
                     returning?.cancel()
-                    travel = 0f
-                    offset = 0f
-                    progress = 0f
+                    closingAction = null
+                    travel = offset
                     fun applyDelta(delta: Float) {
                         travel += if (rtl) -delta else delta
                         if (currentStart == null) travel = travel.coerceAtMost(0f)
@@ -165,16 +173,26 @@ internal fun ChapterActions(
             },
     ) {
         val fromStart = offset > 0f
-        val action = if (fromStart) start else end
+        val action = closingAction ?: if (fromStart) start else end
+        // Match the 40 dp glass inside the 48 dp target and the list row's end padding.
+        val diameter = 40.dp
+        val inset = Dimens.l + (Dimens.touch - diameter) / 2
+        val travel = with(LocalDensity.current) { abs(offset).toDp() }
         if (offset != 0f && action != null) {
-            val width = with(LocalDensity.current) { abs(offset).toDp() }
+            val width = if (fromStart) travel else diameter + travel
             ChapterSwipeHint(
                 action = action,
                 progress = progress,
                 destructive = !fromStart && deleting,
-                showLabel = width >= 128.dp && LocalDensity.current.fontScale <= 1.3f,
+                expandingDownload = !fromStart,
+                labelAlpha = when {
+                    LocalDensity.current.fontScale > 1.3f -> 0f
+                    fromStart -> if (width >= 128.dp) 1f else 0f
+                    else -> ((width - 112.dp) / 32.dp).coerceIn(0f, 1f)
+                },
                 modifier = Modifier.align(if (fromStart) Alignment.CenterStart else Alignment.CenterEnd)
-                    .width(width).padding(horizontal = Dimens.s),
+                    .then(if (fromStart) Modifier.width(width).padding(horizontal = Dimens.s)
+                        else Modifier.padding(end = inset).width(width).height(diameter)),
             )
         }
         // On the download side only the trailing control travels the full distance.
@@ -185,7 +203,7 @@ internal fun ChapterActions(
                 if (offset >= 0f) {
                     drawContent()
                 } else {
-                    val edge = (-offset).coerceAtMost(size.width)
+                    val edge = ((inset + diameter).toPx() - offset).coerceAtMost(size.width)
                     val left = if (rtl) edge else 0f
                     val right = if (rtl) size.width else size.width - edge
                     clipRect(left = left, right = right) { this@drawWithContent.drawContent() }
@@ -214,7 +232,8 @@ private fun ChapterSwipeHint(
     action: SwipeAction,
     progress: Float,
     destructive: Boolean,
-    showLabel: Boolean,
+    expandingDownload: Boolean,
+    labelAlpha: Float,
     modifier: Modifier,
 ) {
     val armed = progress >= 1f
@@ -230,22 +249,28 @@ private fun ChapterSwipeHint(
         armed -> Modifier.glassAccent()
         else -> Modifier.glassFinish(GlassFinishRole.Tool, CircleShape)
     }
+    val showLabel = labelAlpha > 0f
     Row(
-        modifier.height(Dimens.touch).then(surface).padding(horizontal = Dimens.s),
-        horizontalArrangement = Arrangement.spacedBy(Dimens.xs, Alignment.CenterHorizontally),
+        modifier.height(Dimens.touch).then(surface).padding(horizontal = if (expandingDownload) Dimens.xs else Dimens.s),
+        horizontalArrangement = Arrangement.spacedBy(Dimens.xs, if (expandingDownload) Alignment.Start else Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.size(30.dp)) {
+            val reveal = if (expandingDownload) (progress * 4f).coerceAtMost(1f) else 1f
+            Canvas(Modifier.size(30.dp).alpha(reveal)) {
                 val ring = Stroke(2.dp.toPx(), cap = StrokeCap.Round)
                 drawCircle(ink.copy(alpha = 0.16f), style = ring)
                 drawArc(ink, -90f, 360f * progress, useCenter = false, style = ring)
             }
-            Icon(action.icon, if (showLabel) null else action.label, Modifier.size(18.dp), tint = ink)
+            Icon(action.icon, if (showLabel) null else action.label, Modifier.size(24.dp - 6.dp * reveal),
+                tint = lerp(colors.onSurface, ink, reveal),
+            )
         }
         if (showLabel) {
             Text(
-                action.label, color = ink, style = MaterialTheme.typography.labelMedium,
+                action.label,
+                modifier = if (expandingDownload) Modifier.weight(1f).padding(end = Dimens.s).alpha(labelAlpha) else Modifier,
+                color = ink, style = MaterialTheme.typography.labelMedium,
                 textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
         }

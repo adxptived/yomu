@@ -53,18 +53,23 @@ class TabSwipeState internal constructor(
     var offsetPx: Float by mutableFloatStateOf(0f)
         private set
 
+    var contentAlpha: Float by mutableFloatStateOf(1f)
+        private set
+
     internal var tabIndex: Int = 0
     internal var tabCount: Int = 1
     internal var enabled: Boolean = true
     internal var rtl: Boolean = false
     internal var reduceMotion: Boolean = false
     internal var onSelect: (Int) -> Unit = {}
+    internal var onCustomSwitch: ((targetIndex: Int, forward: Boolean, offsetPx: Float) -> Unit)? = null
 
     private var settleJob: Job? = null
 
-    internal fun resetNow() {
+    fun resetNow() {
         settleJob?.cancel()
         if (offsetPx != 0f) offsetPx = 0f
+        if (contentAlpha != 1f) contentAlpha = 1f
     }
 
     val canPrev: Boolean get() = tabIndex > 0
@@ -89,9 +94,12 @@ class TabSwipeState internal constructor(
         val minAllowed = if ((rtl && canPrev) || (!rtl && canNext)) -maxDragPx else 0f
         val maxAllowed = if ((rtl && canNext) || (!rtl && canPrev)) maxDragPx else 0f
         offsetPx = (offsetPx + damped).coerceIn(minAllowed, maxAllowed)
+        contentAlpha = if (reduceMotion || maxDragPx <= 0f) 1f else {
+            1f - 0.14f * (kotlin.math.abs(offsetPx) / maxDragPx).coerceIn(0f, 1f)
+        }
     }
 
-    /** Programmatic tab switch (e.g. tapping a tab pill) with a subtle directional slide-in. */
+    /** Programmatic tab switch (e.g. tapping a tab pill) with a subtle directional slide-in and fade. */
     fun switchTo(targetIndex: Int) {
         val clamped = targetIndex.coerceIn(0, (tabCount - 1).coerceAtLeast(0))
         if (clamped == tabIndex) {
@@ -99,20 +107,34 @@ class TabSwipeState internal constructor(
             return
         }
         val forward = clamped > tabIndex
+        val custom = onCustomSwitch
+        if (custom != null) {
+            val startOffset = offsetPx
+            resetNow()
+            custom(clamped, forward, startOffset)
+            return
+        }
         onSelect(clamped)
         settleJob?.cancel()
         if (reduceMotion) {
             offsetPx = 0f
+            contentAlpha = 1f
             return
         }
         val startX = if (forward) (if (rtl) -slideInPx else slideInPx) else (if (rtl) slideInPx else -slideInPx)
         offsetPx = startX
+        contentAlpha = 0.25f
         settleJob = scope.launch {
             animate(
-                initialValue = startX,
-                targetValue = 0f,
-                animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow),
-            ) { value, _ -> offsetPx = value }
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = spring(dampingRatio = 0.90f, stiffness = Spring.StiffnessMediumLow),
+            ) { value, _ ->
+                offsetPx = startX * (1f - value)
+                contentAlpha = (0.25f + 0.75f * value).coerceIn(0f, 1f)
+            }
+            offsetPx = 0f
+            contentAlpha = 1f
         }
     }
 
@@ -139,17 +161,24 @@ class TabSwipeState internal constructor(
     private fun springBack() {
         settleJob?.cancel()
         val from = offsetPx
-        if (from == 0f) return
+        val fromAlpha = contentAlpha
+        if (from == 0f && fromAlpha == 1f) return
         if (reduceMotion) {
             offsetPx = 0f
+            contentAlpha = 1f
             return
         }
         settleJob = scope.launch {
             animate(
-                initialValue = from,
-                targetValue = 0f,
+                initialValue = 0f,
+                targetValue = 1f,
                 animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMedium),
-            ) { value, _ -> offsetPx = value }
+            ) { value, _ ->
+                offsetPx = from * (1f - value)
+                contentAlpha = (fromAlpha + (1f - fromAlpha) * value).coerceIn(0f, 1f)
+            }
+            offsetPx = 0f
+            contentAlpha = 1f
         }
     }
 
@@ -185,6 +214,7 @@ fun rememberTabSwipeState(
     tabIndex: Int,
     tabCount: Int,
     enabled: Boolean = true,
+    onCustomSwitch: ((targetIndex: Int, forward: Boolean, offsetPx: Float) -> Unit)? = null,
     onSelectTab: (Int) -> Unit,
 ): TabSwipeState {
     val scope = rememberCoroutineScope()
@@ -193,9 +223,10 @@ fun rememberTabSwipeState(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val reduceMotion = LocalReduceMotion.current
     val currentOnSelect by rememberUpdatedState(onSelectTab)
+    val currentOnCustomSwitch by rememberUpdatedState(onCustomSwitch)
     val thresholdPx = with(density) { 52.dp.toPx() }
     val maxDragPx = with(density) { 112.dp.toPx() }
-    val slideInPx = with(density) { 64.dp.toPx() }
+    val slideInPx = with(density) { 28.dp.toPx() }
 
     val state = remember(scope, haptic) {
         TabSwipeState(scope, haptic, thresholdPx, maxDragPx, slideInPx)
@@ -211,6 +242,7 @@ fun rememberTabSwipeState(
         state.maxDragPx = maxDragPx
         state.slideInPx = slideInPx
         state.onSelect = currentOnSelect
+        state.onCustomSwitch = currentOnCustomSwitch
         if ((wasEnabled && !enabled) || tabCount <= 1) {
             state.resetNow()
         }
@@ -267,7 +299,8 @@ fun Modifier.tabSwipeContainer(state: TabSwipeState): Modifier = this
         }
     }
 
-/** Applies the live drag / spring-in horizontal translation in the graphics layer (zero recomposition). */
+/** Applies the live drag / spring-in horizontal translation and fade in the graphics layer (zero recomposition). */
 fun Modifier.tabSwipeOffset(state: TabSwipeState): Modifier = this.graphicsLayer {
     translationX = state.offsetPx
+    alpha = state.contentAlpha
 }

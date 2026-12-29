@@ -274,9 +274,19 @@ internal fun Modifier.joinedGlass(group: GlassSurfaceGroup, backdrop: GlassBackd
     val page = MaterialTheme.colorScheme.background
     val capture = backdrop as? GlassBackdrop.Capture
     val layer = layout { measurable, constraints ->
-        // Leave room for the spring and stacked dock capsules (mini player, incognito) above the nav bar.
+        // Leave room for the spring and stacked dock capsules (mini player, incognito, vertical action rail) above the nav bar.
         val padX = 64.dp.roundToPx()
-        val padTop = 148.dp.roundToPx()
+        var minTop = Float.POSITIVE_INFINITY
+        var maxBottom = Float.NEGATIVE_INFINITY
+        for (member in group.members) {
+            if (member.material?.role != GlassFinishRole.Dock) continue
+            val b = member.bounds() ?: continue
+            if (b.top < minTop) minTop = b.top
+            if (b.bottom > maxBottom) maxBottom = b.bottom
+        }
+        val span = if (minTop < maxBottom) (maxBottom - minTop).toInt() else 0
+        val padTop = maxOf(148.dp.roundToPx(), (span - constraints.maxHeight).coerceAtLeast(0) + 64.dp.roundToPx())
+            .coerceAtMost(480.dp.roundToPx())
         val padBottom = 64.dp.roundToPx()
         val child = measurable.measure(
             Constraints.fixed(constraints.maxWidth + 2 * padX, constraints.maxHeight + padTop + padBottom),
@@ -323,6 +333,7 @@ internal fun rememberGlassMaterial(
     backdrop: GlassBackdrop,
     overlay: Color = Color.Transparent,
     shape: Shape? = null,
+    liftWhenAnchored: Boolean = false,
 ): GlassMaterial? {
     if (group == null) return null
     val scheme = MaterialTheme.colorScheme
@@ -330,7 +341,9 @@ internal fun rememberGlassMaterial(
     val role = GlassFinishRole.Dock
     val base = overlay.compositeOver(role.base(scheme.background, scheme.surfaceContainerHigh, dark))
     val color = role.surfaceTint(base, dark, scheme.background, backdrop)
-    val material = remember(group, dark, shape) { GlassMaterial(group, role, dark, shape = shape) }
+    val material = remember(group, dark, shape, liftWhenAnchored) {
+        GlassMaterial(group, role, dark, shape = shape, liftWhenAnchored = liftWhenAnchored)
+    }
     material.color = rememberUpdatedState(color)
     return material
 }
@@ -364,7 +377,13 @@ fun GlassDockCapsule(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val group = if (supportsGlassMaterial()) LocalGlassSurfaces.current else null
-    val material = rememberGlassMaterial(group, backdrop, tintOverlay, shape = shape.takeIf { it != CircleShape })
+    val material = rememberGlassMaterial(
+        group,
+        backdrop,
+        tintOverlay,
+        shape = shape.takeIf { it != CircleShape },
+        liftWhenAnchored = true,
+    )
     val scheme = MaterialTheme.colorScheme
     val dark = isDarkScheme()
     val role = GlassFinishRole.Dock

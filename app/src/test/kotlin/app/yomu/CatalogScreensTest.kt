@@ -12,6 +12,9 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.unit.dp
+import app.yomu.core.ui.components.LocalNavBarInset
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -177,13 +180,15 @@ class CatalogScreensTest {
         id
     }
 
-    private fun showTitle(id: Long, onPreviewChapter: ((Long) -> Unit)? = null) = compose.setContent {
+    private fun showTitle(id: Long, withDock: Boolean = false, onPreviewChapter: ((Long) -> Unit)? = null) = compose.setContent {
         YomuTheme {
-            TitleScreen(
-                viewModel = koinViewModel { parametersOf(id) },
-                onBack = {}, onReadChapter = {}, onMigrate = { _, _ -> }, onOpenWebView = {}, onOpenDownloads = {},
-                onPreviewChapter = onPreviewChapter,
-            )
+            CompositionLocalProvider(LocalNavBarInset provides if (withDock) 84.dp else 0.dp) {
+                TitleScreen(
+                    viewModel = koinViewModel { parametersOf(id) },
+                    onBack = {}, onReadChapter = {}, onMigrate = { _, _ -> }, onOpenWebView = {}, onOpenDownloads = {},
+                    onPreviewChapter = onPreviewChapter,
+                )
+            }
         }
     }
 
@@ -276,13 +281,74 @@ class CatalogScreensTest {
 
     @Test
     fun titleSelection() {
-        showTitle(seed())
+        val id = seed()
+        showTitle(id, withDock = true)
         awaitText("Find a replacement")
         compose.onAllNodes(hasScrollAction())[0].performScrollToNode(hasText("Chapter 11", substring = true))
         compose.onAllNodesWithText("Chapter 11")[0].performTouchInput { longClick() }
         compose.onAllNodesWithText("Chapter 12")[0].performClick()
         compose.mainClock.advanceTimeBy(1_000)
+        val mark = topmost("Mark as read").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val bookmark = topmost("Bookmark").assertIsDisplayed()
+        val bounds = bookmark.getUnclippedBoundsInRoot()
+        val download = topmost("Download").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertEquals(mark.left, bounds.left)
+        assertEquals(bounds.left, download.left)
+        assertTrue(mark.bottom <= bounds.top && bounds.bottom <= download.top)
+        assertTrue(download.bottom <= compose.onRoot().getUnclippedBoundsInRoot().bottom - 84.dp)
         shot("33_title_selection")
+        bookmark.performClick()
+        val db = GlobalContext.get().get<YomuDatabase>()
+        compose.waitUntil(5_000) {
+            runBlocking { db.catalog().chapters(id).filter { it.bookmarked }.map { it.name }.toSet() } ==
+                setOf("Chapter 6", "Chapter 11", "Chapter 12")
+        }
+    }
+
+    @Test
+    fun titleDragSelectRangeAndReverse() {
+        val id = seed()
+        showTitle(id, withDock = true)
+        awaitText("Find a replacement")
+        val list = compose.onAllNodes(hasScrollAction())[0]
+        list.performScrollToNode(hasText("Chapter 8", substring = true))
+        compose.waitForIdle()
+        val listTop = list.fetchSemanticsNode().boundsInRoot.top
+        val listLeft = list.fetchSemanticsNode().boundsInRoot.left
+        fun centerInList(name: String): androidx.compose.ui.geometry.Offset {
+            val b = compose.onAllNodesWithText(name)[0].fetchSemanticsNode().boundsInRoot
+            return androidx.compose.ui.geometry.Offset(b.center.x - listLeft, b.center.y - listTop)
+        }
+        val ch12 = centerInList("Chapter 12")
+        val ch9 = centerInList("Chapter 9")
+        val ch10 = centerInList("Chapter 10")
+        list.performTouchInput {
+            down(ch12)
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 60L)
+            moveTo(ch9)
+            advanceEventTime(40L)
+            moveTo(ch10)
+            advanceEventTime(40L)
+            up()
+        }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        // Reversing from Chapter 9 back to Chapter 10 should leave 12, 11, 10 selected (3 chapters).
+        val mark = topmost("Mark as read").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val bookmark = topmost("Bookmark").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        // Scrub vertically from "Mark as read" down onto "Bookmark" and release to trigger bookmarking.
+        compose.onRoot().performTouchInput {
+            down(mark.center)
+            advanceEventTime(30L)
+            moveTo(bookmark.center)
+            advanceEventTime(30L)
+            up()
+        }
+        val db = GlobalContext.get().get<YomuDatabase>()
+        compose.waitUntil(5_000) {
+            runBlocking { db.catalog().chapters(id).filter { it.bookmarked }.map { it.name }.toSet() } ==
+                setOf("Chapter 6", "Chapter 10", "Chapter 11", "Chapter 12")
+        }
     }
 
     @Test

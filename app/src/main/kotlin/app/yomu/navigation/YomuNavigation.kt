@@ -88,6 +88,7 @@ import app.yomu.core.ui.components.DataSaverIndicator
 import app.yomu.core.ui.components.DataSaverQuickDialog
 import app.yomu.core.ui.components.IncognitoIndicator
 import app.yomu.core.ui.components.LocalNavAnimatedScope
+import app.yomu.core.ui.components.LocalNavActionDiameter
 import app.yomu.core.ui.components.LocalNavBarHidden
 import app.yomu.core.ui.components.LocalNavBarInset
 import app.yomu.core.ui.components.LocalReduceMotion
@@ -564,6 +565,7 @@ private fun Shell(
         onPress = { index -> shown.getOrNull(index)?.let(tabsState::prepare) },
     ) {
         CompositionLocalProvider(
+            LocalNavActionDiameter provides FloatingNavBarDefaults.pillHeight(navLabels),
             LocalNavBarHidden provides barHidden,
             LocalTabBarInset provides barInset,
             // Every screen draws under the floating bar and leaves room for it in its lists, FABs and snackbars.

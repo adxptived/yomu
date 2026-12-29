@@ -2251,6 +2251,8 @@ class TitleViewModel(
 
     fun toggleSelect(id: Long) { selection.value = selection.value.let { if (id in it) it - id else it + id } }
 
+    fun setSelection(ids: Set<Long>) { selection.value = ids }
+
     /** Selects every shown chapter. */
     fun selectAll() { selection.value = chapters.value.orEmpty().mapTo(LinkedHashSet()) { it.id } }
     fun selectUnread() { selection.value = chapters.value.orEmpty().filter { !it.read }.mapTo(LinkedHashSet()) { it.id } }

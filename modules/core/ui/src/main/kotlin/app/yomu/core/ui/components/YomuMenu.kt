@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
@@ -55,6 +57,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -64,8 +67,11 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import app.yomu.core.ui.theme.Dimens
+import app.yomu.core.ui.theme.isDarkScheme
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -508,5 +514,155 @@ fun YomuMenuItem(
             modifier = Modifier.weight(1f),
         )
         resolvedTrailing?.invoke()
+    }
+}
+
+/**
+ * Vertical floating Liquid Glass action rail with dropdown-style sliding selection highlight,
+ * vertical finger scrubbing, elastic pull response, and seamless dock joining with [FloatingNavBar].
+ */
+@Composable
+fun GlassActionRail(
+    backdrop: GlassBackdrop,
+    modifier: Modifier = Modifier,
+    tintOverlay: Color = Color.Transparent,
+    rimTint: Color = Color.Transparent,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val dark = isDarkScheme()
+    val role = GlassFinishRole.Dock
+    val base = if (tintOverlay == Color.Transparent) {
+        role.base(scheme.background, scheme.surfaceContainerHigh, dark)
+    } else {
+        tintOverlay.compositeOver(role.base(scheme.background, scheme.surfaceContainerHigh, dark))
+    }
+    val contactTint = role.surfaceTint(base, dark, scheme.background, backdrop)
+    val group = if (supportsGlassMaterial()) LocalGlassSurfaces.current else null
+    val material = rememberGlassMaterial(group, backdrop, tintOverlay, liftWhenAnchored = true)
+    val scrub = remember { MenuScrubState() }
+    val scrollState = rememberScrollState()
+    val haptic = rememberHaptic()
+
+    Surface(
+        modifier = modifier.glassMenuPull(material = material, contactTint = contactTint),
+        shape = CircleShape,
+        color = Color.Transparent,
+        contentColor = scheme.onSurface,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+    ) {
+        Box {
+            Spacer(
+                Modifier
+                    .matchParentSize()
+                    .unjoinedGlass(material)
+                    .glassFinish(
+                        role = role,
+                        shape = CircleShape,
+                        backdrop = backdrop,
+                        tintOverlay = tintOverlay,
+                        rimTint = rimTint,
+                    ),
+            )
+            MenuContent(scrub) {
+                Box(
+                    Modifier
+                        .clip(CircleShape)
+                        .verticalMenuScrub(scrub, scrollState, haptic),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .verticalScroll(scrollState)
+                            .padding(Dimens.xs),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        content = content,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Icon action inside [GlassActionRail], participating in its sliding circular selection highlight
+ * and vertical scrub gesture with concentric 48dp touch bounds.
+ */
+@Composable
+fun GlassActionRailItem(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    contentDescription: String? = null,
+    enabled: Boolean = true,
+    destructive: Boolean = false,
+    content: @Composable () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val reduce = LocalReduceMotion.current
+    val scrub = LocalMenuScrubState.current
+    val scrubKey = remember { Any() }
+    val latestOnClick by rememberUpdatedState(onClick)
+    val interaction = remember { MutableInteractionSource() }
+
+    LaunchedEffect(scrub, enabled) {
+        scrub?.update(scrubKey, enabled) { latestOnClick() }
+    }
+    DisposableEffect(scrub) {
+        onDispose { scrub?.unregister(scrubKey) }
+    }
+
+    val pressed by interaction.collectIsPressedAsState()
+    val hovered = if (scrub == null) pressed else scrub.hoveredId == scrubKey
+    val bg by animateColorAsState(
+        targetValue = when {
+            hovered && destructive -> colors.error.copy(alpha = 0.10f)
+            hovered && scrub == null -> colors.onSurface.copy(alpha = 0.105f)
+            else -> Color.Transparent
+        },
+        animationSpec = motionSpec(tween(YomuMotion.SELECTION_COLOR_MS, easing = GlassEase)),
+        label = "rail-item-bg",
+    )
+    val emphasis by animateFloatAsState(
+        targetValue = if (hovered && !reduce) 1f else 0f,
+        animationSpec = motionSpec(tween(110, easing = GlassEase)),
+        label = "rail-item-scale",
+    )
+    val fg = (if (destructive) colors.error else colors.onSurface).copy(alpha = if (enabled) 0.92f else 0.38f)
+
+    Box(
+        modifier = modifier
+            .size(Dimens.touch)
+            .onGloballyPositioned { c ->
+                if (c.isAttached) scrub?.register(scrubKey, c, enabled) { latestOnClick() }
+            }
+            .clip(CircleShape)
+            .drawBehind { drawRect(bg) }
+            .then(
+                if (contentDescription != null) {
+                    Modifier.semantics(mergeDescendants = true) { this.contentDescription = contentDescription }
+                } else {
+                    Modifier
+                },
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides fg) {
+            Box(
+                modifier = if (reduce) Modifier else Modifier.graphicsLayer {
+                    scaleX = 1f + 0.12f * emphasis
+                    scaleY = scaleX
+                },
+                contentAlignment = Alignment.Center,
+            ) {
+                content()
+            }
+        }
     }
 }

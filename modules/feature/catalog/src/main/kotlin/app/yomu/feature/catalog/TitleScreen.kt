@@ -1,8 +1,22 @@
 package app.yomu.feature.catalog
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.lazy.LazyListState
+import app.yomu.core.ui.components.GlassActionRail
+import app.yomu.core.ui.components.GlassActionRailItem
+import app.yomu.core.ui.components.Haptic
 import app.yomu.core.ui.components.YomuCard
 import app.yomu.core.ui.components.MoreActionIcon
 import app.yomu.core.ui.components.rememberActionMotion
@@ -115,7 +129,6 @@ import app.yomu.core.ui.components.CoverPlaceholderStyle
 import app.yomu.core.ui.components.TopBarTitle
 import app.yomu.core.ui.components.rememberTabSwipeState
 import app.yomu.core.ui.components.tabSwipeContainer
-import app.yomu.core.ui.components.tabSwipeOffset
 import app.yomu.core.ui.components.YomuDialog
 import app.yomu.core.ui.components.YomuSegmentedTab
 import app.yomu.core.ui.components.YomuSegmentedTabs
@@ -142,7 +155,9 @@ import app.yomu.core.ui.components.YomuProgressBar
 import app.yomu.core.ui.components.YomuPullToRefresh
 import app.yomu.core.ui.components.YomuTextButton
 import app.yomu.core.ui.components.yomuAnimateContentSize
-import androidx.compose.material3.BottomAppBar
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import app.yomu.core.ui.components.YomuCheckbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import app.yomu.core.ui.components.YomuSecondaryButton
@@ -170,14 +185,27 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.unit.LayoutDirection
+import kotlin.math.roundToInt
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
@@ -240,6 +268,8 @@ import app.yomu.core.ui.components.coverTint
 import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.motionItem
 import app.yomu.core.ui.components.motionSpec
+import app.yomu.core.ui.components.FloatingNavBarDefaults
+import app.yomu.core.ui.components.LocalNavActionDiameter
 import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.components.rememberCoverColor
 import app.yomu.core.ui.components.rememberHaptic
@@ -430,6 +460,7 @@ private fun TitleContent(
         viewModel.refresh()
     }
     val selecting = selection.isNotEmpty()
+    BackHandler(enabled = selecting, onBack = viewModel::clearSelection)
     var wasSelecting by rememberSaveable { mutableStateOf(selecting) }
     LaunchedEffect(selecting) {
         if (selecting && !wasSelecting) haptic.perform()
@@ -506,6 +537,20 @@ private fun TitleContent(
                                     icon = Icons.Filled.RemoveDone,
                                     onClick = { showSelectMenu = false; viewModel.selectUnread() },
                                 )
+                                if (selection.size == 1) {
+                                    chapters.orEmpty().firstOrNull { it.id in selection }?.let { chapter ->
+                                        YomuMenuItem(
+                                            text = stringResource(R.string.mark_previous_read),
+                                            icon = Icons.Filled.DoneAll,
+                                            onClick = {
+                                                showSelectMenu = false
+                                                haptic.confirm()
+                                                viewModel.markPreviousRead(chapter)
+                                                viewModel.clearSelection()
+                                            },
+                                        )
+                                    }
+                                }
                             }
                         }
                     },
@@ -651,45 +696,6 @@ private fun TitleContent(
             }
             }
         },
-        bottomBar = {
-            if (selecting) {
-                val selected = chapters.orEmpty().filter { it.id in selection }
-                BottomAppBar(
-                            containerColor = Color.Transparent,
-                            modifier = Modifier.glassFinish(
-                                GlassFinishRole.Dock, androidx.compose.ui.graphics.RectangleShape, GlassBackdrop.Capture(topBarBackdrop),
-                            ),
-                        ) {
-                    val allRead = selected.all { it.read }
-                    GlassIconButton(onClick = { haptic.confirm(); viewModel.setRead(selection, !allRead) }) {
-                        Icon(if (allRead) Icons.Filled.RemoveDone else Icons.Filled.DoneAll, stringResource(if (allRead) R.string.mark_unread else R.string.mark_read))
-                    }
-                    val allBookmarked = selected.all { it.bookmarked }
-                    GlassIconButton(onClick = { haptic.confirm(); viewModel.setBookmarked(selection, !allBookmarked) }) {
-                        BookmarkAnimatedIcon(
-                            bookmarked = allBookmarked,
-                            contentDescription = stringResource(if (allBookmarked) R.string.unbookmark else R.string.bookmark),
-                        )
-                    }
-                    GlassIconButton(onClick = { haptic.confirm(); viewModel.download(selection) }) { Icon(ActionIcons.Download, stringResource(R.string.download)) }
-                    if (selected.any { it.downloaded }) {
-                        GlassIconButton(onClick = { haptic.confirm(); viewModel.deleteDownloads(selection.filter { id -> selected.any { it.id == id && it.downloaded } }) }) {
-                            Icon(ActionIcons.Delete, stringResource(R.string.delete_download))
-                        }
-                    }
-                    if (selected.size == 1) {
-                        if (onPreviewChapter != null) {
-                            GlassIconButton(onClick = { viewModel.clearSelection(); read(selected.first(), preview = true) }) {
-                                Icon(Icons.Outlined.Visibility, stringResource(R.string.chapter_preview_action))
-                            }
-                        }
-                        YomuTextButton(onClick = { haptic.confirm(); viewModel.markPreviousRead(selected.first()); viewModel.clearSelection() }) {
-                            Text(stringResource(R.string.mark_previous_read))
-                        }
-                    }
-                }
-            }
-        },
         snackbarHost = { YomuSnackbarHost(snackbar, backdrop = topBarBackdrop) },
     ) { padding ->
         if (e == null) {
@@ -698,6 +704,8 @@ private fun TitleContent(
         }
         // The list runs on under the floating bar: only the sides and the top are inset, the bottom is list padding.
         val direction = LocalLayoutDirection.current
+        val density = LocalDensity.current
+        val reduceMotion = LocalReduceMotion.current
         val hasExtendedDetails = externalMetadata != null ||
             trackerCharacters != null ||
             trackerStaff != null ||
@@ -705,13 +713,318 @@ private fun TitleContent(
             trackerRecommendations != null
         var contentTab by rememberSaveable(e.id) { mutableStateOf("details") }
         val activeTab = if (hasExtendedDetails) contentTab else "chapters"
+        val displayedChapters = remember(chapters, chapterQuery) {
+            val rawList = chapters
+            if (chapterQuery.isBlank() || rawList == null) rawList
+            else {
+                val q = chapterQuery.trim()
+                rawList.filter { ch ->
+                    ch.name.contains(q, ignoreCase = true) ||
+                        (ch.scanlator?.contains(q, ignoreCase = true) == true) ||
+                        (ch.number?.let { n ->
+                            val formatted = if (n % 1f == 0f) n.toInt().toString() else n.toString()
+                            formatted.contains(q)
+                        } == true)
+                }
+            }
+        }
+        var outgoingTab by remember(e.id) { mutableStateOf<OutgoingTabSnapshot?>(null) }
+        val crossfadeProgress = remember(e.id) { Animatable(1f) }
+        var crossfadeJob by remember(e.id) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+        var lastTabsIndex by remember(e.id) { mutableIntStateOf(-1) }
+        val topInsetPx = with(density) { padding.calculateTopPadding().toPx() }
+        val slideDistPx = with(density) { 24.dp.toPx() }
+
+        LaunchedEffect(listState, hasExtendedDetails) {
+            if (!hasExtendedDetails) return@LaunchedEffect
+            snapshotFlow {
+                listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "content-tabs" }?.index
+            }.collect { idx ->
+                if (idx != null) lastTabsIndex = idx
+            }
+        }
+        LaunchedEffect(listState.isScrollInProgress) {
+            if (listState.isScrollInProgress && outgoingTab != null) {
+                crossfadeJob?.cancel()
+                outgoingTab = null
+                crossfadeProgress.snapTo(1f)
+            }
+        }
         val tabSwipeState = rememberTabSwipeState(
             tabIndex = if (activeTab == "details") 0 else 1,
             tabCount = if (hasExtendedDetails) 2 else 1,
             enabled = hasExtendedDetails && !selecting,
+            onCustomSwitch = { idx, forward, startOffset ->
+                val target = if (idx == 0) "details" else "chapters"
+                if (target != contentTab) {
+                    val info = listState.layoutInfo
+                    val visible = info.visibleItemsInfo
+                    val tabsItem = visible.firstOrNull { it.key == "content-tabs" }
+                    val clipTop = if (tabsItem != null) {
+                        (tabsItem.offset + tabsItem.size + info.viewportStartOffset).toFloat().coerceAtLeast(0f)
+                    } else {
+                        0f
+                    }
+                    val snap: OutgoingTabSnapshot? = if (reduceMotion || visible.isEmpty()) {
+                        null
+                    } else if (contentTab == "details") {
+                        val detailItems = visible.filter { it.key in DETAILS_SECTION_KEYS }
+                        val firstDetail = detailItems.firstOrNull()
+                        if (firstDetail != null) {
+                            OutgoingTabSnapshot.Details(
+                                clipTopPx = clipTop,
+                                forward = forward,
+                                startOffsetPx = startOffset,
+                                contentTopPx = (firstDetail.offset + info.viewportStartOffset).toFloat(),
+                                visibleKeys = detailItems.mapNotNull { it.key as? String },
+                            )
+                        } else null
+                    } else if (!isBook) {
+                        val headerItem = visible.firstOrNull { it.key == "chapters-title" }
+                        val visibleChapterItems = visible.filter { it.key is Long }
+                        val firstTop = headerItem ?: visibleChapterItems.firstOrNull()
+                        val byId = displayedChapters.orEmpty().associateBy { it.id }
+                        val rows = visibleChapterItems.mapNotNull { byId[it.key as Long] }.take(8)
+                        if (firstTop != null && (headerItem != null || rows.isNotEmpty())) {
+                            OutgoingTabSnapshot.Chapters(
+                                clipTopPx = clipTop,
+                                forward = forward,
+                                startOffsetPx = startOffset,
+                                contentTopPx = (firstTop.offset + info.viewportStartOffset).toFloat(),
+                                showHeader = headerItem != null,
+                                visibleChapters = rows,
+                            )
+                        } else null
+                    } else null
+
+                    crossfadeJob?.cancel()
+                    contentTab = target
+                    if (snap != null) {
+                        outgoingTab = snap
+                        crossfadeJob = scope.launch {
+                            crossfadeProgress.snapTo(0f)
+                            if (lastTabsIndex >= 0 && listState.firstVisibleItemIndex > lastTabsIndex) {
+                                listState.scrollToItem(lastTabsIndex, -topInsetPx.roundToInt())
+                            }
+                            try {
+                                crossfadeProgress.animateTo(
+                                    1f,
+                                    tween(YomuMotion.TAB_SWITCH_MS, easing = YomuMotion.ScreenEase),
+                                )
+                            } finally {
+                                if (outgoingTab === snap) outgoingTab = null
+                            }
+                        }
+                    } else {
+                        outgoingTab = null
+                        scope.launch {
+                            crossfadeProgress.snapTo(1f)
+                            if (lastTabsIndex >= 0 && listState.firstVisibleItemIndex > lastTabsIndex) {
+                                listState.scrollToItem(lastTabsIndex, -topInsetPx.roundToInt())
+                            }
+                        }
+                    }
+                }
+            },
             onSelectTab = { idx -> contentTab = if (idx == 0) "details" else "chapters" },
         )
-        val tabBodyModifier = Modifier.tabSwipeOffset(tabSwipeState)
+        val tabBodyModifier = Modifier.graphicsLayer {
+            val snap = outgoingTab
+            if (snap != null) {
+                val p = crossfadeProgress.value
+                val dir = if (direction == LayoutDirection.Rtl) -1f else 1f
+                val inSign = if (snap.forward) 1f else -1f
+                translationX = inSign * dir * slideDistPx * (1f - p)
+                alpha = (p * 1.45f).coerceIn(0f, 1f)
+            } else {
+                translationX = tabSwipeState.offsetPx
+                alpha = tabSwipeState.contentAlpha
+            }
+        }
+        val renderDetailsSection: @Composable (String, Modifier) -> Unit = { key, sectionModifier ->
+            when (key) {
+                "metadata" -> externalMetadata?.let { meta ->
+                    Box(sectionModifier) {
+                        val trackerService = MetadataRepository.trackServiceOf(meta.providerKind)
+                        val openTrackerPage = trackerService?.let { svc ->
+                            onOpenTrackerPage?.let { open -> { open(svc, meta.id) } }
+                        }
+                        val ctx = LocalContext.current
+                        MetadataSummaryCard(
+                            meta = meta,
+                            consumeLink = viewModel::consumeConfirmedLink,
+                            details = trackerDetails,
+                            onChange = onOpenMetadataMatch,
+                            onReset = { viewModel.linkMetadata(null) },
+                            onOpenTrackerPage = openTrackerPage ?: meta.url?.takeIf { it.startsWith("https://") }?.let { url ->
+                                { Share.openUrl(ctx, url) }
+                            },
+                        )
+                    }
+                }
+                "tracker-characters" -> if (trackerCharacters != null) {
+                    Box(sectionModifier) {
+                        TitlePeopleSection(
+                            title = stringResource(R.string.tracker_page_characters),
+                            state = trackerCharacters,
+                            onMore = { expandedSection = TrackerSection.CHARACTERS },
+                            onRetry = { viewModel.retryTrackerSection(TrackerSection.CHARACTERS) },
+                            onLoadMore = { viewModel.loadMoreTrackerSection(TrackerSection.CHARACTERS) },
+                            onFindInSources = onFindInSources,
+                        )
+                    }
+                }
+                "tracker-staff" -> if (trackerStaff != null) {
+                    Box(sectionModifier) {
+                        TitlePeopleSection(
+                            title = stringResource(R.string.tracker_page_staff),
+                            state = trackerStaff,
+                            isStaff = true,
+                            onMore = { expandedSection = TrackerSection.STAFF },
+                            onRetry = { viewModel.retryTrackerSection(TrackerSection.STAFF) },
+                            onLoadMore = { viewModel.loadMoreTrackerSection(TrackerSection.STAFF) },
+                            onFindInSources = onFindInSources,
+                        )
+                    }
+                }
+                "related" -> if (related.isNotEmpty()) {
+                    Box(sectionModifier) {
+                        TitleRelatedSection(
+                            related = related,
+                            onFindInSources = { item ->
+                                if (onFindInSources != null) onFindInSources(item.title) else onOpenWebView(item.url)
+                            },
+                        )
+                    }
+                }
+                "tracker-recommendations" -> if (trackerRecommendations != null) {
+                    Box(sectionModifier) {
+                        TitleRecommendationsSection(
+                            state = trackerRecommendations,
+                            onFindInSources = { rec ->
+                                if (onFindInSources != null) {
+                                    onFindInSources(rec.title)
+                                } else {
+                                    val svc = MetadataRepository.trackServiceOf(externalMetadata?.providerKind)
+                                    if (svc != null && onOpenTrackerPage != null) {
+                                        onOpenTrackerPage(svc, rec.id)
+                                    } else {
+                                        onOpenWebView(rec.url)
+                                    }
+                                }
+                            },
+                            onMore = { expandedSection = TrackerSection.RECOMMENDATIONS },
+                            onRetry = { viewModel.retryTrackerSection(TrackerSection.RECOMMENDATIONS) },
+                            onLoadMore = { viewModel.loadMoreTrackerSection(TrackerSection.RECOMMENDATIONS) },
+                        )
+                    }
+                }
+            }
+        }
+        val renderChaptersHeader: @Composable (Modifier) -> Unit = { headerModifier ->
+            val list = displayedChapters
+            TitleActionRow(
+                modifier = headerModifier.fillMaxWidth().padding(start = Dimens.l, end = Dimens.s, top = Dimens.s),
+                details = {
+                    Text(
+                        when {
+                            list == null -> stringResource(R.string.chapters)
+                            list.size != total -> stringResource(R.string.chapters_shown_of, list.size, total)
+                            else -> pluralStringResource(R.plurals.chapters_count, list.size, list.size)
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        sortLabel(display),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    // What the main button will open, computed by the same function that opens it.
+                    val target = continueAt
+                    if (target != null) {
+                        Text(
+                            stringResource(
+                                if (e.type != ContentType.NOVEL && target.lastPageRead > 0) R.string.title_continue_at_page else R.string.title_continue_at,
+                                target.name,
+                                target.lastPageRead + 1,
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.clickable { read(target) },
+                        )
+                    }
+                },
+            ) {
+                if (!selecting && total > 6) {
+                    GlassIconButton(onClick = {
+                        showChapterSearch = !showChapterSearch
+                        if (!showChapterSearch) chapterQuery = ""
+                    }) {
+                        SearchCloseMorphIcon(
+                            isClose = showChapterSearch,
+                            contentDescription = stringResource(if (showChapterSearch) CoreR.string.close else CoreR.string.search),
+                            tint = if (showChapterSearch || chapterQuery.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                if (!selecting && total > 20) {
+                    GlassIconButton(onClick = {
+                        jumpInput = ""
+                        showJumpChapter = true
+                    }) {
+                        Icon(
+                            Icons.Filled.FormatListNumbered,
+                            stringResource(CoreR.string.jump_to_chapter),
+                        )
+                    }
+                }
+                // Only offer a jump when the current sort/filter actually contains the target.
+                val targetIndex = remember(list, continueAt?.id) {
+                    list?.indexOfFirst { it.id == continueAt?.id } ?: -1
+                }
+                if (!selecting && targetIndex >= 0 && (list?.size ?: 0) > 8) {
+                    val reduce = LocalReduceMotion.current
+                    val inset = padding.calculateTopPadding() + Dimens.s
+                    val offset = with(androidx.compose.ui.platform.LocalDensity.current) { inset.roundToPx() }
+                    var locateTrigger by remember { mutableStateOf(0) }
+                    GlassIconButton(onClick = {
+                        locateTrigger += 1
+                        val heading = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "chapters-title" }
+                        if (heading != null) scope.launch {
+                            val extraRows = (if (showChapterSearch && !selecting) 1 else 0) + (if (missing.isNullOrEmpty()) 0 else 1)
+                            val first = heading.index + 1 + extraRows
+                            if (reduce) listState.scrollToItem(first + targetIndex, -offset)
+                            else listState.animateScrollToItem(first + targetIndex, -offset)
+                        }
+                    }) {
+                        TargetConvergeIcon(
+                            trigger = locateTrigger,
+                            contentDescription = stringResource(R.string.title_jump_to_current),
+                        )
+                    }
+                }
+                GlassIconButton(onClick = { viewModel.updateDisplay { it.copy(descending = !it.descending) } }) {
+                    SortDirectionIcon(
+                        ascending = !display.descending,
+                        contentDescription = stringResource(if (display.descending) R.string.sort_newest_first else R.string.sort_oldest_first),
+                    )
+                }
+                GlassIconButton(onClick = { showDisplay = true }) {
+                    Box {
+                        FilterAdjustIcon(
+                            active = display.isFiltered,
+                            contentDescription = stringResource(R.string.sort_and_filter),
+                            tint = if (display.isFiltered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        YomuBadge("", visible = display.isFiltered, modifier = Modifier.align(Alignment.TopEnd))
+                    }
+                }
+            }
+        }
+        val topAutoScrollZonePx = with(density) { (padding.calculateTopPadding() + 56.dp).toPx() }
+        val bottomAutoScrollZonePx = with(density) { navBarBottomPadding(56.dp).toPx() }
         YomuPullToRefresh(
             isRefreshing = refreshing,
             onRefresh = refreshTitle,
@@ -733,7 +1046,17 @@ private fun TitleContent(
                 LazyColumn(
                     Modifier
                         .fillMaxSize()
-                        .hazeSource(topBarBackdrop),
+                        .hazeSource(topBarBackdrop)
+                        .chapterDragSelect(
+                            enabled = !isBook && activeTab == "chapters" && !displayedChapters.isNullOrEmpty(),
+                            listState = listState,
+                            chapters = displayedChapters.orEmpty(),
+                            selection = selection,
+                            onSelectionChange = viewModel::setSelection,
+                            topAutoScrollZonePx = topAutoScrollZonePx,
+                            bottomAutoScrollZonePx = bottomAutoScrollZonePx,
+                            haptic = haptic,
+                        ),
                     state = listState,
                     // The header background extends behind the controls. Only the foreground needs the top inset.
                     contentPadding = PaddingValues(bottom = navBarBottomPadding(96.dp)),
@@ -901,91 +1224,20 @@ private fun TitleContent(
                     }
                 }
                 if (activeTab == "details") {
-                    externalMetadata?.let { meta ->
-                        item(key = "metadata") {
-                            Box(tabBodyModifier) {
-                                val trackerService = MetadataRepository.trackServiceOf(meta.providerKind)
-                                val openTrackerPage = trackerService?.let { svc ->
-                                    onOpenTrackerPage?.let { open -> { open(svc, meta.id) } }
-                                }
-                                val context = LocalContext.current
-                                MetadataSummaryCard(
-                                    meta = meta,
-                                    consumeLink = viewModel::consumeConfirmedLink,
-                                    details = trackerDetails,
-                                    onChange = onOpenMetadataMatch,
-                                    onReset = { viewModel.linkMetadata(null) },
-                                    onOpenTrackerPage = openTrackerPage ?: meta.url?.takeIf { it.startsWith("https://") }?.let { url ->
-                                        { Share.openUrl(context, url) }
-                                    },
-                                )
-                            }
-                        }
+                    if (externalMetadata != null) {
+                        item(key = "metadata") { renderDetailsSection("metadata", tabBodyModifier) }
                     }
                     if (trackerCharacters != null) {
-                        item(key = "tracker-characters") {
-                            Box(tabBodyModifier) {
-                                TitlePeopleSection(
-                                    title = stringResource(R.string.tracker_page_characters),
-                                    state = trackerCharacters,
-                                    onMore = { expandedSection = TrackerSection.CHARACTERS },
-                                    onRetry = { viewModel.retryTrackerSection(TrackerSection.CHARACTERS) },
-                                    onLoadMore = { viewModel.loadMoreTrackerSection(TrackerSection.CHARACTERS) },
-                                    onFindInSources = onFindInSources,
-                                )
-                            }
-                        }
+                        item(key = "tracker-characters") { renderDetailsSection("tracker-characters", tabBodyModifier) }
                     }
                     if (trackerStaff != null) {
-                        item(key = "tracker-staff") {
-                            Box(tabBodyModifier) {
-                                TitlePeopleSection(
-                                    title = stringResource(R.string.tracker_page_staff),
-                                    state = trackerStaff,
-                                    isStaff = true,
-                                    onMore = { expandedSection = TrackerSection.STAFF },
-                                    onRetry = { viewModel.retryTrackerSection(TrackerSection.STAFF) },
-                                    onLoadMore = { viewModel.loadMoreTrackerSection(TrackerSection.STAFF) },
-                                    onFindInSources = onFindInSources,
-                                )
-                            }
-                        }
+                        item(key = "tracker-staff") { renderDetailsSection("tracker-staff", tabBodyModifier) }
                     }
                     if (related.isNotEmpty()) {
-                        item(key = "related") {
-                            Box(tabBodyModifier) {
-                                TitleRelatedSection(
-                                    related = related,
-                                    onFindInSources = { item ->
-                                        if (onFindInSources != null) onFindInSources(item.title) else onOpenWebView(item.url)
-                                    },
-                                )
-                            }
-                        }
+                        item(key = "related") { renderDetailsSection("related", tabBodyModifier) }
                     }
                     if (trackerRecommendations != null) {
-                        item(key = "tracker-recommendations") {
-                            Box(tabBodyModifier) {
-                                TitleRecommendationsSection(
-                                    state = trackerRecommendations,
-                                    onFindInSources = { rec ->
-                                        if (onFindInSources != null) {
-                                            onFindInSources(rec.title)
-                                        } else {
-                                            val svc = MetadataRepository.trackServiceOf(externalMetadata?.providerKind)
-                                            if (svc != null && onOpenTrackerPage != null) {
-                                                onOpenTrackerPage(svc, rec.id)
-                                            } else {
-                                                onOpenWebView(rec.url)
-                                            }
-                                        }
-                                    },
-                                    onMore = { expandedSection = TrackerSection.RECOMMENDATIONS },
-                                    onRetry = { viewModel.retryTrackerSection(TrackerSection.RECOMMENDATIONS) },
-                                    onLoadMore = { viewModel.loadMoreTrackerSection(TrackerSection.RECOMMENDATIONS) },
-                                )
-                            }
-                        }
+                        item(key = "tracker-recommendations") { renderDetailsSection("tracker-recommendations", tabBodyModifier) }
                     }
                 } else {
                     if (!hasExtendedDetails) {
@@ -1094,120 +1346,8 @@ private fun TitleContent(
                         }
                     }
                 } else {
-                    val rawList = chapters
-                    val list = if (chapterQuery.isBlank() || rawList == null) rawList
-                    else {
-                        val q = chapterQuery.trim()
-                        rawList.filter { ch ->
-                            ch.name.contains(q, ignoreCase = true) ||
-                                (ch.scanlator?.contains(q, ignoreCase = true) == true) ||
-                                (ch.number?.let { n ->
-                                    val formatted = if (n % 1f == 0f) n.toInt().toString() else n.toString()
-                                    formatted.contains(q)
-                                } == true)
-                        }
-                    }
-                    item(key = "chapters-title") {
-                        TitleActionRow(
-                            modifier = tabBodyModifier.fillMaxWidth().padding(start = Dimens.l, end = Dimens.s, top = Dimens.s),
-                            details = {
-                                Text(
-                                    when {
-                                        list == null -> stringResource(R.string.chapters)
-                                        list.size != total -> stringResource(R.string.chapters_shown_of, list.size, total)
-                                        else -> pluralStringResource(R.plurals.chapters_count, list.size, list.size)
-                                    },
-                                    style = MaterialTheme.typography.titleMedium,
-                                )
-                                Text(
-                                    sortLabel(display),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                // What the main button will open, computed by the same function that opens it.
-                                val target = continueAt
-                                if (target != null) {
-                                    Text(
-                                        stringResource(
-                                            if (e.type != ContentType.NOVEL && target.lastPageRead > 0) R.string.title_continue_at_page else R.string.title_continue_at,
-                                            target.name,
-                                            target.lastPageRead + 1,
-                                        ),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.clickable { read(target) },
-                                    )
-                                }
-                            },
-                        ) {
-                            if (!selecting && total > 6) {
-                                GlassIconButton(onClick = {
-                                    showChapterSearch = !showChapterSearch
-                                    if (!showChapterSearch) chapterQuery = ""
-                                }) {
-                                    SearchCloseMorphIcon(
-                                        isClose = showChapterSearch,
-                                        contentDescription = stringResource(if (showChapterSearch) CoreR.string.close else CoreR.string.search),
-                                        tint = if (showChapterSearch || chapterQuery.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                            if (!selecting && total > 20) {
-                                GlassIconButton(onClick = {
-                                    jumpInput = ""
-                                    showJumpChapter = true
-                                }) {
-                                    Icon(
-                                        Icons.Filled.FormatListNumbered,
-                                        stringResource(CoreR.string.jump_to_chapter),
-                                    )
-                                }
-                            }
-                            // Only offer a jump when the current sort/filter actually contains the target.
-                            val targetIndex = remember(list, continueAt?.id) {
-                                list?.indexOfFirst { it.id == continueAt?.id } ?: -1
-                            }
-                            if (!selecting && targetIndex >= 0 && (list?.size ?: 0) > 8) {
-                                val reduce = LocalReduceMotion.current
-                                val inset = padding.calculateTopPadding() + Dimens.s
-                                val offset = with(androidx.compose.ui.platform.LocalDensity.current) { inset.roundToPx() }
-                                var locateTrigger by remember { mutableStateOf(0) }
-                                GlassIconButton(onClick = {
-                                    locateTrigger += 1
-                                    val heading = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "chapters-title" }
-                                    if (heading != null) scope.launch {
-                                        val extraRows = (if (showChapterSearch && !selecting) 1 else 0) + (if (missing.isNullOrEmpty()) 0 else 1)
-                                        val first = heading.index + 1 + extraRows
-                                        if (reduce) listState.scrollToItem(first + targetIndex, -offset)
-                                        else listState.animateScrollToItem(first + targetIndex, -offset)
-                                    }
-                                }) {
-                                    TargetConvergeIcon(
-                                        trigger = locateTrigger,
-                                        contentDescription = stringResource(R.string.title_jump_to_current),
-                                    )
-                                }
-                            }
-                            GlassIconButton(onClick = { viewModel.updateDisplay { it.copy(descending = !it.descending) } }) {
-                                SortDirectionIcon(
-                                    ascending = !display.descending,
-                                    contentDescription = stringResource(if (display.descending) R.string.sort_newest_first else R.string.sort_oldest_first),
-                                )
-                            }
-                            GlassIconButton(onClick = { showDisplay = true }) {
-                                Box {
-                                    FilterAdjustIcon(
-                                        active = display.isFiltered,
-                                        contentDescription = stringResource(R.string.sort_and_filter),
-                                        tint = if (display.isFiltered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    YomuBadge("", visible = display.isFiltered, modifier = Modifier.align(Alignment.TopEnd))
-                                }
-                            }
-                        }
-                    }
+                    val list = displayedChapters
+                    item(key = "chapters-title") { renderChaptersHeader(tabBodyModifier) }
                     if (showChapterSearch && !selecting) {
                         item(key = "chapters-search") {
                             SearchField(
@@ -1243,7 +1383,7 @@ private fun TitleContent(
                         list.isEmpty() && loadError == null && !refreshing -> item(key = "chapters-empty") {
                             Text(stringResource(R.string.chapters_empty), modifier = tabBodyModifier.padding(Dimens.l), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        else -> items(list, key = { it.id }) { ch ->
+                        else -> itemsIndexed(list, key = { _, chapter -> chapter.id }) { index, ch ->
                             val task = pending[ch.id]
                             val downloadState = chapterDownloadState(ch.downloaded, task?.status)
                             val markLabel = stringResource(if (ch.read) R.string.mark_unread else R.string.mark_read)
@@ -1251,9 +1391,10 @@ private fun TitleContent(
                             val deletedText = stringResource(R.string.title_downloads_deleted)
                             val undoLabel = stringResource(CoreR.string.undo)
                             val scheme = MaterialTheme.colorScheme
+                            val rowMotion = if (outgoingTab != null) Modifier else motionItem()
                             ChapterActions(
                                 deleting = downloadState == RowDownload.DONE,
-                                modifier = motionItem().then(tabBodyModifier),
+                                modifier = rowMotion.then(tabBodyModifier),
                                 enabled = !selecting,
                                 start = SwipeAction.neutral(if (ch.read) Icons.Filled.RemoveDone else Icons.Filled.DoneAll, markLabel) {
                                     haptic.confirm()
@@ -1290,7 +1431,9 @@ private fun TitleContent(
                                     numberWidth = numberWidth,
                                     pending = task,
                                     downloadState = downloadState,
-                                    showDownload = !swipingEnd,
+                                    showDownload = !swipingEnd && !selecting,
+                                    joinAbove = list.getOrNull(index - 1)?.id in selection,
+                                    joinBelow = list.getOrNull(index + 1)?.id in selection,
                                     selected = ch.id in selection,
                                     onClick = { if (selecting) viewModel.toggleSelect(ch.id) else read(ch) },
                                     onLongClick = { viewModel.toggleSelect(ch.id) },
@@ -1303,6 +1446,61 @@ private fun TitleContent(
                 }
                 }
             }
+                outgoingTab?.let { snap ->
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .clearAndSetSemantics {}
+                            .drawWithContent {
+                                clipRect(top = snap.clipTopPx) {
+                                    this@drawWithContent.drawContent()
+                                }
+                            }
+                            .graphicsLayer {
+                                val p = crossfadeProgress.value
+                                val dir = if (direction == LayoutDirection.Rtl) -1f else 1f
+                                val outSign = if (snap.forward) -1f else 1f
+                                translationX = snap.startOffsetPx + outSign * dir * slideDistPx * p
+                                alpha = (1f - p).coerceIn(0f, 1f)
+                            },
+                    ) {
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer { translationY = snap.contentTopPx },
+                        ) {
+                            when (snap) {
+                                is OutgoingTabSnapshot.Details -> {
+                                    snap.visibleKeys.forEach { key -> renderDetailsSection(key, Modifier) }
+                                }
+                                is OutgoingTabSnapshot.Chapters -> {
+                                    if (snap.showHeader) renderChaptersHeader(Modifier)
+                                    snap.visibleChapters.forEach { ch ->
+                                        val task = pending[ch.id]
+                                        val dlState = chapterDownloadState(ch.downloaded, task?.status)
+                                        ChapterRow(
+                                            hasPages = e.type != ContentType.NOVEL,
+                                            chapter = ch,
+                                            number = ch.numberLabel(),
+                                            numberWidth = numberWidth,
+                                            pending = task,
+                                            downloadState = dlState,
+                                            showDownload = !selecting,
+                                            joinAbove = false,
+                                            joinBelow = false,
+                                            selected = ch.id in selection,
+                                            interactive = false,
+                                            onClick = {},
+                                            onLongClick = {},
+                                            onDownload = {},
+                                            onDelete = {},
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
             app.yomu.core.ui.components.FastScroller(
                 target = listState.asFastScrollTarget(),
@@ -1316,6 +1514,118 @@ private fun TitleContent(
                     chapters?.getOrNull(idx - offset)?.numberLabel()
                 },
             )
+            BoxWithConstraints(Modifier.matchParentSize()) {
+                val panelWidth = Dimens.touch + Dimens.xs * 2
+                val margin = FloatingNavBarDefaults.sideMargin(maxWidth, hasRoundAction = true)
+                val selected = chapters.orEmpty().filter { it.id in selection }
+                var lastSelected by remember { mutableStateOf(selected) }
+                if (selected.isNotEmpty()) lastSelected = selected
+                AnimatedVisibility(
+                    visible = selecting,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(
+                            top = padding.calculateTopPadding(),
+                            end = margin + (LocalNavActionDiameter.current - panelWidth) / 2,
+                            bottom = maxOf(navBarBottomPadding(), padding.calculateBottomPadding()) + Dimens.xs,
+                        ),
+                    enter = if (reduceMotion) {
+                        EnterTransition.None
+                    } else {
+                        fadeIn(tween(180, easing = GlassEase)) +
+                            scaleIn(
+                                tween(220, easing = GlassEase),
+                                initialScale = 0.88f,
+                                transformOrigin = TransformOrigin(0.5f, 1f),
+                            )
+                    },
+                    exit = if (reduceMotion) {
+                        ExitTransition.None
+                    } else {
+                        fadeOut(tween(140, easing = GlassEase)) +
+                            scaleOut(
+                                tween(160, easing = GlassEase),
+                                targetScale = 0.88f,
+                                transformOrigin = TransformOrigin(0.5f, 1f),
+                            )
+                    },
+                ) {
+                    val activeSelected = selected.ifEmpty { lastSelected }
+                    GlassActionRail(backdrop = GlassBackdrop.Capture(topBarBackdrop)) {
+                        val allRead = activeSelected.all { it.read }
+                        GlassActionRailItem(
+                            onClick = {
+                                if (selection.isNotEmpty()) {
+                                    haptic.confirm()
+                                    viewModel.setRead(selection, !allRead)
+                                }
+                            },
+                            contentDescription = stringResource(if (allRead) R.string.mark_unread else R.string.mark_read),
+                            enabled = selecting,
+                        ) {
+                            Icon(if (allRead) Icons.Filled.RemoveDone else Icons.Filled.DoneAll, null)
+                        }
+                        val allBookmarked = activeSelected.all { it.bookmarked }
+                        GlassActionRailItem(
+                            onClick = {
+                                if (selection.isNotEmpty()) {
+                                    haptic.confirm()
+                                    viewModel.setBookmarked(selection, !allBookmarked)
+                                }
+                            },
+                            contentDescription = stringResource(if (allBookmarked) R.string.unbookmark else R.string.bookmark),
+                            enabled = selecting,
+                        ) {
+                            BookmarkAnimatedIcon(
+                                bookmarked = allBookmarked,
+                                contentDescription = null,
+                            )
+                        }
+                        GlassActionRailItem(
+                            onClick = {
+                                if (selection.isNotEmpty()) {
+                                    haptic.confirm()
+                                    viewModel.download(selection)
+                                }
+                            },
+                            contentDescription = stringResource(R.string.download),
+                            enabled = selecting,
+                        ) {
+                            Icon(ActionIcons.Download, null)
+                        }
+                        if (activeSelected.any { it.downloaded }) {
+                            GlassActionRailItem(
+                                onClick = {
+                                    if (selection.isNotEmpty()) {
+                                        haptic.confirm()
+                                        viewModel.deleteDownloads(activeSelected.filter { it.downloaded }.map { it.id })
+                                    }
+                                },
+                                contentDescription = stringResource(R.string.delete_download),
+                                enabled = selecting,
+                                destructive = true,
+                            ) {
+                                Icon(ActionIcons.Delete, null)
+                            }
+                        }
+                        if (activeSelected.size == 1 && onPreviewChapter != null) {
+                            GlassActionRailItem(
+                                onClick = {
+                                    if (selection.size == 1) {
+                                        val target = activeSelected.first()
+                                        viewModel.clearSelection()
+                                        read(target, preview = true)
+                                    }
+                                },
+                                contentDescription = stringResource(R.string.chapter_preview_action),
+                                enabled = selecting,
+                            ) {
+                                Icon(Icons.Outlined.Visibility, null)
+                            }
+                        }
+                    }
+                }
+            }
             val showScrollButtons by remember(selecting) {
                 derivedStateOf {
                     !selecting && listState.layoutInfo.totalItemsCount > 24 && listState.firstVisibleItemIndex > 4
@@ -2473,12 +2783,15 @@ private fun ChapterRow(
     pending: DownloadItem?,
     downloadState: RowDownload,
     showDownload: Boolean,
+    joinAbove: Boolean,
+    joinBelow: Boolean,
     selected: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onDownload: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
+    interactive: Boolean = true,
 ) {
     val date = remember(chapter.uploadDate) {
         if (chapter.uploadDate > 0) DateFormat.getDateInstance(DateFormat.SHORT).format(Date(chapter.uploadDate)) else null
@@ -2488,7 +2801,10 @@ private fun ChapterRow(
         motionSpec(tween(200, easing = GlassEase)),
         label = "row-container",
     )
+    val top = if (selected && joinAbove) 0.dp else Dimens.m
+    val bottom = if (selected && joinBelow) 0.dp else Dimens.m
     YomuListItem(
+        shape = RoundedCornerShape(top, top, bottom, bottom),
         headlineContent = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.xs)) {
                 if (chapter.bookmarked) Icon(Icons.Outlined.Bookmarks, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
@@ -2575,9 +2891,211 @@ private fun ChapterRow(
         leadingContent = { ChapterNumber(number, selected, chapter.isNew && !chapter.read, numberWidth) },
         containerColor = container,
         modifier = modifier
-            .alpha(if (chapter.read && !selected) 0.55f else 1f)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+            .then(
+                if (interactive) {
+                    Modifier
+                        .semantics {
+                            this.selected = selected
+                            onLongClick(label = null) {
+                                onLongClick()
+                                true
+                            }
+                        }
+                        .clickable(onClick = onClick)
+                } else {
+                    Modifier
+                },
+            )
+            .alpha(if (chapter.read && !selected) 0.55f else 1f),
     )
+}
+
+private val DETAILS_SECTION_KEYS = setOf(
+    "metadata",
+    "tracker-characters",
+    "tracker-staff",
+    "related",
+    "tracker-recommendations",
+)
+
+private sealed interface OutgoingTabSnapshot {
+    val clipTopPx: Float
+    val forward: Boolean
+    val startOffsetPx: Float
+    val contentTopPx: Float
+
+    data class Details(
+        override val clipTopPx: Float,
+        override val forward: Boolean,
+        override val startOffsetPx: Float,
+        override val contentTopPx: Float,
+        val visibleKeys: List<String>,
+    ) : OutgoingTabSnapshot
+
+    data class Chapters(
+        override val clipTopPx: Float,
+        override val forward: Boolean,
+        override val startOffsetPx: Float,
+        override val contentTopPx: Float,
+        val showHeader: Boolean,
+        val visibleChapters: List<ChapterInfo>,
+    ) : OutgoingTabSnapshot
+}
+
+private class DragSelectSession(
+    val anchorIndex: Int,
+    val selectingTarget: Boolean,
+    val initialSelection: Set<Long>,
+    var lastIndex: Int,
+)
+
+/**
+ * Long-press any chapter row and drag vertically to select or deselect a contiguous range of chapters,
+ * reversing smoothly if the finger moves back and auto-scrolling near the top and bottom edges.
+ */
+@Composable
+private fun Modifier.chapterDragSelect(
+    enabled: Boolean,
+    listState: LazyListState,
+    chapters: List<ChapterInfo>,
+    selection: Set<Long>,
+    onSelectionChange: (Set<Long>) -> Unit,
+    topAutoScrollZonePx: Float,
+    bottomAutoScrollZonePx: Float,
+    haptic: Haptic,
+): Modifier {
+    val currentEnabled by rememberUpdatedState(enabled)
+    val currentChapters by rememberUpdatedState(chapters)
+    val currentSelection by rememberUpdatedState(selection)
+    val currentOnSelectionChange by rememberUpdatedState(onSelectionChange)
+    val currentTopZone by rememberUpdatedState(topAutoScrollZonePx)
+    val currentBottomZone by rememberUpdatedState(bottomAutoScrollZonePx)
+
+    var dragActive by remember(listState) { mutableStateOf(false) }
+    var autoScrollPxPerSec by remember(listState) { mutableFloatStateOf(0f) }
+    val pointerYRef = remember(listState) { FloatArray(1) { Float.NaN } }
+    val sessionRef = remember(listState) { arrayOfNulls<DragSelectSession>(1) }
+
+    fun chapterIndexAtY(y: Float, exactOnly: Boolean): Int? {
+        val info = listState.layoutInfo
+        val visible = info.visibleItemsInfo
+        if (visible.isEmpty()) return null
+        val viewportY = y - info.viewportStartOffset
+        val exact = visible.firstOrNull { item ->
+            item.key is Long && viewportY >= item.offset && viewportY <= item.offset + item.size
+        }
+        val hitId = (exact?.key as? Long) ?: if (exactOnly) {
+            null
+        } else {
+            val chapterItems = visible.filter { it.key is Long }
+            when {
+                chapterItems.isEmpty() -> null
+                viewportY < chapterItems.first().offset -> chapterItems.first().key as Long
+                viewportY > chapterItems.last().offset + chapterItems.last().size -> chapterItems.last().key as Long
+                else -> chapterItems.minByOrNull { kotlin.math.abs((it.offset + it.size / 2f) - viewportY) }?.key as? Long
+            }
+        } ?: return null
+        return currentChapters.indexOfFirst { it.id == hitId }.takeIf { it >= 0 }
+    }
+
+    fun applyRange(session: DragSelectSession, targetIndex: Int) {
+        if (targetIndex == session.lastIndex) return
+        val list = currentChapters
+        if (list.isEmpty()) return
+        session.lastIndex = targetIndex
+        val start = minOf(session.anchorIndex, targetIndex).coerceIn(0, list.lastIndex)
+        val end = maxOf(session.anchorIndex, targetIndex).coerceIn(0, list.lastIndex)
+        val rangeIds = list.subList(start, end + 1).map { it.id }
+        val next = if (session.selectingTarget) {
+            session.initialSelection + rangeIds
+        } else {
+            session.initialSelection - rangeIds.toSet()
+        }
+        currentOnSelectionChange(next)
+        haptic.tick()
+    }
+
+    LaunchedEffect(dragActive, listState) {
+        if (!dragActive) return@LaunchedEffect
+        var lastNanos = withFrameNanos { it }
+        while (dragActive) {
+            val now = withFrameNanos { it }
+            val dtSec = ((now - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+            lastNanos = now
+            val speed = autoScrollPxPerSec
+            if (speed != 0f) {
+                val consumed = listState.scrollBy(speed * dtSec)
+                if (consumed != 0f) {
+                    val session = sessionRef[0]
+                    val y = pointerYRef[0]
+                    if (session != null && !y.isNaN()) {
+                        chapterIndexAtY(y, exactOnly = false)?.let { idx -> applyRange(session, idx) }
+                    }
+                }
+            }
+        }
+    }
+
+    return pointerInput(listState) {
+        val slop = viewConfiguration.touchSlop
+        val maxSpeedPx = with(this) { 960.dp.toPx() }
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            if (!currentEnabled) return@awaitEachGesture
+            val startIdx = chapterIndexAtY(down.position.y, exactOnly = true) ?: return@awaitEachGesture
+            val holdTimeout = if (currentSelection.isNotEmpty()) 260L else viewConfiguration.longPressTimeoutMillis
+            val cancelled = withTimeoutOrNull(holdTimeout) {
+                while (true) {
+                    val ev = awaitPointerEvent(PointerEventPass.Initial)
+                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull true
+                    if (!ch.pressed) return@withTimeoutOrNull true
+                    if ((ch.position - down.position).getDistance() >= slop) return@withTimeoutOrNull true
+                }
+            }
+            if (cancelled != null) return@awaitEachGesture
+            val list = currentChapters
+            val anchorChapter = list.getOrNull(startIdx) ?: return@awaitEachGesture
+            val initial = currentSelection
+            val selectingTarget = anchorChapter.id !in initial
+            val session = DragSelectSession(
+                anchorIndex = startIdx,
+                selectingTarget = selectingTarget,
+                initialSelection = initial,
+                lastIndex = startIdx,
+            )
+            currentOnSelectionChange(
+                if (selectingTarget) initial + anchorChapter.id else initial - anchorChapter.id,
+            )
+            haptic.perform()
+            sessionRef[0] = session
+            pointerYRef[0] = down.position.y
+            dragActive = true
+            try {
+                while (true) {
+                    val ev = awaitPointerEvent(PointerEventPass.Initial)
+                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                    ch.consume()
+                    if (!ch.pressed) break
+                    val y = ch.position.y
+                    pointerYRef[0] = y
+                    chapterIndexAtY(y, exactOnly = false)?.let { idx -> applyRange(session, idx) }
+                    val h = size.height.toFloat()
+                    val topZone = currentTopZone.coerceAtMost(h * 0.30f)
+                    val bottomZone = currentBottomZone.coerceAtMost(h * 0.35f)
+                    autoScrollPxPerSec = when {
+                        y < topZone && topZone > 0f -> -maxSpeedPx * ((topZone - y) / topZone).coerceIn(0f, 1f)
+                        y > h - bottomZone && bottomZone > 0f -> maxSpeedPx * ((y - (h - bottomZone)) / bottomZone).coerceIn(0f, 1f)
+                        else -> 0f
+                    }
+                }
+            } finally {
+                dragActive = false
+                autoScrollPxPerSec = 0f
+                sessionRef[0] = null
+                pointerYRef[0] = Float.NaN
+            }
+        }
+    }
 }
 
 /** The chapter's own number as the source reports it; a check mark while the row is selected. */

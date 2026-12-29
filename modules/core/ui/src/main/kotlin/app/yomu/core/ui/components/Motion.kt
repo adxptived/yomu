@@ -579,7 +579,7 @@ private fun Modifier.glassOverlay(material: GlassMaterial?, moving: Boolean): Mo
     val density = LocalDensity.current
     val order by remember(material, density) {
         derivedStateOf {
-            if (material == null || material.role == GlassFinishRole.Dock) null
+            if (material == null || (material.role == GlassFinishRole.Dock && !material.liftWhenAnchored)) null
             else material.row.overlayOrder(material, density)
         }
     }
@@ -631,8 +631,16 @@ internal fun Modifier.dockActionPull(source: InteractionSource, material: GlassM
     }
 
 @Composable
-internal fun Modifier.glassMenuPull(): Modifier =
-    if (LocalReduceMotion.current) this else liquidPull(Unit, false, GlassTarget.Menu)
+internal fun Modifier.glassMenuPull(
+    material: GlassMaterial? = null,
+    contactTint: Color = Color.Transparent,
+): Modifier = if (LocalReduceMotion.current) this else liquidPull(
+    Unit,
+    false,
+    GlassTarget.Menu,
+    contactTint = contactTint,
+    material = material,
+)
 
 /** The background moves only when a child button or slider does not own the down event. */
 @Composable
@@ -714,8 +722,8 @@ private fun Modifier.liquidPull(
     }
     val moving by remember(key) { derivedStateOf { held || pressure != 0f || pull != Offset.Zero || strain != Offset.Zero } }
     val layer = touch.glassOverlay(material, moving)
-    val pose: Density.(Size) -> GlassPose = remember(key, kind) {
-        { size -> glassPose(kind, size, pressure, pull, strain) }
+    val pose: Density.(Size) -> GlassPose = remember(key, kind, material != null) {
+        { size -> glassPose(kind, size, pressure, pull, strain, docked = material != null) }
     }
     val connected = if ((panelHit == null || material != null) && LocalGlassOverlayView.current === LocalView.current) {
         layer.glassContacts(moving, glassSize, contactTint, pose, kind == GlassTarget.DockAction, material) { pressure }
@@ -756,6 +764,7 @@ private fun Density.glassPose(
     pressure: Float,
     pull: Offset,
     strain: Offset,
+    docked: Boolean = false,
 ): GlassPose {
     val diagonal = minOf(strain.x, strain.y).coerceAtLeast(0f)
     // Keep glyphs upright. Diagonal pulls change both dimensions without shearing the content.
@@ -769,11 +778,12 @@ private fun Density.glassPose(
         }
         GlassTarget.Menu -> {
             // Bound growth in dp even for a menu as tall as the screen.
-            val stretch = 18.dp.toPx()
+            val stretch = (if (docked) 20.dp else 18.dp).toPx()
             val dx = minOf(0.055f, stretch / size.width.coerceAtLeast(1f))
             val dy = minOf(0.055f, stretch / size.height.coerceAtLeast(1f))
+            val travelY = if (docked) 23.dp else 18.dp
             GlassPose(
-                pull.x * 16.dp.toPx(), pull.y * 18.dp.toPx(),
+                pull.x * 16.dp.toPx(), pull.y * travelY.toPx(),
                 1f - 0.009f * pressure + dx * (strain.x - 0.65f * strain.y),
                 1f - 0.009f * pressure + dy * (strain.y - 0.65f * strain.x),
             )

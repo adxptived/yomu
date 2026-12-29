@@ -86,6 +86,11 @@ import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Badge
 import app.yomu.core.ui.components.TopBarTitle
 import app.yomu.core.ui.components.YomuCheckbox
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.filled.SelectAll
+import app.yomu.core.ui.components.GlassBackdrop
+import app.yomu.core.ui.components.GlassDockCapsule
+import app.yomu.core.ui.components.LocalInsideSheet
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.YomuDropdownMenu
 import app.yomu.core.ui.components.YomuMenuItem
@@ -510,10 +515,12 @@ private fun SourcesTab(
             if (reduced) list.scrollToItem(0) else list.animateScrollToItem(0)
         }
         val wideSourceAction = fontScale >= 1.35f || configuration.screenWidthDp < 340
+        val bulkBackdrop = rememberHazeState()
+        val showActions = editing && sources.isNotEmpty()
         LazyColumn(
-            Modifier.fillMaxSize().layoutChangeMotion(grid),
+            Modifier.fillMaxSize().layoutChangeMotion(grid).hazeSource(bulkBackdrop),
             state = list,
-            contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(Dimens.xl)),
+            contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(if (showActions) 76.dp else Dimens.xl)),
         ) {
             if (!editing && wideSourceAction) item(key = "source-add") {
                 YomuSecondaryButton(
@@ -633,9 +640,6 @@ private fun SourcesTab(
                     )
                 }
             }
-            if (editing && sources.isNotEmpty()) {
-                item(key = "bulk-bar") { SourceBulkBar(selectedVisible.size, onSelectAll = { selected = visibleIds }, onClear = { selected = emptySet() }, onActions = { showBulk = true }, modifier = motionItem()) }
-            }
             val row: @Composable LazyItemScope.(SourceInfo) -> Unit = { s ->
                 SourceRow(
                     s = s,
@@ -699,6 +703,23 @@ private fun SourcesTab(
                     }
                 }
                 if (key != "universal" || universalOpen) sourceEntries(key, list)
+            }
+        }
+        if (showActions) {
+            CatalogSelectionBar(
+                GlassBackdrop.Capture(bulkBackdrop),
+                Modifier.align(Alignment.BottomCenter).padding(bottom = navBarBottomPadding(Dimens.xs)),
+            ) {
+                IconButton(onClick = { selected = emptySet() }, enabled = selectedVisible.isNotEmpty()) {
+                    Icon(ActionIcons.Close, stringResource(R.string.source_bulk_clear))
+                }
+                Text(stringResource(R.string.source_bulk_selected, selectedVisible.size), style = MaterialTheme.typography.titleSmall)
+                IconButton(onClick = { selected = visibleIds }) {
+                    Icon(Icons.Filled.SelectAll, stringResource(R.string.source_bulk_select_all))
+                }
+                IconButton(onClick = { showBulk = true }, enabled = selectedVisible.isNotEmpty()) {
+                    MoreActionIcon(showBulk, stringResource(R.string.source_bulk_actions))
+                }
             }
         }
     }
@@ -1526,93 +1547,104 @@ internal fun FeedTab(
         }
         return
     }
-    LazyColumn(
-        modifier,
-        contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(Dimens.xl)),
-    ) {
-        item(key = "header") { header(true) }
-        // The grouping and the filters mean nothing over an empty list: they only pushed the empty state down.
-        if (entries.isNotEmpty()) {
-            item(key = "grouping") {
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Dimens.l, vertical = Dimens.xs),
-                    horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(stringResource(R.string.hist_group_by), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    app.yomu.domain.catalog.HistoryGrouping.entries.forEach { mode ->
-                        YomuFilterChip(
-                            selected = grouping == mode,
-                            onClick = { grouping = mode },
-                            label = { Text(stringResource(if (mode == app.yomu.domain.catalog.HistoryGrouping.DATE) R.string.hist_group_date else R.string.hist_group_title)) },
-                        )
+    BackHandler(enabled = selecting) { selection = emptySet() }
+    val backdrop = rememberHazeState()
+    val bottom = if (LocalInsideSheet.current) Dimens.xs else navBarBottomPadding(Dimens.xs)
+    Box(modifier) {
+        LazyColumn(
+            Modifier.fillMaxSize().hazeSource(backdrop),
+            contentPadding = PaddingValues(top = topInset, bottom = bottom + if (selecting) 72.dp else Dimens.xl),
+        ) {
+            item(key = "header") { header(true) }
+            // The grouping and the filters mean nothing over an empty list: they only pushed the empty state down.
+            if (entries.isNotEmpty()) {
+                item(key = "grouping") {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Dimens.l, vertical = Dimens.xs),
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(stringResource(R.string.hist_group_by), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        app.yomu.domain.catalog.HistoryGrouping.entries.forEach { mode ->
+                            YomuFilterChip(
+                                selected = grouping == mode,
+                                onClick = { grouping = mode },
+                                label = { Text(stringResource(if (mode == app.yomu.domain.catalog.HistoryGrouping.DATE) R.string.hist_group_date else R.string.hist_group_title)) },
+                            )
+                        }
                     }
+                }
+            }
+            sections.forEach { (label, sectionEntries) ->
+                item(key = "section-$label") {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s),
+                    )
+                }
+                items(sectionEntries, key = { "${it.chapter.id}-${it.readAt}" }) { h ->
+                    BookListItem(
+                        title = h.entryTitle,
+                        subtitle = h.chapter.name,
+                        cover = h.coverUrl,
+                        progress = 0f,
+                        modifier = motionItem(),
+                        selected = h.chapter.id in selection,
+                        selectionMode = selecting,
+                        meta = listOfNotNull(
+                            relativeTime(h.readAt).ifBlank { null },
+                            if (h.chapter.downloaded) stringResource(R.string.chapter_downloaded) else null,
+                            if (h.chapter.read) stringResource(R.string.chapter_read) else null,
+                        ).joinToString(" · "),
+                        onClick = { if (selecting) toggle(h.chapter.id) else onClick(h) },
+                        onLongClick = { toggle(h.chapter.id) },
+                        trailing = if (selecting) null else {
+                            {
+                                Row {
+                                    GlassIconButton(onClick = { onOpenTitle(h) }) { Icon(Icons.Outlined.CollectionsBookmark, stringResource(R.string.title_open)) }
+                                    if (onRemove != null) GlassIconButton(onClick = { onRemove(h) }) { Icon(ActionIcons.Delete, stringResource(CoreR.string.delete)) }
+                                }
+                            }
+                        },
+                    )
                 }
             }
         }
         if (selecting) {
-            item(key = "selection") {
-                Row(
-                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer).padding(horizontal = Dimens.s),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    GlassIconButton(onClick = { selection = emptySet() }) { Icon(ActionIcons.Close, stringResource(CoreR.string.close)) }
-                    Text(
-                        stringResource(R.string.feed_selected, selection.size),
-                        style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.weight(1f),
-                    )
-                    GlassIconButton(onClick = { onMarkRead(selection, true); selection = emptySet() }) {
-                        Icon(ActionIcons.Check, stringResource(R.string.feed_mark_read))
-                    }
-                    GlassIconButton(onClick = { onDownload(selection); selection = emptySet() }) {
-                        Icon(ActionIcons.Download, stringResource(R.string.feed_download))
-                    }
-                    if (onRemoveSelected != null) {
-                        GlassIconButton(onClick = { onRemoveSelected(selection); selection = emptySet() }) {
-                            Icon(ActionIcons.Delete, stringResource(R.string.feed_remove_history))
-                        }
+            CatalogSelectionBar(GlassBackdrop.Capture(backdrop), Modifier.align(Alignment.BottomCenter).padding(bottom = bottom)) {
+                IconButton(onClick = { selection = emptySet() }) { Icon(ActionIcons.Close, stringResource(CoreR.string.close)) }
+                Text(
+                    stringResource(R.string.feed_selected, selection.size),
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                )
+                IconButton(onClick = { onMarkRead(selection, true); selection = emptySet() }) {
+                    Icon(ActionIcons.Check, stringResource(R.string.feed_mark_read))
+                }
+                IconButton(onClick = { onDownload(selection); selection = emptySet() }) {
+                    Icon(ActionIcons.Download, stringResource(R.string.feed_download))
+                }
+                if (onRemoveSelected != null) {
+                    IconButton(onClick = { onRemoveSelected(selection); selection = emptySet() }) {
+                        Icon(ActionIcons.Delete, stringResource(R.string.feed_remove_history))
                     }
                 }
             }
         }
-        sections.forEach { (label, sectionEntries) ->
-            item(key = "section-$label") {
-                Text(
-                    label,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s),
-                )
-            }
-            items(sectionEntries, key = { "${it.chapter.id}-${it.readAt}" }) { h ->
-                BookListItem(
-                    title = h.entryTitle,
-                    subtitle = h.chapter.name,
-                    cover = h.coverUrl,
-                    progress = 0f,
-                    modifier = motionItem(),
-                    selected = h.chapter.id in selection,
-                    selectionMode = selecting,
-                    meta = listOfNotNull(
-                        relativeTime(h.readAt).ifBlank { null },
-                        if (h.chapter.downloaded) stringResource(R.string.chapter_downloaded) else null,
-                        if (h.chapter.read) stringResource(R.string.chapter_read) else null,
-                    ).joinToString(" · "),
-                    onClick = { if (selecting) toggle(h.chapter.id) else onClick(h) },
-                    onLongClick = { toggle(h.chapter.id) },
-                    trailing = if (selecting) null else {
-                        {
-                            Row {
-                                GlassIconButton(onClick = { onOpenTitle(h) }) { Icon(Icons.Outlined.CollectionsBookmark, stringResource(R.string.title_open)) }
-                                if (onRemove != null) GlassIconButton(onClick = { onRemove(h) }) { Icon(ActionIcons.Delete, stringResource(CoreR.string.delete)) }
-                            }
-                        }
-                    },
-                )
-            }
-        }
     }
+}
+
+@Composable
+private fun CatalogSelectionBar(backdrop: GlassBackdrop, modifier: Modifier, actions: @Composable () -> Unit) {
+    GlassDockCapsule(backdrop, modifier.padding(horizontal = Dimens.s)) {
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()).padding(Dimens.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) { actions() }
+    }
+
 }
 
 /** One feed row in the filters' terms: read state, download and bookmark are independent questions. */
