@@ -84,7 +84,10 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.CreateNewFolder
@@ -2510,20 +2513,54 @@ private fun ImportReportSheet(
     onDismiss: () -> Unit,
 ) {
     YomuSheet(onDismiss = onDismiss) {
-        SheetTitle(stringResource(R.string.import_report_title))
-        Text(
-            stringResource(R.string.import_report_summary, report.added, report.duplicates, report.failed),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = Dimens.l),
+        val scheme = MaterialTheme.colorScheme
+        SheetTitle(
+            text = stringResource(R.string.import_report_title),
+            subtitle = stringResource(R.string.import_report_summary, report.added, report.duplicates, report.failed),
         )
         SheetListCard {
             Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
                 report.entries.forEachIndexed { index, entry ->
                     if (index > 0) SheetRowDivider()
-                    Row(Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s), verticalAlignment = Alignment.CenterVertically) {
+                    val statusIcon = when (entry.result) {
+                        app.yomu.domain.library.ImportEntryResult.ADDED -> Icons.Outlined.CheckCircle
+                        app.yomu.domain.library.ImportEntryResult.DUPLICATE -> Icons.Outlined.Info
+                        app.yomu.domain.library.ImportEntryResult.FAILED -> Icons.Outlined.ErrorOutline
+                    }
+                    val statusTint = when (entry.result) {
+                        app.yomu.domain.library.ImportEntryResult.ADDED -> scheme.primary
+                        app.yomu.domain.library.ImportEntryResult.DUPLICATE -> scheme.onSurfaceVariant
+                        app.yomu.domain.library.ImportEntryResult.FAILED -> scheme.error
+                    }
+                    val statusBg = when (entry.result) {
+                        app.yomu.domain.library.ImportEntryResult.ADDED -> scheme.primaryContainer.copy(alpha = 0.50f)
+                        app.yomu.domain.library.ImportEntryResult.DUPLICATE -> scheme.onSurface.copy(alpha = 0.08f)
+                        app.yomu.domain.library.ImportEntryResult.FAILED -> scheme.errorContainer.copy(alpha = 0.55f)
+                    }
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = Dimens.m, vertical = Dimens.s),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+                    ) {
+                        Box(
+                            Modifier
+                                .size(34.dp)
+                                .background(statusBg, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(statusIcon, contentDescription = null, tint = statusTint, modifier = Modifier.size(18.dp))
+                        }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(entry.displayName, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                entry.displayName,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = scheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                             Text(
                                 when (entry.result) {
                                     app.yomu.domain.library.ImportEntryResult.ADDED -> stringResource(R.string.import_report_added)
@@ -2531,14 +2568,14 @@ private fun ImportReportSheet(
                                     app.yomu.domain.library.ImportEntryResult.FAILED -> importFailureLabel(entry.failure)
                                 },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = when (entry.result) {
-                                    app.yomu.domain.library.ImportEntryResult.FAILED -> MaterialTheme.colorScheme.error
-                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                },
+                                color = statusTint,
                             )
                         }
                         val bookId = entry.bookId
-                        if (entry.result == app.yomu.domain.library.ImportEntryResult.DUPLICATE && bookId != null) {
+                        if ((entry.result == app.yomu.domain.library.ImportEntryResult.ADDED ||
+                                entry.result == app.yomu.domain.library.ImportEntryResult.DUPLICATE) &&
+                            bookId != null
+                        ) {
                             YomuTextButton(onClick = { onOpenBook(bookId) }) { Text(stringResource(R.string.import_report_open)) }
                         }
                     }
@@ -2557,7 +2594,14 @@ private fun ImportReportSheet(
         SettingsGroup {
             SheetAction(Icons.Default.UploadFile, stringResource(R.string.import_report_choose_again)) { onChooseAgain() }
         }
-        YomuSecondaryButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs)) {
+        GlassButton(
+            accent = report.retryable.isEmpty(),
+            onClick = onDismiss,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Dimens.l, vertical = Dimens.xs)
+                .heightIn(min = Dimens.touch),
+        ) {
             Text(stringResource(CoreR.string.done))
         }
     }

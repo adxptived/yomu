@@ -160,6 +160,7 @@ import app.yomu.feature.reader.ReadingStatsScreen
 import app.yomu.core.ui.components.AppUpdateBadgeState
 import app.yomu.core.ui.components.LocalAppUpdateBadge
 import app.yomu.core.ui.components.LocalRatingController
+import app.yomu.core.ui.components.YomuTextToolbarHost
 import app.yomu.feature.settings.AppUpdates
 import app.yomu.feature.settings.CatalogUpdateBanner
 import app.yomu.feature.settings.SettingsLinks
@@ -167,6 +168,8 @@ import app.yomu.feature.settings.SettingsScreen
 import app.yomu.feature.settings.SettingsSection
 import app.yomu.feature.settings.UpdateDialog
 import app.yomu.feature.translator.LanguagePacksScreen
+import app.yomu.feature.translator.TranslationSheet
+import app.yomu.feature.translator.TranslationViewModel
 import app.yomu.profile.ProfileScreen
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.rememberHazeState
@@ -372,11 +375,13 @@ fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolea
             onOpenExtensions = { nav.navigate(ExtensionsRoute(installed = true)) { launchSingleTop = true } },
         )
     }
+    var globalTranslateText by remember { mutableStateOf<String?>(null) }
     androidx.compose.runtime.CompositionLocalProvider(
         LocalAppUpdateBadge provides updateBadgeState,
         LocalRatingController provides ratingController,
         app.yomu.core.ui.components.LocalErrorActions provides errorActions,
     ) {
+    YomuTextToolbarHost(onTranslate = { globalTranslateText = it }) {
     Box(Modifier.fillMaxSize()) {
         // The mini player floats above the navigation bar; the screens leave room for it in their lists.
         val density = LocalDensity.current
@@ -489,6 +494,19 @@ fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolea
         if (hostUpdateDialog) {
             updateDialog?.let { release -> UpdateDialog(release, appUpdates) }
         }
+        globalTranslateText?.let { textToTranslate ->
+            val trVm: TranslationViewModel = koinViewModel()
+            TranslationSheet(
+                viewModel = trVm,
+                text = textToTranslate,
+                onDismiss = { globalTranslateText = null },
+                onOpenPacks = {
+                    globalTranslateText = null
+                    nav.navigate(LanguagePacksRoute) { launchSingleTop = true }
+                },
+            )
+        }
+    }
     }
     }
 }

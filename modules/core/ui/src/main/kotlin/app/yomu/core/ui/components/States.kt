@@ -18,12 +18,11 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -40,26 +39,32 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Extension
+import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.GppMaybe
 import androidx.compose.material.icons.outlined.HourglassEmpty
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.SdCard
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SyncProblem
 import androidx.compose.material.icons.outlined.WifiOff
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -86,7 +91,9 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -355,10 +362,9 @@ private fun buildDiagnosticDetails(error: Throwable, appError: AppError, details
 )
 
 /**
- * Full screen error: an icon, a short title, diagnostic context badges, a plain explanation,
- * actionable recovery suggestions & buttons, and collapsible copyable technical details.
+ * Full screen error: an icon, a short title, diagnostic context metadata, a plain explanation,
+ * a primary retry action, and a unified grouped card for recovery hints, actions, reporting and details.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ErrorState(
     error: Throwable,
@@ -453,185 +459,303 @@ fun ErrorState(
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            val scheme = MaterialTheme.colorScheme
+            val contentWidth = Modifier.widthIn(max = 420.dp).fillMaxWidth()
+
+            // Compact, calm error header with Liquid Glass icon badge
             Box(
-                Modifier.size(88.dp).background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f), CircleShape),
+                modifier = Modifier
+                    .size(60.dp)
+                    .glassFinish(
+                        role = GlassFinishRole.Tool,
+                        shape = CircleShape,
+                        tintOverlay = scheme.error.copy(alpha = 0.16f),
+                        rimTint = scheme.error.copy(alpha = 0.34f),
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(errorIcon(e), contentDescription = null, modifier = Modifier.size(42.dp), tint = MaterialTheme.colorScheme.error)
+                Icon(errorIcon(e), contentDescription = null, modifier = Modifier.size(26.dp), tint = scheme.error)
             }
-            Spacer(Modifier.height(Dimens.l))
-            Text(errorTitle(e), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
-            if (badges.isNotEmpty()) {
-                Spacer(Modifier.height(Dimens.s))
-                FlowRow(
-                    modifier = Modifier.widthIn(max = 440.dp),
-                    horizontalArrangement = Arrangement.spacedBy(Dimens.xs, Alignment.CenterHorizontally),
-                    verticalArrangement = Arrangement.spacedBy(Dimens.xs),
-                ) {
-                    badges.forEach { chipText ->
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-                        ) {
-                            Text(
-                                chipText,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = Dimens.s, vertical = 4.dp),
-                            )
-                        }
-                    }
-                }
-            }
+            Spacer(Modifier.height(Dimens.m))
+            Text(
+                errorTitle(e),
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                textAlign = TextAlign.Center,
+            )
             if (e !is AppError.Unknown || message != genericMessage) {
-                Spacer(Modifier.height(Dimens.s))
+                Spacer(Modifier.height(Dimens.xs))
                 Text(
                     message,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = scheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.widthIn(max = 420.dp),
+                    modifier = Modifier.widthIn(max = 360.dp),
                 )
             }
-            if (hint != null) {
-                Spacer(Modifier.height(Dimens.m))
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
-                    modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth(),
+            if (badges.isNotEmpty()) {
+                Spacer(Modifier.height(Dimens.xs))
+                Text(
+                    text = badges.joinToString(" · "),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.onSurfaceVariant.copy(alpha = 0.72f),
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 360.dp),
+                )
+            }
+
+            // Primary action — single thumb-friendly button
+            if (onRetry != null) {
+                Spacer(Modifier.height(Dimens.l))
+                GlassButton(
+                    onClick = onRetry,
+                    accent = true,
+                    modifier = contentWidth.heightIn(min = Dimens.touch),
                 ) {
-                    Row(
-                        Modifier.padding(horizontal = Dimens.m, vertical = Dimens.s),
-                        horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        Icon(
-                            Icons.Outlined.Info,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(top = 2.dp).size(18.dp),
-                        )
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                stringResource(R.string.error_hint_label),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                            Text(
-                                hint,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
+                    Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = retryLabel ?: stringResource(R.string.retry),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
-            FlowRow(
-                Modifier.padding(top = Dimens.l),
-                horizontalArrangement = Arrangement.spacedBy(Dimens.s, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(Dimens.s),
-            ) {
-                if (onRetry != null) {
-                    ErrorActionButton(
-                        label = retryLabel ?: stringResource(R.string.retry),
-                        primary = true,
-                        onClick = onRetry,
-                    )
-                }
+
+            // Unified grouped card for hint, recovery actions, report, and technical details
+            val secondaryActions = buildList<Triple<ImageVector, String, () -> Unit>> {
                 if (resolvedSecondaryLabel != null && resolvedOnSecondary != null) {
-                    ErrorActionButton(
-                        label = resolvedSecondaryLabel,
-                        primary = false,
-                        onClick = resolvedOnSecondary,
-                    )
+                    val icon = when (resolvedOnSecondary) {
+                        globalActions.onOpenNetworkSettings -> Icons.Outlined.Settings
+                        globalActions.onOpenExtensions -> Icons.Outlined.Extension
+                        else -> if (webViewUrl != null && secondaryLabel == null) Icons.Outlined.Public else Icons.Outlined.Link
+                    }
+                    add(Triple(icon, resolvedSecondaryLabel, resolvedOnSecondary))
                 }
                 if (extraNetworkAction) {
-                    ErrorActionButton(
-                        label = stringResource(R.string.error_action_network),
-                        primary = false,
-                        onClick = { globalActions.onOpenNetworkSettings?.invoke() },
-                    )
+                    val openNet = globalActions.onOpenNetworkSettings
+                    if (openNet != null) {
+                        add(Triple(Icons.Outlined.Settings, stringResource(R.string.error_action_network), openNet))
+                    }
                 }
                 if (extraWebViewAction && webViewUrl != null) {
-                    ErrorActionButton(
-                        label = stringResource(R.string.open_webview),
-                        primary = false,
-                        onClick = { globalActions.onOpenWebView?.invoke(webViewUrl) },
-                    )
+                    val openWeb = globalActions.onOpenWebView
+                    if (openWeb != null) {
+                        add(Triple(Icons.Outlined.Public, stringResource(R.string.open_webview)) { openWeb(webViewUrl) })
+                    }
                 }
                 if (extraExtensionsAction) {
-                    ErrorActionButton(
-                        label = stringResource(R.string.error_action_extensions),
-                        primary = false,
-                        onClick = { globalActions.onOpenExtensions?.invoke() },
-                    )
-                }
-            }
-            FlowRow(
-                Modifier.padding(top = Dimens.s),
-                horizontalArrangement = Arrangement.spacedBy(Dimens.xs, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(Dimens.xs),
-            ) {
-                YomuTextButton(onClick = { showReportDialog = true }) {
-                    Text(stringResource(if (isSourceError) R.string.report_broken_source else R.string.report_problem))
-                }
-                if (details != null) {
-                    YomuTextButton(onClick = { expanded = !expanded }) {
-                        Text(stringResource(if (expanded) R.string.error_hide_details else R.string.error_details))
+                    val openExt = globalActions.onOpenExtensions
+                    if (openExt != null) {
+                        add(Triple(Icons.Outlined.Extension, stringResource(R.string.error_action_extensions), openExt))
                     }
                 }
             }
-            if (details != null) {
-                val reduce = LocalReduceMotion.current
-                AnimatedVisibility(
-                    visible = expanded,
-                    enter = if (reduce) {
-                        EnterTransition.None
-                    } else {
-                        expandVertically(tween(YomuMotion.EXPAND_MS, easing = GlassEase), expandFrom = Alignment.Top) +
-                            fadeIn(tween(YomuMotion.CONTENT_ENTER_MS, easing = GlassEase))
-                    },
-                    exit = if (reduce) {
-                        ExitTransition.None
-                    } else {
-                        shrinkVertically(tween(YomuMotion.COLLAPSE_MS, easing = GlassEase), shrinkTowards = Alignment.Top) +
-                            fadeOut(tween(YomuMotion.CONTENT_EXIT_MS, easing = GlassEase))
-                    },
-                ) {
-                    Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-                        modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth(),
-                    ) {
-                        Column(Modifier.padding(start = Dimens.m, end = Dimens.xs, top = Dimens.xs, bottom = Dimens.m)) {
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
+
+            Spacer(Modifier.height(Dimens.m))
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = scheme.surfaceContainerLow,
+                modifier = contentWidth,
+            ) {
+                Column(Modifier.fillMaxWidth()) {
+                    var needsDivider = false
+
+                    if (hint != null) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = Dimens.m, vertical = Dimens.m),
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .glassFinish(
+                                        role = GlassFinishRole.Tool,
+                                        shape = CircleShape,
+                                        tintOverlay = scheme.primary.copy(alpha = 0.12f),
+                                        rimTint = scheme.primary.copy(alpha = 0.28f),
+                                    ),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Text(
-                                    stringResource(R.string.error_details),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                Icon(
+                                    Icons.Outlined.Info,
+                                    contentDescription = null,
+                                    tint = scheme.primary,
+                                    modifier = Modifier.size(18.dp),
                                 )
+                            }
+                            Text(
+                                text = hint,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f).padding(top = 2.dp),
+                            )
+                        }
+                        needsDivider = true
+                    }
+
+                    secondaryActions.forEach { (icon, label, action) ->
+                        if (needsDivider) ErrorGroupDivider()
+                        ErrorActionRow(
+                            icon = icon,
+                            label = label,
+                            onClick = action,
+                        )
+                        needsDivider = true
+                    }
+
+                    if (needsDivider) ErrorGroupDivider()
+                    ErrorActionRow(
+                        icon = Icons.Outlined.Flag,
+                        label = stringResource(if (isSourceError) R.string.report_broken_source else R.string.report_problem),
+                        onClick = { showReportDialog = true },
+                    )
+
+                    if (details != null) {
+                        ErrorGroupDivider()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 56.dp)
+                                .clickable(role = Role.Button) { expanded = !expanded }
+                                .padding(start = Dimens.m, end = Dimens.s, top = Dimens.xs, bottom = Dimens.xs),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .glassFinish(GlassFinishRole.Tool, CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Code,
+                                    contentDescription = null,
+                                    tint = scheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            Text(
+                                text = stringResource(R.string.error_details),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (expanded) {
                                 CopyActionButton(text = richDetails ?: details)
                             }
-                            SelectionContainer {
-                                Text(
-                                    richDetails ?: details,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 12,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(end = Dimens.s),
+                            Box(
+                                modifier = Modifier.padding(end = Dimens.xs),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                ExpandChevronIcon(
+                                    expanded = expanded,
+                                    tint = scheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
                                 )
+                            }
+                        }
+
+                        val reduce = LocalReduceMotion.current
+                        val metaRows = remember(diag, e) {
+                            buildList<Pair<String, String>> {
+                                diag?.sourceName?.takeIf { it.isNotBlank() }?.let { add("Source" to it) }
+                                diag?.stage?.takeIf { it.isNotBlank() }?.let { add("Stage" to it) }
+                                diag?.effectiveHost?.takeIf { it.isNotBlank() }?.let { add("Host" to it) }
+                                val code = (e as? AppError.Http)?.code ?: diag?.httpCode
+                                if (code != null) add("HTTP" to code.toString())
+                                diag?.durationMs?.let { add("Elapsed" to "${it} ms") }
+                                AppError.networkSummaryProvider?.invoke()?.takeIf { it.isNotBlank() }?.let {
+                                    add("Network" to it)
+                                }
+                                val appVer = ErrorLog.currentVersion()
+                                val env = listOfNotNull(
+                                    appVer?.let { "Yomu $it" },
+                                    "Android ${android.os.Build.VERSION.RELEASE}",
+                                ).joinToString(" · ")
+                                if (env.isNotBlank()) add("Env" to env)
+                            }
+                        }
+                        val causeLine = remember(error, diag, details) {
+                            val urlLine = diag?.url?.takeIf { it.isNotBlank() }
+                            val excLine = "${error::class.java.simpleName}${error.message?.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty()}"
+                            listOfNotNull(urlLine, excLine.takeIf { it.isNotBlank() } ?: details)
+                                .joinToString("\n")
+                                .let(ErrorRedaction::redact)
+                        }
+                        AnimatedVisibility(
+                            visible = expanded,
+                            enter = if (reduce) {
+                                EnterTransition.None
+                            } else {
+                                expandVertically(tween(YomuMotion.EXPAND_MS, easing = GlassEase), expandFrom = Alignment.Top) +
+                                    fadeIn(tween(YomuMotion.CONTENT_ENTER_MS, easing = GlassEase))
+                            },
+                            exit = if (reduce) {
+                                ExitTransition.None
+                            } else {
+                                shrinkVertically(tween(YomuMotion.COLLAPSE_MS, easing = GlassEase), shrinkTowards = Alignment.Top) +
+                                    fadeOut(tween(YomuMotion.CONTENT_EXIT_MS, easing = GlassEase))
+                            },
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = scheme.background.copy(alpha = 0.55f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = Dimens.m, end = Dimens.m, bottom = Dimens.m),
+                            ) {
+                                SelectionContainer {
+                                    Column(
+                                        modifier = Modifier.padding(Dimens.m),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        metaRows.forEach { (key, value) ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                                                verticalAlignment = Alignment.Top,
+                                            ) {
+                                                Text(
+                                                    text = key,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = scheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                                    modifier = Modifier.width(64.dp),
+                                                )
+                                                Text(
+                                                    text = value,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = scheme.onSurface.copy(alpha = 0.90f),
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                            }
+                                        }
+                                        if (causeLine.isNotBlank()) {
+                                            if (metaRows.isNotEmpty()) {
+                                                HorizontalDivider(
+                                                    modifier = Modifier.padding(vertical = 2.dp),
+                                                    color = scheme.outlineVariant.copy(alpha = 0.22f),
+                                                )
+                                            }
+                                            Text(
+                                                text = causeLine,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontFamily = FontFamily.Monospace,
+                                                color = scheme.onSurfaceVariant,
+                                                maxLines = 5,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -641,33 +765,62 @@ fun ErrorState(
     }
 }
 
-/** Slim, unobtrusive pill button for error recovery actions so multi-action error states stay airy. */
 @Composable
-private fun ErrorActionButton(
+private fun ErrorActionRow(
+    icon: ImageVector,
     label: String,
-    primary: Boolean,
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val haptic = rememberHaptic()
-    Surface(
-        onClick = {
-            haptic.perform()
-            onClick()
-        },
-        shape = CircleShape,
-        color = if (primary) scheme.primaryContainer else scheme.onSurface.copy(alpha = 0.07f),
-        contentColor = if (primary) scheme.onPrimaryContainer else scheme.onSurface,
-        border = if (primary) null else BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.4f)),
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clickable(role = Role.Button) {
+                haptic.perform()
+                onClick()
+            }
+            .padding(horizontal = Dimens.m, vertical = Dimens.s),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Dimens.m),
     ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .glassFinish(GlassFinishRole.Tool, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = scheme.onSurface,
+                modifier = Modifier.size(18.dp),
+            )
+        }
         Text(
             text = label,
-            style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
+            style = MaterialTheme.typography.bodyMedium,
+            color = scheme.onSurface,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+            modifier = Modifier.weight(1f),
+        )
+        Icon(
+            imageVector = ActionIcons.ChevronRight,
+            contentDescription = null,
+            tint = scheme.onSurfaceVariant.copy(alpha = 0.6f),
+            modifier = Modifier.size(18.dp),
         )
     }
+}
+
+@Composable
+private fun ErrorGroupDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(horizontal = Dimens.m),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+    )
 }
 
 /** Copies [text] to the clipboard and confirms it on Android versions without the system clipboard toast. */

@@ -41,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -48,6 +49,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -60,9 +63,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.yomu.core.ui.components.ActionIcons
+import app.yomu.core.ui.components.GlassBackdrop
 import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.GlassOverlayHost
+import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.LocalReduceMotion
+import app.yomu.core.ui.components.glassFinish
+import app.yomu.core.ui.components.navEdgeBackdrop
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import app.yomu.core.ui.components.SearchField
 import app.yomu.core.ui.components.TopBarHeight
 import app.yomu.core.ui.components.YomuCheckbox
@@ -145,193 +156,66 @@ internal fun RecommendationsSourcePickerOverlay(
 
         Surface(
             modifier = Modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.surface,
+            color = MaterialTheme.colorScheme.background,
         ) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .widthIn(max = 640.dp)
-                        .statusBarsPadding()
-                        .navigationBarsPadding()
-                        .imePadding(),
-                ) {
-                    // Clean single header aligned with TopAppBar height & right action inset
-                    Row(
+            GlassOverlayHost {
+                val backdrop = rememberHazeState()
+                val density = LocalDensity.current
+                var topBarHeightPx by remember { mutableIntStateOf(0) }
+                var bottomBarHeightPx by remember { mutableIntStateOf(0) }
+                val topBarPadding = with(density) { topBarHeightPx.toDp() }.coerceAtLeast(TopBarHeight)
+                val bottomBarPadding = with(density) { bottomBarHeightPx.toDp() }.coerceAtLeast(104.dp)
+
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = TopBarHeight)
-                            .padding(start = Dimens.l, end = Dimens.xs),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                            .fillMaxSize()
+                            .widthIn(max = 640.dp),
                     ) {
-                        Text(
-                            text = stringResource(R.string.rec_sources_picker_title),
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        GlassIconButton(onClick = onDismiss) {
-                            Icon(
-                                ActionIcons.Close,
-                                contentDescription = stringResource(R.string.rec_close),
-                            )
-                        }
-                    }
-
-                    SearchField(
-                        query = query,
-                        onQueryChange = { query = it },
-                        placeholder = stringResource(R.string.rec_sources_search_hint),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = Dimens.l),
-                    )
-
-                    Spacer(Modifier.height(Dimens.s))
-
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = Dimens.l),
-                        horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
-                    ) {
-                        item {
-                            YomuFilterChip(
-                                selected = tab == SourcePickerTab.ALL,
-                                onClick = { tab = SourcePickerTab.ALL },
-                                label = { Text(stringResource(R.string.catalog_all)) },
-                            )
-                        }
-                        item {
-                            YomuFilterChip(
-                                selected = tab == SourcePickerTab.PINNED,
-                                onClick = { tab = SourcePickerTab.PINNED },
-                                label = { Text(stringResource(R.string.rec_sources_tab_pinned)) },
-                            )
-                        }
-                        item {
-                            YomuFilterChip(
-                                selected = tab == SourcePickerTab.SELECTED,
-                                onClick = { tab = SourcePickerTab.SELECTED },
-                                label = { Text(stringResource(R.string.rec_sources_tab_selected)) },
-                            )
-                        }
-                    }
-
-                    if (availableFormats.size > 1 || availableLangs.size > 1) {
-                        Spacer(Modifier.height(Dimens.xs))
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = Dimens.l),
-                            horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
-                        ) {
-                            items(availableFormats, key = { "fmt:$it" }) { fmt ->
-                                val label = runCatching { SourceContent.valueOf(fmt).hubLabelRes() }
-                                    .getOrNull()?.let { stringResource(it) } ?: fmt
-                                YomuFilterChip(
-                                    selected = formatFilter == fmt,
-                                    onClick = { formatFilter = if (formatFilter == fmt) null else fmt },
-                                    label = { Text(label) },
-                                )
-                            }
-                            items(availableLangs.take(12), key = { "lang:$it" }) { lang ->
-                                YomuFilterChip(
-                                    selected = langFilter == lang,
-                                    onClick = { langFilter = if (langFilter == lang) null else lang },
-                                    label = { Text(lang) },
-                                )
-                            }
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = Dimens.l, vertical = Dimens.xs),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.rec_found_count, filtered.size),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(Dimens.xs)) {
-                            if (filtered.size < entries.size && filtered.isNotEmpty()) {
-                                YomuTextButton(
-                                    onClick = {
-                                        val matchedIds = filtered.filter { !it.isLocalLibrary }.map { it.sourceId }.toSet()
-                                        val matchedLocal = filtered.any { it.isLocalLibrary }
-                                        draftSelectedIds = matchedIds
-                                        draftIncludeLocal = matchedLocal
-                                    },
-                                ) {
-                                    Text(stringResource(R.string.rec_only_these))
-                                }
-                            }
-                            val allFilteredSelected = filtered.isNotEmpty() && filtered.all { entry ->
-                                if (entry.isLocalLibrary) draftIncludeLocal else entry.sourceId in draftSelectedIds
-                            }
-                            YomuTextButton(
-                                onClick = {
-                                    val targetRemoteIds = filtered.filter { !it.isLocalLibrary }.map { it.sourceId }.toSet()
-                                    val hasLocal = filtered.any { it.isLocalLibrary }
-                                    if (allFilteredSelected) {
-                                        draftSelectedIds = draftSelectedIds - targetRemoteIds
-                                        if (hasLocal) draftIncludeLocal = false
-                                    } else {
-                                        draftSelectedIds = draftSelectedIds + targetRemoteIds
-                                        if (hasLocal) draftIncludeLocal = true
-                                    }
-                                },
-                            ) {
-                                Text(
-                                    stringResource(
-                                        if (allFilteredSelected) R.string.rec_deselect_all else R.string.rec_select_all,
+                        if (filtered.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .hazeSource(backdrop)
+                                    .padding(
+                                        start = Dimens.xl,
+                                        end = Dimens.xl,
+                                        top = topBarPadding + Dimens.m,
+                                        bottom = bottomBarPadding + Dimens.m,
                                     ),
-                                )
-                            }
-                        }
-                    }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-
-                    if (filtered.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                                .padding(Dimens.xl),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(Dimens.s),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Text(
-                                    text = stringResource(R.string.rec_sources_no_matches),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                YomuTextButton(
-                                    onClick = {
-                                        query = ""
-                                        tab = SourcePickerTab.ALL
-                                        formatFilter = null
-                                        langFilter = null
-                                    },
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(Dimens.s),
                                 ) {
-                                    Text(stringResource(R.string.rec_clear_filters))
+                                    Text(
+                                        text = stringResource(R.string.rec_sources_no_matches),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    YomuTextButton(
+                                        onClick = {
+                                            query = ""
+                                            tab = SourcePickerTab.ALL
+                                            formatFilter = null
+                                            langFilter = null
+                                        },
+                                    ) {
+                                        Text(stringResource(R.string.rec_clear_filters))
+                                    }
                                 }
                             }
-                        }
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth(),
-                            contentPadding = PaddingValues(vertical = Dimens.xs),
-                        ) {
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .hazeSource(backdrop),
+                                contentPadding = PaddingValues(
+                                    top = topBarPadding + Dimens.xs,
+                                    bottom = bottomBarPadding + Dimens.m,
+                                ),
+                            ) {
                             items(filtered, key = { it.sourceId }) { entry ->
                                 val checked = if (entry.isLocalLibrary) draftIncludeLocal else entry.sourceId in draftSelectedIds
                                 val toggle = {
@@ -424,28 +308,193 @@ internal fun RecommendationsSourcePickerOverlay(
                         }
                     }
 
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = Dimens.l, vertical = Dimens.m),
-                        verticalArrangement = Arrangement.spacedBy(Dimens.s),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.rec_sources_coverage, coveredSelectedCount, selectedCount),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        GlassButton(
-                            onClick = {
-                                val allSelected = draftSelectedIds == allRemoteIds && draftIncludeLocal
-                                onApply(draftSelectedIds, draftIncludeLocal, allSelected)
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            accent = true,
+                        // Transparent Liquid Glass top bar
+                        GlassTopBarBackground(
+                            state = backdrop,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .onSizeChanged { if (it.height > 0) topBarHeightPx = it.height },
                         ) {
-                            Text(stringResource(R.string.rec_apply_sources, selectedCount, totalCount))
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .statusBarsPadding()
+                                    .padding(bottom = Dimens.xs),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = TopBarHeight)
+                                        .padding(start = Dimens.l, end = Dimens.xs),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.rec_sources_picker_title),
+                                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    GlassIconButton(onClick = onDismiss) {
+                                        Icon(
+                                            ActionIcons.Close,
+                                            contentDescription = stringResource(R.string.rec_close),
+                                        )
+                                    }
+                                }
+
+                                SearchField(
+                                    query = query,
+                                    onQueryChange = { query = it },
+                                    placeholder = stringResource(R.string.rec_sources_search_hint),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = Dimens.l),
+                                )
+
+                                Spacer(Modifier.height(Dimens.s))
+
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = Dimens.l),
+                                    horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+                                ) {
+                                    item {
+                                        YomuFilterChip(
+                                            selected = tab == SourcePickerTab.ALL,
+                                            onClick = { tab = SourcePickerTab.ALL },
+                                            label = { Text(stringResource(R.string.catalog_all)) },
+                                        )
+                                    }
+                                    item {
+                                        YomuFilterChip(
+                                            selected = tab == SourcePickerTab.PINNED,
+                                            onClick = { tab = SourcePickerTab.PINNED },
+                                            label = { Text(stringResource(R.string.rec_sources_tab_pinned)) },
+                                        )
+                                    }
+                                    item {
+                                        YomuFilterChip(
+                                            selected = tab == SourcePickerTab.SELECTED,
+                                            onClick = { tab = SourcePickerTab.SELECTED },
+                                            label = { Text(stringResource(R.string.rec_sources_tab_selected)) },
+                                        )
+                                    }
+                                }
+
+                                if (availableFormats.size > 1 || availableLangs.size > 1) {
+                                    Spacer(Modifier.height(Dimens.xs))
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = Dimens.l),
+                                        horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+                                    ) {
+                                        items(availableFormats, key = { "fmt:$it" }) { fmt ->
+                                            val label = runCatching { SourceContent.valueOf(fmt).hubLabelRes() }
+                                                .getOrNull()?.let { stringResource(it) } ?: fmt
+                                            YomuFilterChip(
+                                                selected = formatFilter == fmt,
+                                                onClick = { formatFilter = if (formatFilter == fmt) null else fmt },
+                                                label = { Text(label) },
+                                            )
+                                        }
+                                        items(availableLangs.take(12), key = { "lang:$it" }) { lang ->
+                                            YomuFilterChip(
+                                                selected = langFilter == lang,
+                                                onClick = { langFilter = if (langFilter == lang) null else lang },
+                                                label = { Text(lang) },
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = Dimens.l, vertical = Dimens.xs),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.rec_found_count, filtered.size),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+                                        if (filtered.size < entries.size && filtered.isNotEmpty()) {
+                                            YomuTextButton(
+                                                onClick = {
+                                                    val matchedIds = filtered.filter { !it.isLocalLibrary }.map { it.sourceId }.toSet()
+                                                    val matchedLocal = filtered.any { it.isLocalLibrary }
+                                                    draftSelectedIds = matchedIds
+                                                    draftIncludeLocal = matchedLocal
+                                                },
+                                            ) {
+                                                Text(stringResource(R.string.rec_only_these))
+                                            }
+                                        }
+                                        val allFilteredSelected = filtered.isNotEmpty() && filtered.all { entry ->
+                                            if (entry.isLocalLibrary) draftIncludeLocal else entry.sourceId in draftSelectedIds
+                                        }
+                                        YomuTextButton(
+                                            onClick = {
+                                                val targetRemoteIds = filtered.filter { !it.isLocalLibrary }.map { it.sourceId }.toSet()
+                                                val hasLocal = filtered.any { it.isLocalLibrary }
+                                                if (allFilteredSelected) {
+                                                    draftSelectedIds = draftSelectedIds - targetRemoteIds
+                                                    if (hasLocal) draftIncludeLocal = false
+                                                } else {
+                                                    draftSelectedIds = draftSelectedIds + targetRemoteIds
+                                                    if (hasLocal) draftIncludeLocal = true
+                                                }
+                                            },
+                                        ) {
+                                            Text(
+                                                stringResource(
+                                                    if (allFilteredSelected) R.string.rec_deselect_all else R.string.rec_select_all,
+                                                ),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Transparent Liquid Glass bottom bar
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .navEdgeBackdrop(backdrop)
+                                .onSizeChanged { if (it.height > 0) bottomBarHeightPx = it.height }
+                                .navigationBarsPadding()
+                                .imePadding()
+                                .padding(horizontal = Dimens.l, vertical = Dimens.m),
+                            verticalArrangement = Arrangement.spacedBy(Dimens.s),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .glassFinish(GlassFinishRole.Tool, CircleShape, GlassBackdrop.AlreadyBlurred)
+                                    .padding(horizontal = Dimens.m, vertical = Dimens.xxs),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.rec_sources_coverage, coveredSelectedCount, selectedCount),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            GlassButton(
+                                onClick = {
+                                    val allSelected = draftSelectedIds == allRemoteIds && draftIncludeLocal
+                                    onApply(draftSelectedIds, draftIncludeLocal, allSelected)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                accent = true,
+                                backdrop = backdrop,
+                            ) {
+                                Text(stringResource(R.string.rec_apply_sources, selectedCount, totalCount))
+                            }
                         }
                     }
                 }
@@ -562,104 +611,34 @@ internal fun RecommendationsGenresEditorOverlay(
 
         Surface(
             modifier = Modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.surface,
+            color = MaterialTheme.colorScheme.background,
         ) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .widthIn(max = 640.dp)
-                        .statusBarsPadding()
-                        .navigationBarsPadding()
-                        .imePadding(),
-                ) {
-                    // Clean single header aligned with TopAppBar height & right action inset
-                    Row(
+            GlassOverlayHost {
+                val backdrop = rememberHazeState()
+                val density = LocalDensity.current
+                var topBarHeightPx by remember { mutableIntStateOf(0) }
+                var bottomBarHeightPx by remember { mutableIntStateOf(0) }
+                val topBarPadding = with(density) { topBarHeightPx.toDp() }.coerceAtLeast(TopBarHeight)
+                val bottomBarPadding = with(density) { bottomBarHeightPx.toDp() }.coerceAtLeast(80.dp)
+
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = TopBarHeight)
-                            .padding(start = Dimens.l, end = Dimens.xs),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                            .fillMaxSize()
+                            .widthIn(max = 640.dp),
                     ) {
-                        Text(
-                            text = stringResource(R.string.rec_genres_tags),
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (likedCount > 0 || excludedCount > 0) {
-                            YomuTextButton(onClick = { draftStates = emptyMap() }) {
-                                Text(stringResource(R.string.rec_reset_draft))
-                            }
-                        }
-                        GlassIconButton(onClick = onDismiss) {
-                            Icon(ActionIcons.Close, contentDescription = stringResource(R.string.rec_close))
-                        }
-                    }
-
-                    SearchField(
-                        query = query,
-                        onQueryChange = { query = it },
-                        placeholder = stringResource(R.string.rec_genres_search_hint),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = Dimens.l),
-                    )
-
-                    Spacer(Modifier.height(Dimens.s))
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = Dimens.l),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
-                    ) {
-                        YomuFilterChip(
-                            selected = tab == GenreEditorTab.ALL,
-                            onClick = { tab = GenreEditorTab.ALL },
-                            label = { Text(stringResource(R.string.catalog_all)) },
-                        )
-                        YomuFilterChip(
-                            selected = tab == GenreEditorTab.LIKED,
-                            onClick = { tab = GenreEditorTab.LIKED },
-                            label = {
-                                Text(
-                                    if (likedCount > 0) "${stringResource(R.string.rec_genres_tab_liked)} · $likedCount"
-                                    else stringResource(R.string.rec_genres_tab_liked),
-                                )
-                            },
-                        )
-                        YomuFilterChip(
-                            selected = tab == GenreEditorTab.EXCLUDED,
-                            onClick = { tab = GenreEditorTab.EXCLUDED },
-                            label = {
-                                Text(
-                                    if (excludedCount > 0) "${stringResource(R.string.rec_genres_tab_excluded)} · $excludedCount"
-                                    else stringResource(R.string.rec_genres_tab_excluded),
-                                )
-                            },
-                        )
-                    }
-
-                    Spacer(Modifier.height(Dimens.s))
-
-                    if (loadingSourceTags) {
-                        androidx.compose.material3.LinearProgressIndicator(
+                        LazyColumn(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = Dimens.l),
-                        )
-                    }
-
-                    LazyColumn(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                        contentPadding = PaddingValues(horizontal = Dimens.l, vertical = Dimens.xs),
-                        verticalArrangement = Arrangement.spacedBy(Dimens.m),
-                    ) {
+                                .fillMaxSize()
+                                .hazeSource(backdrop),
+                            contentPadding = PaddingValues(
+                                start = Dimens.l,
+                                end = Dimens.l,
+                                top = topBarPadding + Dimens.xs,
+                                bottom = bottomBarPadding + Dimens.m,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(Dimens.m),
+                        ) {
                         grouped.forEach { (group, groupItems) ->
                             item(key = "group_card:${group?.name ?: "OTHER"}") {
                                 Column(verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
@@ -710,29 +689,129 @@ internal fun RecommendationsGenresEditorOverlay(
                         }
                     }
 
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = Dimens.l, vertical = Dimens.m),
-                    ) {
-                        GlassButton(
-                            onClick = {
-                                val prefs = draftStates.entries
-                                    .filter { it.value != TagPreferenceState.NEUTRAL }
-                                    .map { (k, st) ->
-                                        TagPreference(
-                                            tagKey = k,
-                                            state = st,
-                                            isCanonicalGenre = GenreMatcher.findGenre(k) != null,
-                                        )
-                                    }
-                                onApply(prefs)
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            accent = true,
+                        // Transparent Liquid Glass top bar
+                        GlassTopBarBackground(
+                            state = backdrop,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .onSizeChanged { if (it.height > 0) topBarHeightPx = it.height },
                         ) {
-                            Text(stringResource(R.string.rec_apply_genres, likedCount, excludedCount))
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .statusBarsPadding()
+                                    .padding(bottom = Dimens.s),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = TopBarHeight)
+                                        .padding(start = Dimens.l, end = Dimens.xs),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.rec_genres_tags),
+                                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (likedCount > 0 || excludedCount > 0) {
+                                        YomuTextButton(onClick = { draftStates = emptyMap() }) {
+                                            Text(stringResource(R.string.rec_reset_draft))
+                                        }
+                                    }
+                                    GlassIconButton(onClick = onDismiss) {
+                                        Icon(ActionIcons.Close, contentDescription = stringResource(R.string.rec_close))
+                                    }
+                                }
+
+                                SearchField(
+                                    query = query,
+                                    onQueryChange = { query = it },
+                                    placeholder = stringResource(R.string.rec_genres_search_hint),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = Dimens.l),
+                                )
+
+                                Spacer(Modifier.height(Dimens.s))
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = Dimens.l),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+                                ) {
+                                    YomuFilterChip(
+                                        selected = tab == GenreEditorTab.ALL,
+                                        onClick = { tab = GenreEditorTab.ALL },
+                                        label = { Text(stringResource(R.string.catalog_all)) },
+                                    )
+                                    YomuFilterChip(
+                                        selected = tab == GenreEditorTab.LIKED,
+                                        onClick = { tab = GenreEditorTab.LIKED },
+                                        label = {
+                                            Text(
+                                                if (likedCount > 0) "${stringResource(R.string.rec_genres_tab_liked)} · $likedCount"
+                                                else stringResource(R.string.rec_genres_tab_liked),
+                                            )
+                                        },
+                                    )
+                                    YomuFilterChip(
+                                        selected = tab == GenreEditorTab.EXCLUDED,
+                                        onClick = { tab = GenreEditorTab.EXCLUDED },
+                                        label = {
+                                            Text(
+                                                if (excludedCount > 0) "${stringResource(R.string.rec_genres_tab_excluded)} · $excludedCount"
+                                                else stringResource(R.string.rec_genres_tab_excluded),
+                                            )
+                                        },
+                                    )
+                                }
+
+                                if (loadingSourceTags) {
+                                    Spacer(Modifier.height(Dimens.s))
+                                    androidx.compose.material3.LinearProgressIndicator(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = Dimens.l),
+                                    )
+                                }
+                            }
+                        }
+
+                        // Transparent Liquid Glass bottom bar
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .navEdgeBackdrop(backdrop)
+                                .onSizeChanged { if (it.height > 0) bottomBarHeightPx = it.height }
+                                .navigationBarsPadding()
+                                .imePadding()
+                                .padding(horizontal = Dimens.l, vertical = Dimens.m),
+                        ) {
+                            GlassButton(
+                                onClick = {
+                                    val prefs = draftStates.entries
+                                        .filter { it.value != TagPreferenceState.NEUTRAL }
+                                        .map { (k, st) ->
+                                            TagPreference(
+                                                tagKey = k,
+                                                state = st,
+                                                isCanonicalGenre = GenreMatcher.findGenre(k) != null,
+                                            )
+                                        }
+                                    onApply(prefs)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                accent = true,
+                                backdrop = backdrop,
+                            ) {
+                                Text(stringResource(R.string.rec_apply_genres, likedCount, excludedCount))
+                            }
                         }
                     }
                 }

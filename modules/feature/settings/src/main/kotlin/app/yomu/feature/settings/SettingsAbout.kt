@@ -42,6 +42,7 @@ import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Tune
 import app.yomu.core.ui.components.ExpressiveLoadingIndicator
+import app.yomu.core.ui.components.GlassBackdrop
 import app.yomu.core.ui.components.YomuCircularProgress
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -57,11 +58,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -83,7 +89,6 @@ import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
-import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.LauncherIconImage
 import app.yomu.core.ui.components.LocalLauncherIcons
 import app.yomu.core.ui.components.LocalSheetDismiss
@@ -100,8 +105,6 @@ import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.core.ui.theme.yomuAccentContainerColor
 import app.yomu.core.ui.theme.yomuAccentContentColor
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
 import kotlin.math.roundToInt
 import app.yomu.core.ui.R as CoreR
 
@@ -267,12 +270,10 @@ fun UpdateDialog(release: ReleaseInfo, updates: AppUpdates) {
     val mustAllow = remember {
         Build.VERSION.SDK_INT >= 26 && runCatching { !context.packageManager.canRequestPackageInstalls() }.getOrDefault(false)
     }
-    val sheetBackdrop = rememberHazeState()
     val density = LocalDensity.current
     val scrollState = rememberScrollState()
     var headerHeightPx by remember { mutableIntStateOf(0) }
     val headerPadding = with(density) { headerHeightPx.toDp() }.coerceAtLeast(48.dp)
-    val sheetFadeColor = MaterialTheme.colorScheme.surfaceContainerLow
 
     YomuSheet(onDismiss = updates::dismissDialog) {
         Column(
@@ -287,7 +288,44 @@ fun UpdateDialog(release: ReleaseInfo, updates: AppUpdates) {
                     Modifier
                         .fillMaxWidth()
                         .heightIn(max = 460.dp)
-                        .hazeSource(sheetBackdrop)
+                        .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                        .drawWithContent {
+                            drawContent()
+                            val h = size.height
+                            if (h > 0f) {
+                                val fadePx = 22.dp.toPx()
+                                if (scrollState.canScrollBackward && headerHeightPx > 0) {
+                                    val headerH = headerHeightPx.toFloat().coerceAtMost(h)
+                                    val fadeEnd = (headerH + fadePx).coerceAtMost(h)
+                                    drawRect(
+                                        brush = Brush.verticalGradient(
+                                            colorStops = arrayOf(
+                                                0f to Color.Transparent,
+                                                ((headerH * 0.72f) / fadeEnd).coerceIn(0f, 0.95f) to Color.Transparent,
+                                                1f to Color.Black,
+                                            ),
+                                            startY = 0f,
+                                            endY = fadeEnd,
+                                        ),
+                                        size = size.copy(height = fadeEnd),
+                                        blendMode = BlendMode.DstIn,
+                                    )
+                                }
+                                if (scrollState.canScrollForward) {
+                                    val startY = (h - fadePx).coerceAtLeast(0f)
+                                    drawRect(
+                                        brush = Brush.verticalGradient(
+                                            colors = listOf(Color.Black, Color.Transparent),
+                                            startY = startY,
+                                            endY = h,
+                                        ),
+                                        topLeft = androidx.compose.ui.geometry.Offset(0f, startY),
+                                        size = size.copy(height = h - startY),
+                                        blendMode = BlendMode.DstIn,
+                                    )
+                                }
+                            }
+                        }
                         .verticalScroll(scrollState)
                         .padding(start = 20.dp, end = 20.dp, top = headerPadding + Dimens.s, bottom = Dimens.l),
                     verticalArrangement = Arrangement.spacedBy(Dimens.s),
@@ -381,11 +419,13 @@ fun UpdateDialog(release: ReleaseInfo, updates: AppUpdates) {
                         }
                     }
                 }
-                GlassTopBarBackground(
-                    state = sheetBackdrop,
+                // Transparent header overlaid on the already-blurred YomuSheet without adding an opaque Haze strip
+                Box(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .onSizeChanged { if (it.height > 0) headerHeightPx = it.height },
+                        .fillMaxWidth()
+                        .onSizeChanged { if (it.height > 0) headerHeightPx = it.height }
+                        .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } },
                 ) {
                     Row(
                         Modifier
@@ -403,7 +443,7 @@ fun UpdateDialog(release: ReleaseInfo, updates: AppUpdates) {
                         )
                         if (release.apkSize > 0) {
                             Box(
-                                Modifier.glassFinish(GlassFinishRole.Tool, CircleShape),
+                                Modifier.glassFinish(GlassFinishRole.Tool, CircleShape, GlassBackdrop.AlreadyBlurred),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
@@ -439,13 +479,6 @@ fun UpdateDialog(release: ReleaseInfo, updates: AppUpdates) {
                         }
                     }
                 }
-                Box(
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .height(20.dp)
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, sheetFadeColor))),
-                )
             }
             Spacer(Modifier.height(Dimens.xs))
             val hide = LocalSheetDismiss.current ?: updates::dismissDialog

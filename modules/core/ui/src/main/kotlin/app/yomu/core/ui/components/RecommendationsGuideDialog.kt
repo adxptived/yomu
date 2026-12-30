@@ -32,11 +32,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -45,6 +51,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.yomu.core.ui.R
 import app.yomu.core.ui.theme.Dimens
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 
 /**
  * Fullscreen in-app guide explaining how Yomu's local recommendations engine works.
@@ -63,50 +71,36 @@ fun RecommendationsGuideDialog(
     ) {
         Surface(
             modifier = Modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.surface,
+            color = MaterialTheme.colorScheme.background,
         ) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .widthIn(max = 640.dp)
-                        .statusBarsPadding()
-                        .navigationBarsPadding(),
-                ) {
-                    // Clean single header aligned with TopAppBar height & right action inset
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = TopBarHeight)
-                            .padding(start = Dimens.l, end = Dimens.xs),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.rec_guide_title),
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        GlassIconButton(onClick = onDismiss) {
-                            Icon(
-                                ActionIcons.Close,
-                                contentDescription = stringResource(R.string.close),
-                            )
-                        }
-                    }
+            GlassOverlayHost {
+                val backdrop = rememberHazeState()
+                val density = LocalDensity.current
+                var topBarHeightPx by remember { mutableIntStateOf(0) }
+                var bottomBarHeightPx by remember { mutableIntStateOf(0) }
+                val topBarPadding = with(density) { topBarHeightPx.toDp() }.coerceAtLeast(TopBarHeight)
+                val bottomBarPadding = with(density) { bottomBarHeightPx.toDp() }.coerceAtLeast(80.dp)
 
-                    // Scrollable guide body
-                    Column(
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                    Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = Dimens.l, vertical = Dimens.s),
-                        verticalArrangement = Arrangement.spacedBy(Dimens.l),
+                            .fillMaxSize()
+                            .widthIn(max = 640.dp),
                     ) {
+                        // Scrollable guide body extends behind transparent glass top and bottom bars
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .hazeSource(backdrop)
+                                .verticalScroll(rememberScrollState())
+                                .padding(
+                                    start = Dimens.l,
+                                    end = Dimens.l,
+                                    top = topBarPadding + Dimens.s,
+                                    bottom = bottomBarPadding + Dimens.m,
+                                ),
+                            verticalArrangement = Arrangement.spacedBy(Dimens.l),
+                        ) {
                         // Local-first privacy highlight card
                         val heroShape = RoundedCornerShape(20.dp)
                         Surface(
@@ -243,25 +237,62 @@ fun RecommendationsGuideDialog(
                                 body = stringResource(R.string.rec_guide_privacy_reset_body),
                             )
                         }
-
-                        Spacer(Modifier.height(Dimens.s))
                     }
 
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                    // Transparent Liquid Glass top bar
+                    GlassTopBarBackground(
+                        state = backdrop,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .onSizeChanged { if (it.height > 0) topBarHeightPx = it.height },
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .statusBarsPadding()
+                                .heightIn(min = TopBarHeight)
+                                .padding(start = Dimens.l, end = Dimens.xs),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.rec_guide_title),
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            GlassIconButton(onClick = onDismiss) {
+                                Icon(
+                                    ActionIcons.Close,
+                                    contentDescription = stringResource(R.string.close),
+                                )
+                            }
+                        }
+                    }
+
+                    // Transparent Liquid Glass bottom bar
                     Box(
                         modifier = Modifier
+                            .align(Alignment.BottomCenter)
                             .fillMaxWidth()
+                            .navEdgeBackdrop(backdrop)
+                            .onSizeChanged { if (it.height > 0) bottomBarHeightPx = it.height }
+                            .navigationBarsPadding()
                             .padding(horizontal = Dimens.l, vertical = Dimens.m),
                     ) {
                         GlassButton(
                             onClick = onDismiss,
                             modifier = Modifier.fillMaxWidth(),
                             accent = true,
+                            backdrop = backdrop,
                         ) {
                             Text(stringResource(R.string.got_it))
                         }
                     }
                 }
+            }
             }
         }
     }

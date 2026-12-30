@@ -6,8 +6,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -19,6 +21,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -40,10 +43,19 @@ fun ExpandableText(
 ) {
     var expanded by rememberSaveable(text) { mutableStateOf(false) }
     var overflows by rememberSaveable(text) { mutableStateOf(false) }
+    val selectable = expanded && selectableWhenExpanded
     Column(
         modifier
             .fillMaxWidth()
-            .clickable(enabled = overflows || expanded, role = Role.Button) { expanded = !expanded },
+            .then(
+                if (!selectable && (overflows || expanded)) {
+                    Modifier
+                        .clip(MaterialTheme.shapes.small)
+                        .clickable(role = Role.Button) { expanded = !expanded }
+                } else {
+                    Modifier
+                },
+            ),
     ) {
         val body: @Composable () -> Unit = {
             Text(
@@ -56,11 +68,24 @@ fun ExpandableText(
             )
         }
         Box(Modifier.yomuAnimateContentSize(YomuMotion.ICON_MORPH_MS)) {
-            if (expanded && selectableWhenExpanded) SelectionContainer { body() } else body()
+            if (selectable) SelectionContainer { body() } else body()
         }
         if (overflows || expanded) {
             Row(
-                Modifier.padding(top = Dimens.xs).align(Alignment.End),
+                Modifier
+                    .padding(top = Dimens.xs)
+                    .align(Alignment.End)
+                    .then(
+                        if (selectable) {
+                            Modifier
+                                .clip(CircleShape)
+                                .clickable(role = Role.Button) { expanded = false }
+                                .heightIn(min = 36.dp)
+                                .padding(horizontal = Dimens.s, vertical = Dimens.xxs)
+                        } else {
+                            Modifier
+                        },
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Dimens.xxs),
             ) {
