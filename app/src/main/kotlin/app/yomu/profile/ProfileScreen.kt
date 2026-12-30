@@ -23,7 +23,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.draw.clip
 import kotlinx.coroutines.launch
@@ -367,6 +369,7 @@ fun ProfileScreen(
                                     } else {
                                         null
                                     },
+                                    achievementsTitle = stringResource(R.string.profile_milestones),
                                     topInset = topInset,
                                 )
                             }
@@ -590,12 +593,15 @@ private fun initial(name: String): String =
 // ------------------------------------------------------------------------------------------------ milestones
 
 @Composable
-private fun MilestonesCard(milestones: List<Milestone>) {
+private fun MilestonesCard(milestones: List<Milestone>, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     val reached = milestones.sumOf { it.level }
     val total = milestones.sumOf { it.maxLevel }
-    YomuCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(Dimens.l), verticalArrangement = Arrangement.spacedBy(Dimens.m)) {
+    YomuCard(modifier.fillMaxSize()) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Dimens.l),
+            verticalArrangement = Arrangement.spacedBy(Dimens.m),
+        ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Dimens.s),

@@ -14,7 +14,13 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
-data class TitleInfo(val title: String, val cover: String?)
+data class TitleInfo(
+    val title: String,
+    val cover: String?,
+    val isManga: Boolean = false,
+    val isAudio: Boolean = false,
+    val format: String? = null,
+)
 
 /** What was read on one day: a local book or an online title (latest chapter of that day). */
 data class ReadingHistoryItem(
@@ -134,7 +140,9 @@ class ReadingHistoryRepository(private val db: YomuDatabase, private val sources
                                     null
                                 },
                                 sourceName = sources.get(latest.sourceId)?.name,
-                                isManga = items[entry.id]?.type?.let { it != "NOVEL" && it != "BOOK" } ?: true,
+                                isManga = items[entry.id]?.type !in setOf("NOVEL", "BOOK", "AUDIO"),
+                                isAudio = items[entry.id]?.type == "AUDIO",
+                                format = items[entry.id]?.type,
                             )
                         } else {
                             val item = items[entry.id] ?: continue
@@ -150,7 +158,9 @@ class ReadingHistoryRepository(private val db: YomuDatabase, private val sources
                                 catalogItemId = item.id,
                                 progress = progress[item.id],
                                 sourceName = sources.get(item.sourceId)?.name,
-                                isManga = item.type != "NOVEL" && item.type != "BOOK",
+                                isManga = item.type !in setOf("NOVEL", "BOOK", "AUDIO"),
+                                isAudio = item.type == "AUDIO",
+                                format = item.type,
                             )
                         }
                     }
@@ -220,7 +230,9 @@ class ReadingHistoryRepository(private val db: YomuDatabase, private val sources
                             latest.chapter.lastPageRead + 1
                         } else null,
                         sourceName = sources.get(latest.sourceId)?.name,
-                        isManga = items[k.first]?.type?.let { it != "NOVEL" && it != "BOOK" } ?: true,
+                        isManga = items[k.first]?.type !in setOf("NOVEL", "BOOK", "AUDIO"),
+                        isAudio = items[k.first]?.type == "AUDIO",
+                        format = items[k.first]?.type,
                     )
                 }
                 // Online reading whose chapters dropped out of the chapter list (older than its window).
@@ -238,7 +250,9 @@ class ReadingHistoryRepository(private val db: YomuDatabase, private val sources
                         catalogItemId = item.id,
                         progress = progress[item.id],
                         sourceName = sources.get(item.sourceId)?.name,
-                        isManga = item.type != "NOVEL" && item.type != "BOOK",
+                        isManga = item.type !in setOf("NOVEL", "BOOK", "AUDIO"),
+                        isAudio = item.type == "AUDIO",
+                        format = item.type,
                     )
                 }
                 out.sortedByDescending { it.readAt }
@@ -264,8 +278,24 @@ class ReadingHistoryRepository(private val db: YomuDatabase, private val sources
         val bookIds = keys.filter { it.startsWith("b:") }.mapNotNull { it.substring(2).toLongOrNull() }.toSet()
         val itemIds = keys.filter { it.startsWith("c:") }.mapNotNull { it.substring(2).toLongOrNull() }.toSet()
         val out = HashMap<String, TitleInfo>()
-        getBooksChunked(bookIds).forEach { out["b:${it.id}"] = TitleInfo(it.title, it.coverPath) }
-        getItemsChunked(itemIds).forEach { out["c:${it.id}"] = TitleInfo(it.title, it.coverUrl) }
+        getBooksChunked(bookIds).forEach {
+            out["b:${it.id}"] = TitleInfo(
+                title = it.title,
+                cover = it.coverPath,
+                isManga = it.isManga,
+                isAudio = it.format == BookFormat.AUDIO.name,
+                format = it.format,
+            )
+        }
+        getItemsChunked(itemIds).forEach {
+            out["c:${it.id}"] = TitleInfo(
+                title = it.title,
+                cover = it.coverUrl,
+                isManga = it.type != "NOVEL" && it.type != "BOOK" && it.type != "AUDIO",
+                isAudio = it.type == "AUDIO",
+                format = it.type,
+            )
+        }
         return out
     }
 

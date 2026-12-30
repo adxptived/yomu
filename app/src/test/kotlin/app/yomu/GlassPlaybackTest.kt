@@ -75,7 +75,8 @@ class GlassPlaybackTest {
         val title = compose.onAllNodesWithText(player.bookTitle, useUnmergedTree = true).onLast().assertIsDisplayed().getUnclippedBoundsInRoot()
         val seek = compose.onNodeWithContentDescription("Seek in the track").assertIsDisplayed()
         val bounds = seek.getUnclippedBoundsInRoot()
-        assertTrue(bounds.top >= title.bottom && bounds.right - bounds.left >= 48.dp)
+        // Progress bar spans the full width of the mini player (320dp viewport minus 16dp horizontal margins = 288dp).
+        assertTrue(bounds.top >= title.bottom && bounds.right - bounds.left >= 280.dp)
         seek.performSemanticsAction(SemanticsActions.SetProgress) { it(0.5f) }
         compose.runOnIdle { assertEquals(listOf(150_000L), seeks) }
     }

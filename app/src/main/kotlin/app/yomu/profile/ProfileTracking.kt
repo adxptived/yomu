@@ -78,6 +78,8 @@ import app.yomu.core.database.TrackEntity
 import app.yomu.core.database.YomuDatabase
 import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.CoverImage
+import app.yomu.core.ui.components.CoverTypeBadge
+import app.yomu.core.ui.components.workTypeIcon
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassFinishRole
@@ -685,7 +687,14 @@ private fun TrackedTitleCard(
 ) {
     YomuCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(Dimens.m), verticalAlignment = Alignment.Top) {
-            CoverImage(t.cover, t.title, Modifier.width(48.dp))
+            Box(Modifier.width(48.dp)) {
+                CoverImage(t.cover, t.title, Modifier.fillMaxWidth())
+                CoverTypeBadge(
+                    icon = workTypeIcon(isManga = !t.isBook),
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(2.dp),
+                    compact = true,
+                )
+            }
             Spacer(Modifier.width(Dimens.m))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(t.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)

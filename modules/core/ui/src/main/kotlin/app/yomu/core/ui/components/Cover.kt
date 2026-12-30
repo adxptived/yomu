@@ -33,13 +33,16 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -491,6 +494,51 @@ internal fun coverInitials(title: String): String {
 
 data class CoverBadge(val icon: ImageVector?, val text: String?, val description: String)
 
+/** Unified work-type icon matching Library (Manga, Book/Novel, Audio, PDF). */
+fun workTypeIcon(
+    isManga: Boolean = false,
+    isAudio: Boolean = false,
+    format: String? = null,
+    contentType: String? = null,
+): ImageVector = when {
+    isAudio || format.equals("AUDIO", ignoreCase = true) || contentType.equals("AUDIO", ignoreCase = true) ->
+        Icons.Filled.Headphones
+    format.equals("PDF", ignoreCase = true) ->
+        Icons.Outlined.PictureAsPdf
+    isManga || contentType.equals("MANGA", ignoreCase = true) || format?.uppercase() in setOf("CBZ", "CBR", "CB7", "CBT", "FOLDER") ->
+        ActionIcons.Manga
+    else ->
+        ActionIcons.Book
+}
+
+@Composable
+fun workTypeDescription(isManga: Boolean, isAudio: Boolean, format: String?): String =
+    when (workTypeIcon(isManga, isAudio, format)) {
+        Icons.Filled.Headphones -> androidx.compose.ui.res.stringResource(app.yomu.core.ui.R.string.history_filter_audio)
+        Icons.Outlined.PictureAsPdf -> "PDF"
+        ActionIcons.Manga -> androidx.compose.ui.res.stringResource(app.yomu.core.ui.R.string.history_filter_manga)
+        else -> androidx.compose.ui.res.stringResource(app.yomu.core.ui.R.string.trash_kind_book)
+    }
+
+/** Small circular accent badge matching Library's cover type icon (Manga / Book / Audio / PDF). */
+@Composable
+fun CoverTypeBadge(
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+) {
+    val tint = yomuAccentContentColor()
+    Box(
+        modifier = modifier
+            .clearAndSetSemantics {}
+            .background(yomuAccentContainerColor(), CircleShape)
+            .padding(if (compact) 3.dp else 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, null, Modifier.size(if (compact) 11.dp else 14.dp), tint = tint)
+    }
+}
+
 @Composable
 private fun CoverBadgeLabel(badge: CoverBadge, modifier: Modifier) {
     val tint = yomuAccentContentColor()
@@ -687,6 +735,7 @@ fun BookListItem(
     /** TalkBack labels of the two actions ("Read", "Details"). */
     readLabel: String? = null,
     infoLabel: String? = null,
+    coverBadge: CoverBadge? = null,
 ) {
     val bg by animateColorAsState(
         targetValue = when {
@@ -715,7 +764,7 @@ fun BookListItem(
                         onLongClick = onLongClick,
                     )
                     .semantics(mergeDescendants = true) {
-                        contentDescription = listOfNotNull(title, subtitle?.takeIf { it.isNotBlank() }, meta?.takeIf { it.isNotBlank() }).joinToString(", ")
+                        contentDescription = listOfNotNull(title, subtitle?.takeIf { it.isNotBlank() }, meta?.takeIf { it.isNotBlank() }, coverBadge?.description?.takeIf { it.isNotBlank() }).distinct().joinToString(", ")
                         this.selected = selected
                     },
             )
@@ -737,18 +786,23 @@ fun BookListItem(
                 modifier = Modifier.size(24.dp).selectionLift(selected),
             )
         }
-        CoverImage(
-            cover,
-            title,
-            coverModifier.width(56.dp).then(
-                if (split) Modifier.combinedClickable(onClickLabel = readLabel, role = Role.Button, onClick = onClick, onLongClick = onLongClick).semantics {
-                    contentDescription = title
-                    this.selected = selected
-                } else Modifier,
-            ),
-            targetSize = CoverSizes.LIST_THUMB,
-            compactFallback = true,
-        )
+        Box(Modifier.width(56.dp)) {
+            CoverImage(
+                cover,
+                title,
+                coverModifier.fillMaxWidth().then(
+                    if (split) Modifier.combinedClickable(onClickLabel = readLabel, role = Role.Button, onClick = onClick, onLongClick = onLongClick).semantics {
+                        contentDescription = listOfNotNull(title, coverBadge?.description?.takeIf { it.isNotBlank() }).joinToString(", ")
+                        this.selected = selected
+                    } else Modifier,
+                ),
+                targetSize = CoverSizes.LIST_THUMB,
+                compactFallback = true,
+            )
+            coverBadge?.let {
+                CoverBadgeLabel(it, Modifier.align(Alignment.BottomEnd).padding(3.dp))
+            }
+        }
         Column(
             Modifier.weight(1f).then(
                 if (onInfoClick != null) {

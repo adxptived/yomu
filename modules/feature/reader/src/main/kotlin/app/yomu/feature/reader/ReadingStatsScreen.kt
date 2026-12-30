@@ -22,8 +22,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.TrendingDown
@@ -51,6 +55,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -93,6 +98,7 @@ import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.AnimatedCounter
 import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.CoverImage
+import app.yomu.core.ui.components.CoverTypeBadge
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.ExpandChevronIcon
 import app.yomu.core.ui.components.ExpressiveSlider
@@ -100,6 +106,7 @@ import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
+import app.yomu.core.ui.components.PagerDots
 import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.StateContent
 import app.yomu.core.ui.components.TopBarTitle
@@ -123,6 +130,8 @@ import app.yomu.core.ui.components.motionSpec
 import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.components.rememberHaptic
 import app.yomu.core.ui.components.topLevelContentInsets
+import app.yomu.core.ui.components.workTypeDescription
+import app.yomu.core.ui.components.workTypeIcon
 import app.yomu.core.ui.components.yomuAnimateContentSize
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.core.ui.theme.yomuAccentContainerColor
@@ -267,6 +276,7 @@ fun ReadingStatsPane(
     showTopTitles: Boolean = true,
     /** Milestones (achievements) come from the journal, which owns the profile settings. */
     achievements: (@Composable () -> Unit)? = null,
+    achievementsTitle: String? = null,
     topInset: Dp = 0.dp,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -284,8 +294,12 @@ fun ReadingStatsPane(
                 modifier = modifier.padding(top = topInset),
             )
         },
-    ) { s -> StatsContent(s, period, { viewModel.period.value = it }, modifier, showTopTitles, achievements, topInset) }
+    ) { s -> StatsContent(s, period, { viewModel.period.value = it }, modifier, showTopTitles, achievements, achievementsTitle, topInset) }
 }
+
+private enum class StatsCarouselCardId { HERO, TIME_DISTRIBUTION, GENRES, ACHIEVEMENTS }
+
+private val CAROUSEL_CARD_HEIGHT = 368.dp
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -296,14 +310,32 @@ private fun StatsContent(
     modifier: Modifier,
     showTopTitles: Boolean,
     achievements: (@Composable () -> Unit)?,
+    achievementsTitle: String?,
     topInset: Dp,
 ) {
     val s = ui.summary
     val colors = MaterialTheme.colorScheme
     val locale = TimeFormat.localeOf(LocalContext.current)
+    val reduce = LocalReduceMotion.current
+
+    val carouselCards = remember(s.totalMs > 0, ui.favoriteGenres.isNotEmpty(), achievements != null) {
+        buildList {
+            add(StatsCarouselCardId.HERO)
+            if (s.totalMs > 0) add(StatsCarouselCardId.TIME_DISTRIBUTION)
+            if (ui.favoriteGenres.isNotEmpty()) add(StatsCarouselCardId.GENRES)
+            if (achievements != null) add(StatsCarouselCardId.ACHIEVEMENTS)
+        }
+    }
+    val pagerState = rememberPagerState(pageCount = { carouselCards.size })
+    LaunchedEffect(carouselCards.size) {
+        if (carouselCards.isNotEmpty() && pagerState.currentPage >= carouselCards.size) {
+            pagerState.scrollToPage(carouselCards.lastIndex)
+        }
+    }
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = Dimens.l, end = Dimens.l, top = topInset + Dimens.s, bottom = navBarBottomPadding(Dimens.xl)),
+        contentPadding = PaddingValues(top = topInset + Dimens.s, bottom = navBarBottomPadding(Dimens.xl)),
         verticalArrangement = Arrangement.spacedBy(Dimens.m),
     ) {
         item(key = "period") {
@@ -316,37 +348,73 @@ private fun StatsContent(
                     val (p, _) = options[index]
                     onPeriod(p)
                 },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
             )
         }
 
         item(key = "today") {
-            TodayCard(s, ui.goalMinutes)
+            Box(Modifier.padding(horizontal = Dimens.l)) {
+                TodayCard(s, ui.goalMinutes)
+            }
         }
 
-        // Hero: time in the period, trend badge, and interactive bar chart.
-        item(key = "hero") {
-            val heroWash = Brush.verticalGradient(
-                listOf(colors.primary.copy(alpha = 0.11f), Color.Transparent),
-            )
-            YomuCard(Modifier.fillMaxWidth()) {
-                val reduce = LocalReduceMotion.current
-                AnimatedContent(
-                    targetState = ui,
-                    contentKey = { it.summary.period },
-                    transitionSpec = {
-                        yomuTabTransition(forward = true, rtl = false, reduceMotion = reduce, shiftPx = 0)
-                    },
-                    label = "stats-period",
-                ) { snapshot ->
-                    PeriodSummary(snapshot, heroWash)
+        // Uniform-height swipeable cards in the Time-of-day card style: Time read, Time of day, Favorite genres, Milestones.
+        item(key = "cards_carousel") {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(Dimens.s),
+            ) {
+                HorizontalPager(
+                    state = pagerState,
+                    contentPadding = PaddingValues(horizontal = Dimens.l),
+                    pageSpacing = Dimens.l,
+                    verticalAlignment = Alignment.Top,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { pageIndex ->
+                    val cardModifier = Modifier.fillMaxWidth().height(CAROUSEL_CARD_HEIGHT)
+                    when (carouselCards[pageIndex]) {
+                        StatsCarouselCardId.HERO -> {
+                            YomuCard(cardModifier) {
+                                AnimatedContent(
+                                    targetState = ui,
+                                    contentKey = { it.summary.period },
+                                    transitionSpec = {
+                                        yomuTabTransition(forward = true, rtl = false, reduceMotion = reduce, shiftPx = 0)
+                                    },
+                                    label = "stats-period",
+                                ) { snapshot ->
+                                    PeriodSummary(snapshot)
+                                }
+                            }
+                        }
+                        StatsCarouselCardId.TIME_DISTRIBUTION -> TimeDistributionCard(s, locale, cardModifier)
+                        StatsCarouselCardId.GENRES -> FavoriteGenresCard(ui.favoriteGenres, cardModifier)
+                        StatsCarouselCardId.ACHIEVEMENTS -> Box(cardModifier) { achievements?.invoke() }
+                    }
                 }
+
+                if (carouselCards.size > 1) {
+                    Box(Modifier.fillMaxWidth().padding(top = Dimens.xs), contentAlignment = Alignment.Center) {
+                        PagerDots(
+                            pager = pagerState,
+                            active = colors.primary,
+                            inactive = colors.onSurface.copy(alpha = 0.22f),
+                        )
+                    }
+                }
+            }
+        }
+
+        // Activity heatmap right below the horizontal carousel.
+        item(key = "heatmap") {
+            Box(Modifier.padding(horizontal = Dimens.l)) {
+                HeatmapCard(s)
             }
         }
 
         item(key = "metrics") {
             FlowRow(
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
                 horizontalArrangement = Arrangement.spacedBy(Dimens.s),
                 verticalArrangement = Arrangement.spacedBy(Dimens.s),
                 maxItemsInEachRow = 2,
@@ -384,155 +452,95 @@ private fun StatsContent(
             }
         }
 
-        if (achievements != null) {
-            item(key = "achievements") {
-                achievements()
-            }
-        }
-
         if (showTopTitles && s.topTitles.isNotEmpty()) {
             item(key = "top_titles") {
-                YomuCard(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(Dimens.l), verticalArrangement = Arrangement.spacedBy(Dimens.m)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                Box(Modifier.padding(horizontal = Dimens.l)) {
+                    TopTitlesCard(ui)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TopTitlesCard(ui: StatsUi) {
+    val s = ui.summary
+    val colors = MaterialTheme.colorScheme
+    YomuCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(Dimens.l), verticalArrangement = Arrangement.spacedBy(Dimens.m)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+            ) {
+                StatsSectionIcon(Icons.Outlined.AutoStories, tint = colors.primary)
+                Text(
+                    stringResource(R.string.stats_top_titles),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                if (s.titlesCount > s.topTitles.size) {
+                    StatsPill(
+                        text = pluralStringResource(R.plurals.stats_titles_total, s.titlesCount, s.titlesCount),
+                        containerColor = colors.surfaceContainerHighest,
+                        contentColor = colors.onSurfaceVariant,
+                    )
+                }
+            }
+            val max = s.topTitles.maxOf { it.ms }.coerceAtLeast(1)
+            s.topTitles.forEachIndexed { index, t ->
+                val info = ui.titles[t.key]
+                val typeLabel = info?.let { workTypeDescription(it.isManga, it.isAudio, it.format) }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+                ) {
+                    Box(Modifier.width(44.dp)) {
+                        val cover: Any? = info?.cover?.let { c -> if (t.key.startsWith("b:")) File(c) else c }
+                        CoverImage(cover, info?.title ?: "?", Modifier.width(44.dp).clip(RoundedCornerShape(10.dp)))
+                        Surface(
+                            shape = CircleShape,
+                            color = if (index == 0) yomuAccentContainerColor() else colors.surfaceContainerHighest,
+                            contentColor = if (index == 0) yomuAccentContentColor() else colors.onSurface,
+                            modifier = Modifier.align(Alignment.TopStart).padding(2.dp),
                         ) {
-                            StatsSectionIcon(Icons.Outlined.AutoStories, tint = colors.primary)
                             Text(
-                                stringResource(R.string.stats_top_titles),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.weight(1f),
+                                "${index + 1}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                             )
-                            if (s.titlesCount > s.topTitles.size) {
-                                StatsPill(
-                                    text = pluralStringResource(R.plurals.stats_titles_total, s.titlesCount, s.titlesCount),
-                                    containerColor = colors.surfaceContainerHighest,
-                                    contentColor = colors.onSurfaceVariant,
-                                )
-                            }
                         }
-                        val max = s.topTitles.maxOf { it.ms }.coerceAtLeast(1)
-                        s.topTitles.forEachIndexed { index, t ->
-                            val info = ui.titles[t.key]
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(Dimens.m),
-                            ) {
-                                Box(Modifier.width(44.dp)) {
-                                    val cover: Any? = info?.cover?.let { c -> if (t.key.startsWith("b:")) File(c) else c }
-                                    CoverImage(cover, info?.title ?: "?", Modifier.width(44.dp).clip(RoundedCornerShape(10.dp)))
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = if (index == 0) yomuAccentContainerColor() else colors.surfaceContainerHighest,
-                                        contentColor = if (index == 0) yomuAccentContentColor() else colors.onSurface,
-                                        modifier = Modifier.align(Alignment.TopStart).padding(2.dp),
-                                    ) {
-                                        Text(
-                                            "${index + 1}",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontWeight = FontWeight.Bold,
-                                                fontFeatureSettings = "tnum",
-                                            ),
-                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                                        )
-                                    }
-                                }
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Text(
-                                        info?.title ?: stringResource(R.string.stats_deleted_title),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        stringResource(R.string.stats_pair, duration(t.ms), pluralStringResource(R.plurals.stats_sessions_count, t.sessions, t.sessions)),
-                                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                                        color = colors.onSurfaceVariant,
-                                    )
-                                    YomuProgressBar(
-                                        progress = t.ms.toFloat() / max,
-                                        height = 5.dp,
-                                        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-                                    )
-                                }
-                            }
+                        if (info != null) {
+                            CoverTypeBadge(
+                                icon = workTypeIcon(info.isManga, info.isAudio, info.format),
+                                modifier = Modifier.align(Alignment.BottomEnd).padding(2.dp),
+                                compact = true,
+                            )
                         }
                     }
-                }
-            }
-        }
-
-        if (ui.favoriteGenres.isNotEmpty()) {
-            item(key = "genres") {
-                FavoriteGenresCard(ui.favoriteGenres)
-            }
-        }
-
-        item(key = "heatmap") {
-            YomuCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(Dimens.l).yomuAnimateContentSize()) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-                    ) {
-                        StatsSectionIcon(Icons.Outlined.GridView, tint = colors.primary)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
-                            stringResource(R.string.stats_heatmap),
-                            style = MaterialTheme.typography.titleMedium,
+                            info?.title ?: stringResource(R.string.stats_deleted_title),
+                            modifier = if (typeLabel == null) Modifier else Modifier.semantics {
+                                contentDescription = "${info?.title}, $typeLabel"
+                            },
+                            style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                    }
-                    Spacer(Modifier.height(Dimens.m))
-                    Heatmap(s)
-                }
-            }
-        }
-
-        if (s.totalMs > 0) {
-            item(key = "time_distribution") {
-                YomuCard(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(Dimens.l), verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                        val peak = s.byHour.indices.maxBy { s.byHour[it] }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-                        ) {
-                            StatsSectionIcon(Icons.Outlined.Schedule, tint = colors.primary)
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    stringResource(R.string.stats_by_hour),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                                Text(
-                                    stringResource(R.string.stats_peak_hour, partOfDay(peak)),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.onSurfaceVariant,
-                                )
-                            }
-                        }
-                        SimpleBars(
-                            values = s.byHour,
-                            labels = (0..23).map { if (it % 6 == 0) "$it" else "" },
-                            height = 92,
-                            highlightIndex = peak,
-                        )
-                        Spacer(Modifier.height(Dimens.s))
                         Text(
-                            stringResource(R.string.stats_by_weekday),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
+                            stringResource(R.string.stats_pair, duration(t.ms), pluralStringResource(R.plurals.stats_sessions_count, t.sessions, t.sessions)),
+                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                            color = colors.onSurfaceVariant,
                         )
-                        val peakDay = s.byWeekday.indices.maxBy { s.byWeekday[it] }
-                        SimpleBars(
-                            values = s.byWeekday,
-                            labels = DayOfWeek.entries.map { it.getDisplayName(TextStyle.SHORT, locale) },
-                            height = 92,
-                            highlightIndex = peakDay,
+                        YomuProgressBar(
+                            progress = t.ms.toFloat() / max,
+                            height = 5.dp,
+                            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
                         )
                     }
                 }
@@ -542,10 +550,84 @@ private fun StatsContent(
 }
 
 @Composable
-private fun PeriodSummary(ui: StatsUi, heroWash: Brush) {
+private fun HeatmapCard(s: StatsSummary) {
+    val colors = MaterialTheme.colorScheme
+    YomuCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(Dimens.l).yomuAnimateContentSize()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+            ) {
+                StatsSectionIcon(Icons.Outlined.GridView, tint = colors.primary)
+                Text(
+                    stringResource(R.string.stats_heatmap),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Spacer(Modifier.height(Dimens.m))
+            Heatmap(s)
+        }
+    }
+}
+
+@Composable
+private fun TimeDistributionCard(s: StatsSummary, locale: Locale, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    YomuCard(modifier) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Dimens.l),
+            verticalArrangement = Arrangement.spacedBy(Dimens.s),
+        ) {
+            val peak = s.byHour.indices.maxBy { s.byHour[it] }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+            ) {
+                StatsSectionIcon(Icons.Outlined.Schedule, tint = colors.primary)
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        stringResource(R.string.stats_by_hour),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        stringResource(R.string.stats_peak_hour, partOfDay(peak)),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+            }
+            SimpleBars(
+                values = s.byHour,
+                labels = (0..23).map { if (it % 6 == 0) "$it" else "" },
+                height = 92,
+                highlightIndex = peak,
+            )
+            Spacer(Modifier.height(Dimens.s))
+            Text(
+                stringResource(R.string.stats_by_weekday),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            val peakDay = s.byWeekday.indices.maxBy { s.byWeekday[it] }
+            SimpleBars(
+                values = s.byWeekday,
+                labels = DayOfWeek.entries.map { it.getDisplayName(TextStyle.SHORT, locale) },
+                height = 92,
+                highlightIndex = peakDay,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PeriodSummary(ui: StatsUi) {
     val colors = MaterialTheme.colorScheme
     val s = ui.summary
-    Column(Modifier.fillMaxWidth().background(heroWash).padding(Dimens.l)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Dimens.l)) {
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -554,8 +636,8 @@ private fun PeriodSummary(ui: StatsUi, heroWash: Brush) {
             StatsSectionIcon(Icons.Outlined.BarChart, tint = colors.primary)
             Text(
                 stringResource(R.string.stats_total),
-                style = MaterialTheme.typography.labelLarge,
-                color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f),
             )
             if (s.period != StatsPeriod.ALL && ui.allTimeMs > s.totalMs) {
@@ -567,10 +649,11 @@ private fun PeriodSummary(ui: StatsUi, heroWash: Brush) {
             }
         }
         Spacer(Modifier.height(Dimens.s))
-        Row(
+        FlowRow(
             Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+            itemVerticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+            verticalArrangement = Arrangement.spacedBy(Dimens.xs),
         ) {
             Text(
                 duration(s.totalMs),
@@ -578,12 +661,9 @@ private fun PeriodSummary(ui: StatsUi, heroWash: Brush) {
                     fontWeight = FontWeight.Bold,
                     fontFeatureSettings = "tnum",
                 ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
             )
             if (s.period != StatsPeriod.ALL && s.previousTotalMs > 0) {
-                val change = ((s.totalMs - s.previousTotalMs) * 100 / s.previousTotalMs).toInt()
+                val change = ((s.totalMs - s.previousTotalMs) * 100.0 / s.previousTotalMs).toLong()
                 val positive = change >= 0
                 val tint = if (positive) colors.primary else colors.error
                 Surface(
@@ -607,7 +687,6 @@ private fun PeriodSummary(ui: StatsUi, heroWash: Brush) {
                                 fontWeight = FontWeight.SemiBold,
                                 fontFeatureSettings = "tnum",
                             ),
-                            maxLines = 1,
                         )
                     }
                 }
@@ -642,10 +721,13 @@ private fun StatsPill(text: String, containerColor: Color, contentColor: Color) 
 }
 
 @Composable
-private fun FavoriteGenresCard(genres: List<GenreReading>) {
+private fun FavoriteGenresCard(genres: List<GenreReading>, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
-    YomuCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(Dimens.l), verticalArrangement = Arrangement.spacedBy(Dimens.m)) {
+    YomuCard(modifier) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Dimens.l),
+            verticalArrangement = Arrangement.spacedBy(Dimens.m),
+        ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Dimens.s),

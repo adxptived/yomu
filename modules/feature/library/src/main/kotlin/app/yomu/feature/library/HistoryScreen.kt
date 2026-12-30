@@ -66,6 +66,9 @@ import app.yomu.core.datastore.AppSettings
 import app.yomu.core.ui.R as CoreR
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.BookListItem
+import app.yomu.core.ui.components.CoverBadge
+import app.yomu.core.ui.components.workTypeDescription
+import app.yomu.core.ui.components.workTypeIcon
 import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.GlassFinishRole
@@ -515,6 +518,11 @@ private fun HistoryRow(
         onClick = onOpen,
         onLongClick = onLongClick,
         modifier = modifier,
+        coverBadge = CoverBadge(
+            workTypeIcon(item.isManga, item.isAudio, item.format),
+            null,
+            workTypeDescription(item.isManga, item.isAudio, item.format),
+        ),
         trailing = {
             Box {
                 GlassIconButton(onClick = { menu = true }) { MoreActionIcon(expanded = menu, contentDescription = stringResource(CoreR.string.more)) }

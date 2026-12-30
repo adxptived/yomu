@@ -6,6 +6,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -14,6 +15,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -28,6 +30,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -72,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.AudioWaveIcon
 import app.yomu.core.ui.components.CoverImage
+import app.yomu.core.ui.components.CoverPlaceholderStyle
 import app.yomu.core.ui.components.ExpressiveLoadingIndicator
 import app.yomu.core.ui.components.ExpressiveSlider
 import app.yomu.core.ui.components.GlassBackdrop
@@ -128,9 +132,9 @@ fun NowPlayingBar(
     val seekLabel = stringResource(R.string.audio_seek)
     val position = stringResource(R.string.audio_seek_position, time(span.positionAt(fraction)), time(duration))
     val ink = MaterialTheme.colorScheme.onSurface
-    val secondary = sleepTimerStatus(state) ?: state.trackTitle.takeIf {
+    val secondary: String? = sleepTimerStatus(state) ?: state.trackTitle.takeIf {
         it.isNotBlank() && !it.equals(state.bookTitle, ignoreCase = true)
-    } ?: if (duration > 0) position else stringResource(R.string.audio_open_player)
+    } ?: if (duration > 0) position else null
 
     val settleY = remember { Animatable(0f) }
     var held by remember(state.bookId) { mutableStateOf(false) }
@@ -307,6 +311,8 @@ fun NowPlayingBar(
                 }
             },
     ) {
+        val barShape = RoundedCornerShape(18.dp)
+        val coverShape = RoundedCornerShape(10.dp)
         val glassBackdrop = backdrop?.let { GlassBackdrop.Capture(it) }
             ?: if (translucentFallback) GlassBackdrop.AlreadyBlurred else GlassBackdrop.Solid
         val accent = MaterialTheme.colorScheme.primary
@@ -318,16 +324,32 @@ fun NowPlayingBar(
             label = "mini-player-tint",
         )
         val progressHeight by animateDpAsState(
-            targetValue = if (scrub != null) 4.5.dp else 2.5.dp,
+            targetValue = if (scrub != null) 5.dp else 3.dp,
             animationSpec = motionSpec(tween(180, easing = GlassEase)),
             label = "mini-player-progress-height",
         )
+        val animatedFraction by animateFloatAsState(
+            targetValue = fraction,
+            animationSpec = motionSpec(if (scrub != null || reduce) snap() else tween(260, easing = GlassEase)),
+            label = "mini-player-progress",
+        )
+        val displayedFraction = (if (scrub != null) fraction else animatedFraction).coerceIn(0f, 1f)
+        val scrubWashAlpha by animateFloatAsState(
+            targetValue = if (scrub != null) 0.08f else 0f,
+            animationSpec = motionSpec(tween(180, easing = GlassEase)),
+            label = "mini-player-scrub-wash",
+        )
+        val remainingText = if (duration > 0 && secondary != position) {
+            "−${time((duration - span.positionAt(fraction)).coerceAtLeast(0L))}"
+        } else {
+            null
+        }
         val currentY = { if (isDraggingY) draggingOffsetY else settleY.value }
         val moving = isDraggingY || held || glassPressure > 0.001f || abs(settleY.value) > 0.5f
         GlassDockCapsule(
             backdrop = glassBackdrop,
             modifier = Modifier.fillMaxWidth(),
-            shape = CircleShape,
+            shape = barShape,
             tintOverlay = tintOverlay,
             moving = moving,
             pressure = {
@@ -397,155 +419,200 @@ fun NowPlayingBar(
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .clip(CircleShape)
+                    .clip(barShape)
                     .drawBehind {
-                        val width = size.width * fraction
-                        drawRect(ink.copy(alpha = 0.06f), Offset(if (rtl) size.width - width else 0f, 0f), Size(width, size.height))
+                        if (scrubWashAlpha > 0.001f) {
+                            val width = size.width * displayedFraction
+                            drawRect(
+                                ink.copy(alpha = scrubWashAlpha),
+                                Offset(if (rtl) size.width - width else 0f, 0f),
+                                Size(width, size.height),
+                            )
+                        }
                     },
-            ) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(start = 9.dp, end = 6.dp, top = 5.dp, bottom = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Row(
                     Modifier
-                        .weight(1f)
-                        .clip(CircleShape)
-                        .clickable(
-                            enabled = !dismissing,
-                            role = Role.Button,
-                            onClickLabel = stringResource(R.string.audio_open_player),
-                            onClick = onOpen,
-                        )
-                        .padding(end = 6.dp),
+                        .fillMaxWidth()
+                        .padding(start = 8.dp, end = 4.dp, top = 7.dp, bottom = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    CoverImage(
-                        artwork,
-                        state.bookTitle,
-                        Modifier.size(42.dp).clip(CircleShape),
-                        aspect = 1f,
-                    )
-                    Column(
-                        Modifier.weight(1f).padding(start = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(1.dp),
+                    Row(
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(
+                                enabled = !dismissing,
+                                role = Role.Button,
+                                onClickLabel = stringResource(R.string.audio_open_player),
+                                onClick = onOpen,
+                            )
+                            .padding(end = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        CoverImage(
+                            artwork,
+                            state.bookTitle,
+                            Modifier
+                                .size(44.dp)
+                                .clip(coverShape)
+                                .border(1.dp, ink.copy(alpha = 0.08f), coverShape),
+                            aspect = 1f,
+                            placeholderStyle = CoverPlaceholderStyle.AUDIO,
+                            compactFallback = true,
+                        )
+                        Column(
+                            Modifier.weight(1f).padding(start = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
-                            if (state.playWhenReady && !state.isBuffering) {
-                                AudioWaveIcon(active = true, modifier = Modifier.size(14.dp), tint = accent)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (state.playWhenReady && !state.isBuffering) {
+                                    AudioWaveIcon(active = true, modifier = Modifier.size(14.dp), tint = accent)
+                                }
+                                Text(
+                                    state.bookTitle,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
-                            Text(
-                                state.bookTitle,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        MotionContent(
-                            targetState = if (scrub == null) secondary else position,
-                            label = "mini-player-subtitle",
-                        ) { subtitleText ->
-                            Text(
-                                subtitleText,
-                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                                color = if (scrub != null) accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            val subtitleValue = when {
+                                state.error != null -> state.error
+                                scrub != null -> position
+                                else -> secondary
+                            }
+                            if (subtitleValue != null) {
+                                MotionContent(
+                                    targetState = Triple(scrub != null, state.error != null, subtitleValue),
+                                    label = "mini-player-subtitle",
+                                ) { (isScrubbing, isError, subtitleText) ->
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    ) {
+                                        Text(
+                                            subtitleText,
+                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                fontFeatureSettings = "tnum",
+                                                fontWeight = if (isScrubbing) FontWeight.Medium else FontWeight.Normal,
+                                            ),
+                                            color = when {
+                                                isError -> MaterialTheme.colorScheme.error
+                                                isScrubbing -> accent
+                                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        if (!isScrubbing && !isError && remainingText != null) {
+                                            Text(
+                                                "·",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                            )
+                                            Text(
+                                                remainingText,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
-                }
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .alpha(if (!dismissing) 1f else 0.5f)
-                        .pressPulse(playInteraction)
-                        .clickable(
-                            interactionSource = playInteraction,
-                            indication = glassIndication(),
-                            enabled = !dismissing,
-                            role = Role.Button,
-                            onClick = onToggle,
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer)
-                            .actionIconPress(playInteraction),
+                            .alpha(if (!dismissing) 1f else 0.5f)
+                            .pressPulse(playInteraction)
+                            .clickable(
+                                interactionSource = playInteraction,
+                                indication = glassIndication(),
+                                enabled = !dismissing,
+                                role = Role.Button,
+                                onClick = onToggle,
+                            ),
                         contentAlignment = Alignment.Center,
                     ) {
-                        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onPrimaryContainer) {
-                            if (state.isBuffering && state.playWhenReady) {
-                                val label = stringResource(R.string.audio_pause)
-                                ExpressiveLoadingIndicator(
-                                    Modifier.size(18.dp).semantics { contentDescription = label },
-                                )
-                            } else {
-                                PlayPauseMorphIcon(
-                                    playing = state.playWhenReady,
-                                    modifier = Modifier.size(20.dp),
-                                    contentDescription = stringResource(if (state.playWhenReady) R.string.audio_pause else R.string.audio_play),
-                                )
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primaryContainer)
+                                .actionIconPress(playInteraction),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onPrimaryContainer) {
+                                if (state.isBuffering && state.playWhenReady) {
+                                    val label = stringResource(R.string.audio_pause)
+                                    ExpressiveLoadingIndicator(
+                                        Modifier.size(18.dp).semantics { contentDescription = label },
+                                    )
+                                } else {
+                                    PlayPauseMorphIcon(
+                                        playing = state.playWhenReady,
+                                        modifier = Modifier.size(22.dp),
+                                        contentDescription = stringResource(if (state.playWhenReady) R.string.audio_pause else R.string.audio_play),
+                                    )
+                                }
                             }
                         }
                     }
-                }
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .alpha(if (!dismissing) 1f else 0.5f)
-                        .clickable(
-                            interactionSource = closeInteraction,
-                            indication = glassIndication(),
-                            enabled = !dismissing,
-                            role = Role.Button,
-                            onClick = onStop,
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        ActionIcons.Close,
-                        contentDescription = stringResource(R.string.audio_stop),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp).actionIconPress(closeInteraction),
-                    )
-                }
-            }
-            if (duration > 0) {
-                Box(
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .padding(horizontal = 28.dp, vertical = 2.dp)
-                        .height(progressHeight)
-                        .background(ink.copy(alpha = 0.14f), CircleShape)
-                        .semantics {
-                            contentDescription = seekLabel
-                            stateDescription = position
-                            progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
-                            setProgress { onSeek(span.positionAt(it)); true }
-                        },
-                ) {
                     Box(
-                        Modifier
-                            .fillMaxWidth(fraction)
-                            .height(progressHeight)
-                            .background(accent, CircleShape),
-                    )
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .alpha(if (!dismissing) 1f else 0.5f)
+                            .clickable(
+                                interactionSource = closeInteraction,
+                                indication = glassIndication(),
+                                enabled = !dismissing,
+                                role = Role.Button,
+                                onClick = onStop,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            ActionIcons.Close,
+                            contentDescription = stringResource(R.string.audio_stop),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp).actionIconPress(closeInteraction),
+                        )
+                    }
                 }
-            }
+                if (duration > 0) {
+                    Canvas(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(progressHeight)
+                            .semantics {
+                                contentDescription = seekLabel
+                                stateDescription = position
+                                progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
+                                setProgress { onSeek(span.positionAt(it)); true }
+                            },
+                    ) {
+                        drawRect(color = ink.copy(alpha = 0.14f))
+                        val w = size.width * displayedFraction
+                        if (w > 0f) {
+                            drawRect(
+                                color = accent,
+                                topLeft = Offset(if (rtl) size.width - w else 0f, 0f),
+                                size = Size(w, size.height),
+                            )
+                        }
+                    }
+                }
             }
         }
     }

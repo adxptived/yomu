@@ -86,6 +86,8 @@ import app.yomu.core.ui.components.AnimatedCheckIcon
 import app.yomu.core.ui.components.AnimatedCountLabel
 import app.yomu.core.ui.components.BookmarkAnimatedIcon
 import app.yomu.core.ui.components.CoverImage
+import app.yomu.core.ui.components.CoverTypeBadge
+import app.yomu.core.ui.components.workTypeIcon
 import app.yomu.core.ui.components.ExpressiveLoadingIndicator
 import app.yomu.core.ui.components.FilterAdjustIcon
 import app.yomu.core.ui.components.GlassBackdrop
@@ -1191,14 +1193,22 @@ private fun RecommendationHeroSection(
                     horizontalArrangement = Arrangement.spacedBy(Dimens.m),
                     verticalAlignment = Alignment.Top,
                 ) {
-                    CoverImage(
-                        model = if (hideCovers) null else variant.coverUrl,
-                        title = variant.title,
+                    Box(
                         modifier = Modifier
                             .width(96.dp)
                             .aspectRatio(2f / 3f)
                             .clip(RoundedCornerShape(12.dp)),
-                    )
+                    ) {
+                        CoverImage(
+                            model = if (hideCovers) null else variant.coverUrl,
+                            title = variant.title,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        CoverTypeBadge(
+                            icon = workTypeIcon(contentType = variant.content),
+                            modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp),
+                        )
+                    }
                     Column(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(Dimens.xxs),
@@ -1341,6 +1351,11 @@ private fun RecommendationGridTile(
                 model = if (hideCovers) null else variant.coverUrl,
                 title = variant.title,
                 modifier = Modifier.fillMaxSize(),
+            )
+            CoverTypeBadge(
+                icon = workTypeIcon(contentType = variant.content),
+                modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp),
+                compact = true,
             )
             // Visible accessible ⋮ button (no long-press required)
             Box(

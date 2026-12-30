@@ -525,12 +525,13 @@ class JournalScreensTest {
         awaitText("Time read")
         shot("activity_statistics_top_redesign")
 
-        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Read the most"))
-        awaitText("Read the most")
+        val statsList = hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
+        compose.onNode(statsList).performScrollToNode(hasText("Activity"))
+        awaitText("Activity")
         shot("activity_statistics_mid_redesign")
 
-        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Days of the week"))
-        awaitText("Days of the week")
+        compose.onNode(statsList).performScrollToNode(hasText("Read the most"))
+        awaitText("Read the most")
         shot("activity_statistics_bottom_redesign")
     }
 }

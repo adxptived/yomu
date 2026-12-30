@@ -78,6 +78,8 @@ import app.yomu.core.ui.components.MoreActionIcon
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.AnimatedCounter
 import app.yomu.core.ui.components.CoverImage
+import app.yomu.core.ui.components.CoverTypeBadge
+import app.yomu.core.ui.components.workTypeIcon
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.ExpressiveSlider
 import app.yomu.core.ui.components.GlassButton
@@ -697,7 +699,14 @@ private fun TierRowCard(
                                 .clickable(role = Role.Button) { onTapWork(work) },
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            CoverImage(work.cover?.let(::coverModel), work.title, Modifier.width(56.dp))
+                            Box(Modifier.width(56.dp)) {
+                                CoverImage(work.cover?.let(::coverModel), work.title, Modifier.fillMaxWidth())
+                                CoverTypeBadge(
+                                    icon = workTypeIcon(isManga = !work.isBook),
+                                    modifier = Modifier.align(Alignment.BottomEnd).padding(2.dp),
+                                    compact = true,
+                                )
+                            }
                             Spacer(Modifier.height(2.dp))
                             Text(
                                 work.title,
@@ -733,7 +742,14 @@ private fun RatedWorkRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Dimens.m),
         ) {
-            CoverImage(work.cover?.let(::coverModel), work.title, Modifier.width(44.dp))
+            Box(Modifier.width(44.dp)) {
+                CoverImage(work.cover?.let(::coverModel), work.title, Modifier.fillMaxWidth())
+                CoverTypeBadge(
+                    icon = workTypeIcon(isManga = !work.isBook),
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(2.dp),
+                    compact = true,
+                )
+            }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     work.title,
@@ -817,7 +833,14 @@ private fun WorkRatingSheet(
             verticalArrangement = Arrangement.spacedBy(Dimens.m),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.m)) {
-                CoverImage(work.cover?.let(::coverModel), work.title, Modifier.width(48.dp))
+                Box(Modifier.width(48.dp)) {
+                    CoverImage(work.cover?.let(::coverModel), work.title, Modifier.fillMaxWidth())
+                    CoverTypeBadge(
+                        icon = workTypeIcon(isManga = !work.isBook),
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(2.dp),
+                        compact = true,
+                    )
+                }
                 Column(Modifier.weight(1f)) {
                     Text(work.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     work.subtitle?.let {

@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.padding
@@ -348,7 +349,8 @@ class DiscoverAndTrackingUiTest {
         }
 
         awaitText("Time read")
-        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Favorite genres"))
+        val horizontalPager = hasScrollAction() and androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.HorizontalScrollAxisRange)
+        compose.onNode(horizontalPager).performScrollToIndex(2)
         awaitText("Favorite genres")
         awaitText("Cyberpunk")
     }

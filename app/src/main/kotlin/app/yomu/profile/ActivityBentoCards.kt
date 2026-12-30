@@ -105,6 +105,8 @@ import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.AnimatedCountLabel
 import app.yomu.core.ui.components.AnimatedCounter
 import app.yomu.core.ui.components.CoverImage
+import app.yomu.core.ui.components.CoverTypeBadge
+import app.yomu.core.ui.components.workTypeIcon
 import app.yomu.core.ui.components.ExpressiveLoadingIndicator
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
@@ -635,11 +637,18 @@ private fun ContinueAndRecentCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Dimens.m),
                 ) {
-                    CoverImage(
-                        primary.cover?.let { c -> if (primary.bookId != null) File(c) else c },
-                        primary.title,
-                        Modifier.width(56.dp).clip(RoundedCornerShape(12.dp)),
-                    )
+                    Box(Modifier.width(56.dp)) {
+                        CoverImage(
+                            primary.cover?.let { c -> if (primary.bookId != null) File(c) else c },
+                            primary.title,
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)),
+                        )
+                        CoverTypeBadge(
+                            icon = workTypeIcon(primary.isManga, primary.isAudio, primary.format),
+                            modifier = Modifier.align(Alignment.BottomEnd).padding(3.dp),
+                            compact = true,
+                        )
+                    }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -735,11 +744,18 @@ private fun ContinueAndRecentCard(
                                 .padding(Dimens.xs),
                             verticalArrangement = Arrangement.spacedBy(Dimens.xs),
                         ) {
-                            CoverImage(
-                                item.cover?.let { c -> if (item.bookId != null) File(c) else c },
-                                item.title,
-                                Modifier.fillMaxWidth().aspectRatio(0.68f).clip(RoundedCornerShape(10.dp)),
-                            )
+                            Box(Modifier.fillMaxWidth().aspectRatio(0.68f).clip(RoundedCornerShape(10.dp))) {
+                                CoverImage(
+                                    item.cover?.let { c -> if (item.bookId != null) File(c) else c },
+                                    item.title,
+                                    Modifier.fillMaxSize(),
+                                )
+                                CoverTypeBadge(
+                                    icon = workTypeIcon(item.isManga, item.isAudio, item.format),
+                                    modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp),
+                                    compact = true,
+                                )
+                            }
                             Text(
                                 item.title,
                                 style = MaterialTheme.typography.labelSmall,

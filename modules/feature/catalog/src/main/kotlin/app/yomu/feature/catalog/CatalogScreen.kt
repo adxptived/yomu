@@ -425,9 +425,8 @@ private fun CollapsibleHeader(text: String, open: Boolean, onToggle: () -> Unit)
 internal fun SourceContentBadge(s: SourceInfo) {
     val (label, icon) = when {
         s.audio -> stringResource(R.string.content_audiobooks) to Icons.Filled.Headphones
-        s.content == SourceContent.MANGA -> contentLabel(LocalContext.current, s.content) to Icons.Outlined.AutoStories
-        s.content == SourceContent.NOVEL -> contentLabel(LocalContext.current, s.content) to Icons.AutoMirrored.Outlined.Article
-        else -> contentLabel(LocalContext.current, s.content) to Icons.AutoMirrored.Outlined.MenuBook
+        s.content == SourceContent.MANGA -> contentLabel(LocalContext.current, s.content) to ActionIcons.Manga
+        else -> contentLabel(LocalContext.current, s.content) to ActionIcons.Book
     }
     SourceBadge(label, MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.onSurface, icon)
 }
