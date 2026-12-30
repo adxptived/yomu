@@ -303,6 +303,104 @@ class RecommendationsEngineTest {
         assertNotEquals(recomputed[1].workIdentity, recomputed[2].workIdentity)
     }
 
+    @Test
+    fun `wildcard all languages and ISO-639-2 or full language names pass eligibility`() {
+        val variants = listOf(
+            variant("g1", "Crime and Punishment", lang = "en", genres = listOf("Crime -- Psychological aspects -- Fiction")),
+            variant("ol1", "War and Peace", lang = "rus", genres = listOf("Historical fiction")),
+            variant("lv1", "Sherlock Holmes", lang = "English", genres = listOf("Crime & Mystery Fiction")),
+        )
+
+        // Default SourceManager.ALL_LANGUAGES = "*" must NOT wipe out remote candidates!
+        val wildcardResult = EligibilityFilter.filterVariants(
+            variants,
+            EligibilityPolicy(allowedLanguages = setOf("*")),
+        )
+        assertEquals(3, wildcardResult.eligibleVariants.size)
+
+        // Explicit ISO-639-1 filter ("en", "ru") must match "en", "rus", and "English".
+        val explicitResult = EligibilityFilter.filterVariants(
+            variants,
+            EligibilityPolicy(allowedLanguages = setOf("en", "ru")),
+        )
+        assertEquals(3, explicitResult.eligibleVariants.size)
+    }
+
+    @Test
+    fun `strict mode accepts genre-expanded items via fromSearchFilterTag and merges cross-language tags`() {
+        val expanded = variant("e1", "Expanded Novel", genres = emptyList()).copy(fromSearchFilterTag = "fantasy")
+        val strict = EligibilityFilter.filterVariants(
+            listOf(expanded),
+            EligibilityPolicy(contentPreference = ContentPreference.SAFE),
+        )
+        assertEquals(1, strict.eligibleVariants.size)
+        assertEquals(0, strict.skippedUntaggedCount)
+
+        val vRu = variant("ru1", "Dual Edition", author = "Author X", sourceId = 1, lang = "ru", genres = listOf("Фэнтези", "Детектив"))
+        val vEn = variant("en1", "Dual Edition", author = "Author X", sourceId = 2, lang = "en", genres = listOf("Fantasy", "Psychological"))
+        val grouped = WorkEditionGrouper.group(listOf(vRu, vEn), preferredLanguages = setOf("*"))
+        assertEquals(1, grouped.size)
+        // "Фэнтези" and "Fantasy" combine into one tag while keeping "Детектив" and "Psychological".
+        assertEquals(3, grouped.single().mergedGenres.size)
+    }
+
+    @Test
+    fun `shared author reason uses author name instead of tier name and cold start favors preferred content`() {
+        val tiers = listOf(ProfileInputTier(1, "S", 0))
+        val works = listOf(
+            ProfileInputWork(
+                workIdentity = "local:fav",
+                title = "The Idiot",
+                author = "Fyodor Dostoevsky",
+                genres = listOf("Psychological", "Classics"),
+                content = "BOOK",
+                tierId = 1,
+                description = "A deeply psychological Russian classic exploring morality, guilt, and redemption in Saint Petersburg.",
+            ),
+        )
+        val profile = TasteProfileBuilder.build(
+            generation = 1,
+            nowMs = nowMs,
+            tagPreferences = emptyList(),
+            works = works,
+            sessions = emptyList(),
+            tiers = tiers,
+            tierOverrides = mapOf(1L to TierInfluence.STRONGLY_LIKE),
+            anchoredWorkIdentities = emptySet(),
+            excludedFromAnalysisIdentities = emptySet(),
+            hiddenWorkIdentities = emptySet(),
+            useHistory = true,
+        )
+        val cSameAuthor = candidate(
+            "dost1",
+            "Crime and Punishment",
+            "Fyodor Dostoevsky",
+            listOf("Crime -- Psychological aspects -- Fiction"),
+        )
+        val feed = RecommendationScorer.scoreAndAssemble(profile, listOf(cSameAuthor), "2026-12-30", nowMs)
+        val hero = feed.hero!!
+        val sharedAuthorReason = hero.reasons.firstOrNull { it.kind == RecommendationReasonKind.SHARED_AUTHOR }
+        assertTrue(sharedAuthorReason != null, "Expected SHARED_AUTHOR reason")
+        assertEquals("Fyodor Dostoevsky", sharedAuthorReason!!.detail)
+        assertTrue(hero.mergedGenres.isNotEmpty())
+
+        // Cold-start prefers user's preferredContentTypes ("BOOK") over non-preferred ("MANGA")
+        val emptyProfile = TasteProfileBuilder.build(
+            1, nowMs, emptyList(), emptyList(), emptyList(), emptyList(), emptyMap(),
+            emptySet(), emptySet(), emptySet(), true,
+        )
+        val bookCand = candidate("b1", "Book Pick", "Auth", listOf("Fantasy")).copy(content = "BOOK")
+        val mangaCand = candidate("m1", "Manga Pick", "Auth", listOf("Fantasy")).copy(content = "MANGA")
+        val coldFeed = RecommendationScorer.scoreAndAssemble(
+            profile = emptyProfile,
+            candidates = listOf(mangaCand, bookCand),
+            dayKey = "2026-12-30",
+            nowMs = nowMs,
+            preferredContentTypes = setOf("BOOK"),
+        )
+        assertEquals(bookCand.workIdentity, coldFeed.hero?.workIdentity)
+    }
+
     private fun variant(
         url: String,
         title: String,

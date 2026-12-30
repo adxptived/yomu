@@ -459,16 +459,20 @@ private data class GenreEditorItem(
     val label: String,
     val isCanonical: Boolean,
     val group: CanonicalGenreGroup?,
+    val sourceCount: Int = 0,
 )
 
 /**
  * Fullscreen modal window for Genres & Tags preferences ("Жанры и теги").
+ * Displays combined canonical genres AND real tags collected across enabled sources, candidate pool, and library.
  * Uses grouped rounded cards and compact segmented `+` / `−` pills (with 48dp accessible touch areas).
  */
 @Composable
 internal fun RecommendationsGenresEditorOverlay(
     initialPreferences: List<TagPreference>,
     extraBookTags: List<String> = emptyList(),
+    sourceTags: List<app.yomu.domain.recommendations.RecommendationTagOption> = emptyList(),
+    loadingSourceTags: Boolean = false,
     onApply: (List<TagPreference>) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -487,28 +491,44 @@ internal fun RecommendationsGenresEditorOverlay(
         var query by rememberSaveable { mutableStateOf("") }
         var tab by rememberSaveable { mutableStateOf(GenreEditorTab.ALL) }
 
-        val allTagItems = remember(extraBookTags, initialPreferences, russian) {
+        val allTagItems = remember(extraBookTags, sourceTags, initialPreferences, russian) {
+            val sourceCountByKey = sourceTags.associate { it.canonicalKey to it.sourceCount }
             val canonical = GenreMatcher.CANONICAL_GENRES.map { g ->
                 GenreEditorItem(
                     key = g.key,
                     label = if (russian) g.ru else g.en,
                     isCanonical = true,
                     group = GenreMatcher.groupOf(g.key),
+                    sourceCount = sourceCountByKey[g.key] ?: 0,
                 )
             }
             val knownKeys = canonical.mapTo(HashSet()) { it.key }
-            val custom = (extraBookTags + initialPreferences.filter { !it.isCanonicalGenre }.map { it.tagKey })
-                .map { GenreMatcher.normalize(it) }
-                .filter { it.isNotEmpty() && it !in knownKeys }
-                .distinct()
-                .map {
-                    GenreEditorItem(
-                        key = it,
-                        label = it.replaceFirstChar { c -> c.titlecase() },
-                        isCanonical = false,
-                        group = null,
-                    )
-                }
+            val mergedNonCanonical = LinkedHashMap<String, GenreEditorItem>()
+            for (tag in sourceTags) {
+                if (tag.isCanonicalGenre || tag.canonicalKey in knownKeys) continue
+                mergedNonCanonical[tag.canonicalKey] = GenreEditorItem(
+                    key = tag.canonicalKey,
+                    label = tag.displayLabel,
+                    isCanonical = false,
+                    group = null,
+                    sourceCount = tag.sourceCount,
+                )
+            }
+            for (raw in extraBookTags + initialPreferences.filter { !it.isCanonicalGenre }.map { it.tagKey }) {
+                val key = GenreMatcher.normalize(raw)
+                if (key.isEmpty() || key in knownKeys || key in mergedNonCanonical) continue
+                mergedNonCanonical[key] = GenreEditorItem(
+                    key = key,
+                    label = raw.trim().replaceFirstChar { c -> c.titlecase() },
+                    isCanonical = false,
+                    group = null,
+                    sourceCount = 0,
+                )
+            }
+            val custom = mergedNonCanonical.values.sortedWith(
+                compareByDescending<GenreEditorItem> { it.sourceCount }
+                    .thenBy { it.label.lowercase(Locale.ROOT) },
+            )
             canonical + custom
         }
 
@@ -521,7 +541,10 @@ internal fun RecommendationsGenresEditorOverlay(
                     GenreEditorTab.LIKED -> st == TagPreferenceState.LIKED
                     GenreEditorTab.EXCLUDED -> st == TagPreferenceState.EXCLUDED
                 }
-                val matchesQuery = q.isEmpty() || item.label.lowercase(Locale.ROOT).contains(q) || item.key.contains(q)
+                val matchesQuery = q.isEmpty() ||
+                    item.label.lowercase(Locale.ROOT).contains(q) ||
+                    item.key.contains(q) ||
+                    (item.isCanonical && GenreMatcher.aliasesFor(item.key).any { it.contains(q) })
                 matchesTab && matchesQuery
             }
         }
@@ -622,6 +645,14 @@ internal fun RecommendationsGenresEditorOverlay(
 
                     Spacer(Modifier.height(Dimens.s))
 
+                    if (loadingSourceTags) {
+                        androidx.compose.material3.LinearProgressIndicator(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = Dimens.l),
+                        )
+                    }
+
                     LazyColumn(
                         modifier = Modifier
                             .weight(1f)
@@ -655,6 +686,7 @@ internal fun RecommendationsGenresEditorOverlay(
                                                 val current = draftStates[item.key] ?: TagPreferenceState.NEUTRAL
                                                 GenrePreferenceRow(
                                                     label = item.label,
+                                                    sourceCount = item.sourceCount,
                                                     state = current,
                                                     onStateChange = { next ->
                                                         draftStates = if (next == TagPreferenceState.NEUTRAL) {
@@ -715,6 +747,7 @@ internal fun RecommendationsGenresEditorOverlay(
 @Composable
 private fun GenrePreferenceRow(
     label: String,
+    sourceCount: Int = 0,
     state: TagPreferenceState,
     onStateChange: (TagPreferenceState) -> Unit,
 ) {
@@ -761,17 +794,31 @@ private fun GenrePreferenceRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Dimens.s),
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge.copy(
-                fontWeight = if (isLiked) FontWeight.Medium else FontWeight.Normal,
-                textDecoration = if (isExcluded) TextDecoration.LineThrough else TextDecoration.None,
-            ),
-            color = labelColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        Row(
             modifier = Modifier.weight(1f),
-        )
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    fontWeight = if (isLiked) FontWeight.Medium else FontWeight.Normal,
+                    textDecoration = if (isExcluded) TextDecoration.LineThrough else TextDecoration.None,
+                ),
+                color = labelColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (sourceCount > 0) {
+                Text(
+                    text = "· $sourceCount",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                    maxLines = 1,
+                )
+            }
+        }
 
         // Compact segmented +/- pill capsule inside 48dp accessible touch height
         Surface(

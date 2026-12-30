@@ -52,6 +52,7 @@ import app.yomu.core.datastore.AppSettings
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.PreferenceHeader
 import app.yomu.core.ui.components.RecommendationsGuideDialog
+import app.yomu.core.ui.components.SearchField
 import app.yomu.core.ui.components.YomuDialog
 import app.yomu.core.ui.components.YomuSheet
 import app.yomu.core.ui.components.YomuSwitch
@@ -61,15 +62,18 @@ import app.yomu.domain.catalog.GenreMatcher
 import app.yomu.domain.recommendations.DescriptionEmbedder
 import app.yomu.domain.recommendations.ExcludedWorkRecord
 import app.yomu.domain.recommendations.HiddenWorkRecord
+import app.yomu.domain.recommendations.NoOpDescriptionEmbedder
 import app.yomu.domain.recommendations.ProfileInputTier
 import app.yomu.domain.recommendations.RecommendationProfileSummary
 import app.yomu.domain.recommendations.RecommendationResetMode
+import app.yomu.domain.recommendations.RecommendationTagOption
 import app.yomu.domain.recommendations.RecommendationsRepository
 import app.yomu.domain.recommendations.SemanticModelInfo
 import app.yomu.domain.recommendations.SemanticModelStatus
 import app.yomu.domain.recommendations.TagPreference
 import app.yomu.domain.recommendations.TagPreferenceState
 import app.yomu.domain.recommendations.TasteProfile
+import app.yomu.domain.recommendations.TasteProfileBuilder
 import app.yomu.domain.recommendations.TierInfluence
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -89,7 +93,9 @@ data class RecommendationsSettingsUiState(
     val tierOverrides: Map<Long, TierInfluence> = emptyMap(),
     val tiers: List<ProfileInputTier> = emptyList(),
     val tasteProfile: TasteProfile? = null,
+    val sourceTags: List<RecommendationTagOption> = emptyList(),
     val modelInfo: SemanticModelInfo = SemanticModelInfo(),
+    val hasDownloadableModel: Boolean = false,
 )
 
 class RecommendationsSettingsViewModel(
@@ -133,9 +139,17 @@ class RecommendationsSettingsViewModel(
                         excludedWorks = excluded,
                         tierOverrides = overrides,
                         modelInfo = model,
+                        hasDownloadableModel = embedder !== NoOpDescriptionEmbedder,
                     )
                 }
             }.collect {}
+        }
+    }
+
+    fun loadSourceTags(russian: Boolean) {
+        viewModelScope.launch {
+            val tags = runCatching { repo.getAvailableSourceTags(russian) }.getOrDefault(emptyList())
+            _state.update { it.copy(sourceTags = tags) }
         }
     }
 
@@ -281,7 +295,10 @@ internal fun RecommendationsSection(
                 state.summary.likedCount,
                 state.summary.excludedCount,
             ),
-            onClick = { showGenresSheet = true },
+            onClick = {
+                vm.loadSourceTags(russian)
+                showGenresSheet = true
+            },
         )
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
@@ -332,34 +349,36 @@ internal fun RecommendationsSection(
             onClick = { showHiddenSheet = true },
         )
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-        // 6. Semantic description matching model
-        val modelStatusText = when (state.modelInfo.status) {
-            SemanticModelStatus.NOT_DOWNLOADED -> stringResource(R.string.set_rec_model_not_downloaded)
-            SemanticModelStatus.DOWNLOADING -> stringResource(
-                R.string.set_rec_model_downloading,
-                (state.modelInfo.downloadProgress * 100).toInt(),
+        // 6. Semantic description matching model (shown only when an external downloadable pack is configured;
+        // built-in lexical description matching runs automatically without any download).
+        if (state.hasDownloadableModel) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+            val modelStatusText = when (state.modelInfo.status) {
+                SemanticModelStatus.NOT_DOWNLOADED -> stringResource(R.string.set_rec_model_not_downloaded)
+                SemanticModelStatus.DOWNLOADING -> stringResource(
+                    R.string.set_rec_model_downloading,
+                    (state.modelInfo.downloadProgress * 100).toInt(),
+                )
+                SemanticModelStatus.READY -> stringResource(
+                    R.string.set_rec_model_ready,
+                    state.modelInfo.version ?: "",
+                )
+                SemanticModelStatus.ERROR -> state.modelInfo.errorMessage ?: stringResource(R.string.set_rec_model_error)
+                SemanticModelStatus.INCOMPATIBLE -> stringResource(R.string.set_rec_model_incompatible)
+            }
+            SettingsNavRow(
+                title = stringResource(R.string.set_rec_description_model),
+                summary = modelStatusText,
+                onClick = {
+                    when (state.modelInfo.status) {
+                        SemanticModelStatus.NOT_DOWNLOADED, SemanticModelStatus.ERROR -> vm.downloadModel()
+                        SemanticModelStatus.DOWNLOADING -> vm.cancelModelDownload()
+                        SemanticModelStatus.READY -> vm.deleteModel()
+                        SemanticModelStatus.INCOMPATIBLE -> Unit
+                    }
+                },
             )
-            SemanticModelStatus.READY -> stringResource(
-                R.string.set_rec_model_ready,
-                state.modelInfo.version ?: "",
-            )
-            SemanticModelStatus.ERROR -> state.modelInfo.errorMessage ?: stringResource(R.string.set_rec_model_error)
-            SemanticModelStatus.INCOMPATIBLE -> stringResource(R.string.set_rec_model_incompatible)
         }
-        SettingsNavRow(
-            title = stringResource(R.string.set_rec_description_model),
-            summary = modelStatusText,
-            onClick = {
-                when (state.modelInfo.status) {
-                    SemanticModelStatus.NOT_DOWNLOADED, SemanticModelStatus.ERROR -> vm.downloadModel()
-                    SemanticModelStatus.DOWNLOADING -> vm.cancelModelDownload()
-                    SemanticModelStatus.READY -> vm.deleteModel()
-                    SemanticModelStatus.INCOMPATIBLE -> Unit
-                }
-            },
-        )
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
@@ -399,6 +418,7 @@ internal fun RecommendationsSection(
     if (showGenresSheet) {
         SettingsGenresSheet(
             initialPrefs = state.tagPreferences,
+            sourceTags = state.sourceTags,
             russian = russian,
             onApply = { prefs ->
                 vm.saveTagPreferences(prefs)
@@ -612,11 +632,47 @@ private fun ResetOptionCard(
 @Composable
 private fun SettingsGenresSheet(
     initialPrefs: List<TagPreference>,
+    sourceTags: List<RecommendationTagOption>,
     russian: Boolean,
     onApply: (List<TagPreference>) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var draft by remember(initialPrefs) { mutableStateOf(initialPrefs.associate { it.tagKey to it.state }) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val allOptions = remember(sourceTags, initialPrefs, russian) {
+        val map = LinkedHashMap<String, RecommendationTagOption>()
+        for (g in GenreMatcher.CANONICAL_GENRES) {
+            map[g.key] = RecommendationTagOption(
+                canonicalKey = g.key,
+                displayLabel = if (russian) g.ru else g.en,
+                sourceCount = 0,
+                isCanonicalGenre = true,
+            )
+        }
+        for (opt in sourceTags) {
+            val prev = map[opt.canonicalKey]
+            map[opt.canonicalKey] = if (prev != null) prev.copy(sourceCount = opt.sourceCount) else opt
+        }
+        for (pref in initialPrefs) {
+            if (pref.tagKey !in map) {
+                map[pref.tagKey] = RecommendationTagOption(
+                    canonicalKey = pref.tagKey,
+                    displayLabel = GenreMatcher.displayName(pref.tagKey, russian),
+                    sourceCount = 0,
+                    isCanonicalGenre = pref.isCanonicalGenre,
+                )
+            }
+        }
+        map.values.toList()
+    }
+    val visibleOptions = remember(allOptions, query) {
+        val q = query.trim().lowercase(java.util.Locale.ROOT)
+        if (q.isEmpty()) allOptions else allOptions.filter { opt ->
+            opt.displayLabel.lowercase(java.util.Locale.ROOT).contains(q) ||
+                opt.canonicalKey.contains(q) ||
+                (opt.isCanonicalGenre && GenreMatcher.aliasesFor(opt.canonicalKey).any { it.contains(q) })
+        }
+    }
     YomuSheet(onDismiss = onDismiss) {
         Column(
             modifier = Modifier
@@ -629,14 +685,20 @@ private fun SettingsGenresSheet(
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface,
             )
+            SearchField(
+                query = query,
+                onQueryChange = { query = it },
+                placeholder = stringResource(R.string.set_rec_genres),
+                modifier = Modifier.fillMaxWidth(),
+            )
             Column(
                 modifier = Modifier
                     .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(Dimens.xxs),
             ) {
-                GenreMatcher.CANONICAL_GENRES.forEach { genre ->
-                    val cur = draft[genre.key] ?: TagPreferenceState.NEUTRAL
+                visibleOptions.forEach { opt ->
+                    val cur = draft[opt.canonicalKey] ?: TagPreferenceState.NEUTRAL
                     val liked = cur == TagPreferenceState.LIKED
                     val excluded = cur == TagPreferenceState.EXCLUDED
                     Row(
@@ -644,21 +706,36 @@ private fun SettingsGenresSheet(
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
                             .clickable {
-                                draft = draft + (genre.key to if (liked) TagPreferenceState.NEUTRAL else TagPreferenceState.LIKED)
+                                draft = draft + (opt.canonicalKey to if (liked) TagPreferenceState.NEUTRAL else TagPreferenceState.LIKED)
                             },
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(Dimens.s),
                     ) {
-                        Text(
-                            text = if (russian) genre.ru else genre.en,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = when {
-                                liked -> MaterialTheme.colorScheme.primary
-                                excluded -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                                else -> MaterialTheme.colorScheme.onSurface
-                            },
+                        Row(
                             modifier = Modifier.weight(1f),
-                        )
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+                        ) {
+                            Text(
+                                text = opt.displayLabel,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = when {
+                                    liked -> MaterialTheme.colorScheme.primary
+                                    excluded -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                                    else -> MaterialTheme.colorScheme.onSurface
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            if (opt.sourceCount > 0) {
+                                Text(
+                                    text = "· ${opt.sourceCount}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                )
+                            }
+                        }
                         Surface(
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -677,7 +754,7 @@ private fun SettingsGenresSheet(
                                             else MaterialTheme.colorScheme.surfaceContainerHigh,
                                         )
                                         .clickable {
-                                            draft = draft + (genre.key to if (liked) TagPreferenceState.NEUTRAL else TagPreferenceState.LIKED)
+                                            draft = draft + (opt.canonicalKey to if (liked) TagPreferenceState.NEUTRAL else TagPreferenceState.LIKED)
                                         },
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -701,7 +778,7 @@ private fun SettingsGenresSheet(
                                             else MaterialTheme.colorScheme.surfaceContainerHigh,
                                         )
                                         .clickable {
-                                            draft = draft + (genre.key to if (excluded) TagPreferenceState.NEUTRAL else TagPreferenceState.EXCLUDED)
+                                            draft = draft + (opt.canonicalKey to if (excluded) TagPreferenceState.NEUTRAL else TagPreferenceState.EXCLUDED)
                                         },
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -725,7 +802,13 @@ private fun SettingsGenresSheet(
                     onApply(
                         draft.entries
                             .filter { it.value != TagPreferenceState.NEUTRAL }
-                            .map { (k, st) -> TagPreference(k, st, isCanonicalGenre = true) },
+                            .map { (k, st) ->
+                                TagPreference(
+                                    tagKey = k,
+                                    state = st,
+                                    isCanonicalGenre = GenreMatcher.findGenre(k) != null,
+                                )
+                            },
                     )
                 },
                 modifier = Modifier.fillMaxWidth(),
@@ -777,9 +860,20 @@ private fun InfluencesSheet(
 
             // Tier influence configuration
             if (state.tiers.isNotEmpty()) {
+                val defaultWeights = remember(state.tiers) {
+                    TasteProfileBuilder.computeTierWeights(state.tiers, emptyMap())
+                }
                 PreferenceHeader(stringResource(R.string.set_rec_tiers_header))
                 state.tiers.forEach { tier ->
-                    val current = state.tierOverrides[tier.id] ?: TierInfluence.LIKE
+                    val defaultWeight = defaultWeights[tier.id] ?: 0.0
+                    val defaultInfluence = when {
+                        defaultWeight >= 0.9 -> TierInfluence.STRONGLY_LIKE
+                        defaultWeight >= 0.5 -> TierInfluence.LIKE
+                        defaultWeight >= 0.15 -> TierInfluence.SLIGHTLY_LIKE
+                        defaultWeight <= -0.3 -> TierInfluence.DISLIKE
+                        else -> TierInfluence.NEUTRAL
+                    }
+                    val current = state.tierOverrides[tier.id] ?: defaultInfluence
                     val nextInfluence = TierInfluence.entries[(current.ordinal + 1) % TierInfluence.entries.size]
                     Row(
                         modifier = Modifier

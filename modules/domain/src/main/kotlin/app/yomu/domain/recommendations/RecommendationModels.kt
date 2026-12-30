@@ -131,22 +131,24 @@ data class EditionVariant(
     val hasValidAccess: Boolean = true,
 ) {
     val meaningfulGenres: List<String>
-        get() = genres.mapNotNull { raw ->
-            val cleaned = raw.trim()
-            if (cleaned.isEmpty()) return@mapNotNull null
-            val lower = cleaned.lowercase(Locale.ROOT)
-            if (lower in NON_MEANINGFUL_GENRE_TOKENS) return@mapNotNull null
-            cleaned
-        }
+        get() = genres
+            .flatMap { app.yomu.domain.catalog.GenreMatcher.splitRawTag(it) }
+            .distinctBy { TasteProfileBuilder.canonicalizeTag(it).ifEmpty { it.lowercase(Locale.ROOT) } }
+            .sortedBy { if (app.yomu.domain.catalog.GenreMatcher.findGenre(it) != null) 0 else 1 }
 
     companion object {
-        private val NON_MEANINGFUL_GENRE_TOKENS = setOf(
-            "none", "unknown", "без жанра", "нет жанра", "no genre", "n/a", "-", "—",
-            "manga", "novel", "book", "audio", "манга", "новелла", "книга", "аудио",
-            "en", "ru", "ja", "ko", "zh", "all", "multi",
-        )
+        private val NON_MEANINGFUL_GENRE_TOKENS = app.yomu.domain.catalog.GenreMatcher.NON_MEANINGFUL_TAGS
     }
 }
+
+/** Combined source/catalog tag option surfaced in Recommendation tag pickers. */
+data class RecommendationTagOption(
+    val canonicalKey: String,
+    val displayLabel: String,
+    val sourceCount: Int,
+    val isCanonicalGenre: Boolean,
+    val isAdult: Boolean = false,
+)
 
 data class RecommendationCandidate(
     val workIdentity: String,
@@ -204,6 +206,7 @@ data class RecommendationItem(
     val isBookmarked: Boolean = false,
     val isAnchored: Boolean = false,
     val isOfflineUnavailable: Boolean = false,
+    val mergedGenres: List<String> = primaryVariant.meaningfulGenres,
 )
 
 enum class RecommendationShelfKind {

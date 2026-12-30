@@ -77,6 +77,7 @@ interface RecommendationsRepository {
     ): RecommendationFeedSnapshot
 
     suspend fun getSourcePickerEntries(): List<SourcePickerEntry>
+    suspend fun getAvailableSourceTags(russian: Boolean = false): List<RecommendationTagOption>
     suspend fun saveSourceSelection(
         selectedSourceIds: Set<Long>,
         includeLocalLibrary: Boolean,

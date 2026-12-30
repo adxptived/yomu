@@ -235,6 +235,7 @@ fun OnboardingScreen(settings: AppSettings, onDone: (openCatalog: Boolean) -> Un
                 // Only add explicit likes. A restored library may already have other likes and exclusions.
                 if (pager.currentPage > 1) {
                     for (key in genres) recommendations.setTagPreference(key, TagPreferenceState.LIKED)
+                    recommendations.markOnboardingCompleted()
                 }
                 onDone(openCatalog)
             } finally {

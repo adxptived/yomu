@@ -56,7 +56,8 @@ class CandidatePoolIngestor(
         runCatching {
             val dao = db.recommendations()
             db.withTransaction {
-                dao.upsertCandidates(entities)
+                val merged = mergeWithExisting(dao, entities)
+                dao.upsertCandidates(merged)
                 dao.deleteExpiredCandidates(nowMs - POOL_TTL_MS)
                 dao.trimCandidatePool(MAX_POOL_ENTRIES)
             }
@@ -112,7 +113,8 @@ class CandidatePoolIngestor(
         runCatching {
             val dao = db.recommendations()
             db.withTransaction {
-                dao.upsertCandidates(entities)
+                val merged = mergeWithExisting(dao, entities)
+                dao.upsertCandidates(merged)
                 dao.deleteExpiredCandidates(nowMs - POOL_TTL_MS)
                 dao.trimCandidatePool(MAX_POOL_ENTRIES)
             }
@@ -121,6 +123,59 @@ class CandidatePoolIngestor(
             Timber.w(it, "Failed to ingest recommendation candidates")
         }.getOrDefault(0)
     }
+
+    /**
+     * Merges incoming pool rows with any existing rows for the same `variantKey` so a sparse Discover Hub
+     * refresh never overwrites previously enriched genres, descriptions, authors, or genre-search provenance.
+     */
+    private suspend fun mergeWithExisting(
+        dao: app.yomu.core.database.RecommendationsDao,
+        incoming: List<RecCandidatePoolEntity>,
+    ): List<RecCandidatePoolEntity> {
+        val keys = incoming.map { it.variantKey }.distinct()
+        val existingByKey = keys.chunked(500)
+            .flatMap { dao.getCandidatesByVariantKeys(it) }
+            .associateBy { it.variantKey }
+        if (existingByKey.isEmpty()) return incoming
+        return incoming.map { next ->
+            val prev = existingByKey[next.variantKey] ?: return@map next
+            val prevGenres = decodeGenres(prev.genresJson)
+            val nextGenres = decodeGenres(next.genresJson)
+            val combinedGenres = when {
+                nextGenres.isEmpty() -> prevGenres
+                prevGenres.isEmpty() -> nextGenres
+                else -> (nextGenres + prevGenres)
+                    .distinctBy { it.trim().lowercase() }
+                    .take(MAX_GENRES_PER_ITEM)
+            }
+            val nextDesc = next.description
+            val prevDesc = prev.description
+            val bestDesc = when {
+                nextDesc.isNullOrBlank() -> prevDesc
+                prevDesc.isNullOrBlank() -> nextDesc
+                nextDesc.length >= prevDesc.length -> nextDesc
+                else -> prevDesc
+            }
+            val bestOrigin = if (prev.origin == ORIGIN_ENRICH && next.origin == ORIGIN_HUB) prev.origin else next.origin
+            next.copy(
+                author = next.author ?: prev.author,
+                language = next.language?.takeUnless { it.equals("all", true) || it.equals("multi", true) }
+                    ?: prev.language ?: next.language,
+                coverUrl = next.coverUrl ?: prev.coverUrl,
+                description = bestDesc,
+                genresJson = json.encodeToString(combinedGenres),
+                isNsfw = next.isNsfw || prev.isNsfw,
+                seriesKey = next.seriesKey ?: prev.seriesKey,
+                volumeNumber = next.volumeNumber ?: prev.volumeNumber,
+                externalIdsJson = if (next.externalIdsJson == "[]" && prev.externalIdsJson != "[]") prev.externalIdsJson else next.externalIdsJson,
+                origin = bestOrigin,
+                fromSearchFilterTag = next.fromSearchFilterTag ?: prev.fromSearchFilterTag,
+            )
+        }
+    }
+
+    private fun decodeGenres(raw: String): List<String> =
+        runCatching { json.decodeFromString<List<String>>(raw) }.getOrDefault(emptyList())
 
     suspend fun invalidateSource(sourceId: Long) = withContext(Dispatchers.IO) {
         runCatching { db.recommendations().deleteCandidatesBySource(sourceId) }

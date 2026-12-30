@@ -22,6 +22,7 @@ import app.yomu.core.network.NetworkMonitor
 import app.yomu.data.catalog.CatalogRepository
 import app.yomu.data.source.SourceInfo
 import app.yomu.data.source.SourceManager
+import app.yomu.domain.catalog.GenreMatcher
 import app.yomu.domain.catalog.SourceGroupInput
 import app.yomu.domain.catalog.SourceGrouping
 import app.yomu.domain.model.ReadingStatus
@@ -47,6 +48,7 @@ import app.yomu.domain.recommendations.RecommendationFeedSnapshot
 import app.yomu.domain.recommendations.RecommendationProfileSummary
 import app.yomu.domain.recommendations.RecommendationResetMode
 import app.yomu.domain.recommendations.RecommendationScorer
+import app.yomu.domain.recommendations.RecommendationTagOption
 import app.yomu.domain.recommendations.RecommendationsRepository
 import app.yomu.domain.recommendations.SignalSnapshotRecord
 import app.yomu.domain.recommendations.SourcePickerEntry
@@ -59,6 +61,8 @@ import app.yomu.domain.recommendations.WorkEditionGrouper
 import app.yomu.domain.recommendations.WorkIdentityResolver
 import app.yomu.source.SItem
 import app.yomu.source.SourceContent
+import app.yomu.sources.mangadex.MangaDexSource
+import app.yomu.sources.novels.RanobeLibSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -66,10 +70,12 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import timber.log.Timber
 import java.nio.ByteBuffer
@@ -187,6 +193,7 @@ class RecommendationsRepositoryImpl(
         val books = dao.getBooksWithRatings()
         val bookTagsByBookId = dao.getAllBookTags().groupBy({ it.bookId }, { it.tagName })
         val catalogItems = dao.getRelevantCatalogItemsWithRatings()
+        val readCatalogItemIds = dao.getCatalogItemIdsWithReadChapters().toSet()
 
         val bookIdentityById = HashMap<Long, String>(books.size)
         val bookAudioById = HashMap<Long, Boolean>(books.size)
@@ -234,7 +241,10 @@ class RecommendationsRepositoryImpl(
             catalogIdentityById[c.id] = identity
             val isAudio = c.type.equals(SourceContent.AUDIO.name, ignoreCase = true)
             catalogAudioById[c.id] = isAudio
-            val genres = c.genres.split(',', '|').map { it.trim() }.filter { it.isNotEmpty() }
+            val genres = GenreMatcher.splitRawTag(c.genres).ifEmpty {
+                c.genres.split(',', '|').map { it.trim() }.filter { it.isNotEmpty() }
+            }
+            val hasReadChapters = c.id in readCatalogItemIds
             inputWorks.add(
                 ProfileInputWork(
                     workIdentity = identity,
@@ -250,8 +260,8 @@ class RecommendationsRepositoryImpl(
                     isOnlineSaved = c.favorite,
                     isCompleted = false,
                     isDropped = false,
-                    isPlanToRead = c.favorite,
-                    isStarted = false,
+                    isPlanToRead = c.favorite && !hasReadChapters,
+                    isStarted = hasReadChapters,
                     isAudio = isAudio,
                     updatedAtMs = maxOf(c.ratingUpdatedAt ?: 0L, c.lastUpdateAt),
                 ),
@@ -329,6 +339,12 @@ class RecommendationsRepositoryImpl(
         )
     }
 
+    private suspend fun awaitSourcesReady() {
+        if (!sources.ready.value) {
+            withTimeoutOrNull(SOURCES_READY_TIMEOUT_MS) { sources.ready.first { it } }
+        }
+    }
+
     override suspend fun buildFeedSnapshot(
         formatFilter: String?,
         genreFilter: String?,
@@ -336,6 +352,7 @@ class RecommendationsRepositoryImpl(
         onlyOnDevice: Boolean,
         nowMs: Long,
     ): RecommendationFeedSnapshot = withContext(Dispatchers.IO) {
+        awaitSourcesReady()
         val ctx = loadTasteProfileContext(nowMs)
         val state = ctx.state
         val profile = ctx.profile
@@ -351,7 +368,13 @@ class RecommendationsRepositoryImpl(
         }
         val contentPref = settings.contentPreference.get()
         val hideNsfwInFeed = settings.hideNsfwInCatalogFeed.get()
-        val allowedLangs = settings.catalogLanguages.get()
+        val rawAllowedLangs = settings.catalogLanguages.get()
+        val allowedLangs = if (rawAllowedLangs.any { it == "*" || it.equals("all", true) || it.equals("multi", true) }) {
+            emptySet()
+        } else {
+            rawAllowedLangs
+        }
+        val preferredContentTypes = settings.preferredContentTypes.get()
         val hiddenWorks = ctx.hiddenWorks
         val manualEditions = dao.getManualEditions().associate { it.workIdentity to it.variantKey }
 
@@ -490,10 +513,12 @@ class RecommendationsRepositoryImpl(
             candidateEmbeddings = candidateEmbeddings,
             positiveExampleEmbeddings = positiveEmbeddings,
             activeGenreFilter = genreFilter,
+            preferredContentTypes = preferredContentTypes,
         )
     }
 
     override suspend fun getSourcePickerEntries(): List<SourcePickerEntry> = withContext(Dispatchers.IO) {
+        awaitSourcesReady()
         val coveredIds = dao.getCoveredSourceIds().toSet()
         val globallyHidden = settings.hiddenSources.get().mapNotNull { it.toLongOrNull() }.toSet()
         val contentPref = settings.contentPreference.get()
@@ -545,6 +570,124 @@ class RecommendationsRepositoryImpl(
             isLocalLibrary = true,
         )
         entries + localEntry
+    }
+
+    override suspend fun getAvailableSourceTags(russian: Boolean): List<RecommendationTagOption> = withContext(Dispatchers.IO) {
+        awaitSourcesReady()
+        val globallyHidden = settings.hiddenSources.get().mapNotNull { it.toLongOrNull() }.toSet()
+        val contentPref = settings.contentPreference.get()
+        val hideNsfw = settings.hideNsfwInCatalogFeed.get()
+        val state = dao.getProfileState() ?: RecProfileStateEntity()
+        val selectedIds = if (state.manualSourceSelection) dao.getSelectedSourceIds().toSet() else null
+
+        val visibleSources = sources.infos.value.filter { info ->
+            info.enabled &&
+                info.id !in globallyHidden &&
+                contentPref.allows(info.isNsfw) &&
+                (!hideNsfw || !info.isNsfw) &&
+                (selectedIds == null || info.id in selectedIds)
+        }
+
+        data class Acc(
+            val canonicalKey: String,
+            var displayLabel: String,
+            val sourceIds: MutableSet<Long>,
+            val isCanonicalGenre: Boolean,
+            var isAdult: Boolean,
+        )
+
+        val merged = LinkedHashMap<String, Acc>()
+
+        // 1. Seed canonical genres so core categories are always available and properly localized.
+        for (g in GenreMatcher.CANONICAL_GENRES) {
+            merged[g.key] = Acc(
+                canonicalKey = g.key,
+                displayLabel = if (russian) g.ru else g.en,
+                sourceIds = LinkedHashSet(),
+                isCanonicalGenre = true,
+                isAdult = false,
+            )
+        }
+
+        fun absorbRawTag(raw: String, sourceId: Long?, sourceIsNsfw: Boolean) {
+            for (part in GenreMatcher.splitRawTag(raw)) {
+                val clean = part.trim()
+                if (clean.isEmpty()) continue
+                val canonical = GenreMatcher.findGenre(clean)
+                val key = canonical?.key ?: GenreMatcher.normalize(clean)
+                if (key.isEmpty() || key in GenreMatcher.NON_MEANINGFUL_TAGS) continue
+                val adultTag = EligibilityFilter.isAdultTag(clean) || sourceIsNsfw
+                if ((contentPref == app.yomu.domain.catalog.ContentPreference.SAFE || hideNsfw) && adultTag) continue
+                val prev = merged[key]
+                if (prev == null) {
+                    val label = canonical?.let { if (russian) it.ru else it.en } ?: clean.replaceFirstChar {
+                        if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString()
+                    }
+                    val srcSet = LinkedHashSet<Long>()
+                    if (sourceId != null) srcSet.add(sourceId)
+                    merged[key] = Acc(
+                        canonicalKey = key,
+                        displayLabel = label,
+                        sourceIds = srcSet,
+                        isCanonicalGenre = canonical != null,
+                        isAdult = adultTag,
+                    )
+                } else {
+                    if (sourceId != null) prev.sourceIds.add(sourceId)
+                    if (!adultTag) prev.isAdult = false
+                }
+            }
+        }
+
+        // 2. Collect filter tags across enabled sources (warming MangaDex/RanobeLib tag catalogs when online).
+        val online = network?.isOnline != false
+        for (info in visibleSources) {
+            val src = sources.get(info.id) ?: continue
+            var opts = SourceFilterExtractor.extractGenreOptions(src)
+            if (opts.isEmpty() && online) {
+                runCatching {
+                    withTimeoutOrNull(WARM_TAGS_TIMEOUT_MS) {
+                        when (src) {
+                            is MangaDexSource -> src.warmTagCatalog()
+                            is RanobeLibSource -> src.warmGenres()
+                        }
+                    }
+                }
+                opts = SourceFilterExtractor.extractGenreOptions(src)
+            }
+            for (opt in opts) {
+                absorbRawTag(opt.label, info.id, info.isNsfw)
+            }
+        }
+
+        // 3. Collect real tags observed in candidate pool cards, catalog items, and local library books.
+        for (rawJson in runCatching { dao.getAllCandidateGenresJson() }.getOrDefault(emptyList())) {
+            for (tag in decodeGenres(rawJson)) {
+                absorbRawTag(tag, sourceId = null, sourceIsNsfw = false)
+            }
+        }
+        for (rawGenres in runCatching { dao.getAllCatalogItemGenres() }.getOrDefault(emptyList())) {
+            absorbRawTag(rawGenres, sourceId = null, sourceIsNsfw = false)
+        }
+        for (bookTag in runCatching { dao.getAllBookTags() }.getOrDefault(emptyList())) {
+            absorbRawTag(bookTag.tagName, sourceId = null, sourceIsNsfw = false)
+        }
+
+        merged.values
+            .map {
+                RecommendationTagOption(
+                    canonicalKey = it.canonicalKey,
+                    displayLabel = it.displayLabel,
+                    sourceCount = it.sourceIds.size,
+                    isCanonicalGenre = it.isCanonicalGenre,
+                    isAdult = it.isAdult,
+                )
+            }
+            .sortedWith(
+                compareByDescending<RecommendationTagOption> { it.isCanonicalGenre }
+                    .thenByDescending { it.sourceCount }
+                    .thenBy { it.displayLabel.lowercase(Locale.ROOT) },
+            )
     }
 
     override suspend fun saveSourceSelection(
@@ -792,6 +935,7 @@ class RecommendationsRepositoryImpl(
 
     override suspend fun planExpandSearch(genreKey: String?, formatFilter: String?): ExpandSearchPlan? =
         withContext(Dispatchers.IO) {
+            awaitSourcesReady()
             val state = dao.getProfileState() ?: RecProfileStateEntity()
             val selectedIds = if (state.manualSourceSelection) dao.getSelectedSourceIds().toSet() else null
             val coveredIds = dao.getCoveredSourceIds().toSet()
@@ -801,7 +945,9 @@ class RecommendationsRepositoryImpl(
 
             val targetGenre = genreKey?.takeIf { it.isNotBlank() }
                 ?: dao.getTagPreferences().firstOrNull { it.state == TagPreferenceState.LIKED.name }?.tagKey
-                ?: return@withContext null
+                ?: loadTasteProfileContext(System.currentTimeMillis()).profile.genreWeights
+                    .entries.maxByOrNull { it.value }?.key
+                ?: "fantasy"
 
             val eligibleInfos = sources.infos.value.filter { info ->
                 info.enabled &&
@@ -813,9 +959,21 @@ class RecommendationsRepositoryImpl(
                     (formatFilter == null || info.content.name.equals(formatFilter, ignoreCase = true))
             }
 
+            val online = network?.isOnline != false
             val filterCandidates = eligibleInfos.mapNotNull { info ->
                 val src = sources.get(info.id) ?: return@mapNotNull null
-                val options = SourceFilterExtractor.extractGenreOptions(src)
+                var options = SourceFilterExtractor.extractGenreOptions(src)
+                if (options.isEmpty() && online) {
+                    runCatching {
+                        withTimeoutOrNull(WARM_TAGS_TIMEOUT_MS) {
+                            when (src) {
+                                is MangaDexSource -> src.warmTagCatalog()
+                                is RanobeLibSource -> src.warmGenres()
+                            }
+                        }
+                    }
+                    options = SourceFilterExtractor.extractGenreOptions(src)
+                }
                 if (options.isEmpty()) return@mapNotNull null
                 val groupKey = SourceGrouping.groupKeyOf(
                     SourceGroupInput(
@@ -940,6 +1098,7 @@ class RecommendationsRepositoryImpl(
         }
 
     override suspend fun softRotateUncachedSources(formatFilter: String?): Int = withContext(Dispatchers.IO) {
+        awaitSourcesReady()
         if (settings.incognito.get() || !settings.recommendationsEnabled.get()) return@withContext 0
         if (network?.isOnline == false) return@withContext 0
         if (settings.dataSaver.get() || settings.dataSaverMode.get().equals("ALWAYS", ignoreCase = true)) {
@@ -1286,6 +1445,8 @@ class RecommendationsRepositoryImpl(
         private const val KIND_HISTORY = "HISTORY"
         private const val EXPAND_CONCURRENCY = 2
         private const val EXPAND_TIMEOUT_MS = 12_000L
+        private const val SOURCES_READY_TIMEOUT_MS = 4_000L
+        private const val WARM_TAGS_TIMEOUT_MS = 4_000L
         private const val MAX_ENRICH_TOTAL = 6
         private const val MAX_ENRICH_PER_SOURCE = 2
         private const val MAX_VECTOR_CACHE_BYTES = 32L * 1024L * 1024L

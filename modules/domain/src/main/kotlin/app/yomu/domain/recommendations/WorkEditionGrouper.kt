@@ -48,7 +48,12 @@ object WorkEditionGrouper {
             }
         }
 
-        val normalizedPreferredLangs = preferredLanguages.map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotEmpty() }.toSet()
+        val rawLangs = preferredLanguages.map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotEmpty() }.toSet()
+        val normalizedPreferredLangs = if (rawLangs.any { it == "*" || it == "all" || it == "multi" }) {
+            emptySet()
+        } else {
+            rawLangs.map(EligibilityFilter::normalizeLanguageCode).toSet()
+        }
 
         return clusters.map { cluster ->
             val sortedVariants = cluster.sortedWith(
@@ -59,9 +64,12 @@ object WorkEditionGrouper {
                 ),
             )
             val primary = sortedVariants.first()
+            // Combine tags across all grouped variants by canonical key so cross-language duplicates
+            // (e.g. "Fantasy" and "Фэнтези") unify cleanly into a single tag entry.
             val mergedGenres = sortedVariants
                 .flatMap { it.meaningfulGenres }
-                .distinctBy { WorkIdentityResolver.normalizeTagKey(it) }
+                .distinctBy { TasteProfileBuilder.canonicalizeTag(it).ifEmpty { WorkIdentityResolver.normalizeTagKey(it) } }
+                .sortedBy { if (app.yomu.domain.catalog.GenreMatcher.findGenre(it) != null) 0 else 1 }
             val bestDescription = sortedVariants
                 .mapNotNull { it.description?.trim()?.takeIf { d -> d.isNotEmpty() } }
                 .maxByOrNull { it.length }
@@ -149,7 +157,7 @@ object WorkEditionGrouper {
 
     private fun matchesPreferredLanguage(lang: String?, preferred: Set<String>): Boolean {
         if (preferred.isEmpty()) return true
-        val norm = lang?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        val norm = EligibilityFilter.normalizeLanguageCode(lang.orEmpty())
         if (norm.isEmpty()) return false
         return preferred.any { p -> norm == p || norm.startsWith("$p-") }
     }

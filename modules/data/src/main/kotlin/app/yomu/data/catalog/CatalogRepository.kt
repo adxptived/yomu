@@ -378,6 +378,9 @@ class CatalogRepository(
     fun sourceBaseUrl(id: Long): String? =
         sources.get(id)?.let { (it as? CatalogSource)?.homeUrl ?: (it as? HttpSource)?.baseUrl }
 
+    /** Optional observer called when catalog items are upserted/enriched (used by Recommendations pool ingestor). */
+    var onItemsObserved: (suspend (sourceId: Long, items: List<SItem>, initialized: Boolean) -> Unit)? = null
+
     /** Stores (or refreshes) a catalog item seen in a listing and returns its local id. */
     suspend fun upsert(sourceId: Long, item: SItem): Long {
         withContext(Dispatchers.IO) { rememberCoverHeaders(sourceId, item.thumbnailUrl) }
@@ -388,6 +391,9 @@ class CatalogRepository(
             if (sorted.isNotEmpty()) {
                 bookLinksCache[Triple(id, sourceId, item.url)] = System.currentTimeMillis() to sorted
             }
+        }
+        if (sourceId != LocalSource.ID && !item.isNavigation && (item.initialized || item.genres.isNotEmpty() || !item.description.isNullOrBlank())) {
+            runCatching { onItemsObserved?.invoke(sourceId, listOf(item), item.initialized) }
         }
         return id
     }
@@ -986,38 +992,43 @@ class CatalogRepository(
             val sourceIds: MutableSet<Long>,
             var adult: Boolean,
         )
+        val russian = java.util.Locale.getDefault().language.equals("ru", ignoreCase = true)
         val merged = LinkedHashMap<String, Acc>()
-        for (info in targets) {
-            val entries = getCachedSourceTags(info.id) ?: continue
-            for ((rawLabel, groupName) in entries) {
-                val clean = rawLabel.trim()
+        fun mergeTag(rawLabel: String, groupName: String?, sourceId: Long?, adult: Boolean) {
+            for (part in GenreMatcher.splitRawTag(rawLabel)) {
+                val clean = part.trim()
                 if (clean.isEmpty()) continue
-                val norm = GenreMatcher.normalize(clean)
-                if (norm.isEmpty()) continue
+                val canonical = GenreMatcher.findGenre(clean)
+                val key = canonical?.key ?: GenreMatcher.normalize(clean)
+                if (key.isEmpty() || key in GenreMatcher.NON_MEANINGFUL_TAGS) continue
+                val displayLabel = canonical?.let { if (russian) it.ru else it.en } ?: clean
                 val cleanGroup = groupName?.trim()?.takeIf { it.isNotEmpty() }
-                val prev = merged[norm]
+                val prev = merged[key]
                 if (prev == null) {
-                    merged[norm] = Acc(clean, cleanGroup, linkedSetOf(info.id), info.isNsfw)
+                    val srcSet = linkedSetOf<Long>()
+                    if (sourceId != null) srcSet += sourceId
+                    merged[key] = Acc(displayLabel, cleanGroup, srcSet, adult)
                 } else {
-                    prev.sourceIds += info.id
-                    prev.adult = prev.adult && info.isNsfw
+                    if (sourceId != null) prev.sourceIds += sourceId
+                    prev.adult = prev.adult && adult
                     if (prev.group == null && cleanGroup != null) {
-                        merged[norm] = prev.copy(group = cleanGroup)
+                        merged[key] = prev.copy(group = cleanGroup)
                     }
                 }
             }
         }
+        for (info in targets) {
+            val entries = getCachedSourceTags(info.id) ?: continue
+            for ((rawLabel, groupName) in entries) {
+                mergeTag(rawLabel, groupName, info.id, info.isNsfw)
+            }
+        }
         for (rawDb in cachedDbTags) {
-            val clean = rawDb.label.trim()
-            if (clean.isEmpty()) continue
-            val norm = GenreMatcher.normalize(clean)
-            if (norm.isEmpty()) continue
-            val acc = merged.getOrPut(norm) { Acc(clean, null, linkedSetOf(), rawDb.adult) }
-            if (!rawDb.adult) acc.adult = false
+            mergeTag(rawDb.label, rawDb.group, sourceId = null, adult = rawDb.adult)
         }
         val items = merged.values
             .map { SearchTagItem(label = it.label, group = it.group, sourceCount = it.sourceIds.size, adult = it.adult) }
-            .sortedBy { it.label.lowercase() }
+            .sortedWith(compareByDescending<SearchTagItem> { it.sourceCount }.thenBy { it.label.lowercase() })
         return SearchTagSnapshot(tags = items, loading = loading)
     }
 
@@ -1292,6 +1303,10 @@ class CatalogRepository(
             }
         }
         return null
+    }
+
+    fun invalidateBookLinks(entryId: Long) {
+        bookLinksCache.keys.removeIf { it.first == entryId }
     }
 
     /** Download links of a catalog book: duplicates removed, preferred formats first (EPUB, FB2, MOBI/AZW3, PDF…). */

@@ -267,13 +267,17 @@ internal fun RecommendationsTabContent(
     val context = LocalContext.current
     val russian = isRussianLocale()
 
-    var extraBookTagsForEditor by remember { mutableStateOf<List<String>>(emptyList()) }
     var whyItem by remember { mutableStateOf<RecommendationItem?>(null) }
     var editionsItem by remember { mutableStateOf<RecommendationItem?>(null) }
     var actionsItem by remember { mutableStateOf<RecommendationItem?>(null) }
     var hideTagItem by remember { mutableStateOf<RecommendationItem?>(null) }
     var showGuideDialog by rememberSaveable { mutableStateOf(false) }
     var lastStreamWorkIdentity by rememberSaveable { mutableStateOf<String?>(null) }
+
+    // Load real combined source/pool/library tags whenever the Genres & Tags editor is opened.
+    LaunchedEffect(showGenresEditor, russian) {
+        if (showGenresEditor) viewModel.loadSourceTags(russian)
+    }
 
     // Close all recommendation modals immediately on incognito or disable (validation spec).
     LaunchedEffect(state.incognito, state.enabled) {
@@ -378,10 +382,7 @@ internal fun RecommendationsTabContent(
                     title = stringResource(R.string.rec_onboarding_title),
                     body = stringResource(R.string.rec_onboarding_body),
                     primaryText = stringResource(R.string.rec_genres_tags),
-                    onPrimary = {
-                        extraBookTagsForEditor = emptyList()
-                        onOpenGenresEditor()
-                    },
+                    onPrimary = { onOpenGenresEditor() },
                     secondaryText = stringResource(R.string.rec_onboarding_skip),
                     onSecondary = viewModel::skipOnboarding,
                 )
@@ -503,8 +504,8 @@ internal fun RecommendationsTabContent(
                             }
                         }
 
-                        // Quick genre filter chips row — shown only when the user actually has liked genres
-                        if (likedPrefs.isNotEmpty()) {
+                        // Quick genre filter chips row — shown for both manual likes and inferred taste genres
+                        if (state.quickGenreKeys.isNotEmpty()) {
                             item(key = "rec_genre_chips") {
                                 LazyRow(
                                     contentPadding = PaddingValues(horizontal = Dimens.l),
@@ -517,15 +518,15 @@ internal fun RecommendationsTabContent(
                                             label = { Text(stringResource(R.string.catalog_all)) },
                                         )
                                     }
-                                    items(likedPrefs, key = { "liked:${it.tagKey}" }) { pref ->
+                                    items(state.quickGenreKeys, key = { "quick:$it" }) { tagKey ->
                                         YomuFilterChip(
-                                            selected = state.selectedGenreKey == pref.tagKey,
+                                            selected = state.selectedGenreKey == tagKey,
                                             onClick = {
                                                 viewModel.selectGenre(
-                                                    if (state.selectedGenreKey == pref.tagKey) null else pref.tagKey,
+                                                    if (state.selectedGenreKey == tagKey) null else tagKey,
                                                 )
                                             },
-                                            label = { Text(GenreMatcher.displayName(pref.tagKey, russian)) },
+                                            label = { Text(GenreMatcher.displayName(tagKey, russian)) },
                                         )
                                     }
                                 }
@@ -555,11 +556,9 @@ internal fun RecommendationsTabContent(
                                     hasLikedOrExcluded = likedPrefs.isNotEmpty() || excludedCount > 0,
                                     offline = state.offline,
                                     onOpenSourcesTab = onOpenSourcesTab,
-                                    onOpenGenres = {
-                                        extraBookTagsForEditor = emptyList()
-                                        onOpenGenresEditor()
-                                    },
+                                    onOpenGenres = { onOpenGenresEditor() },
                                     onExpandSearch = { viewModel.prepareExpandSearch() },
+                                    onRefresh = { viewModel.reloadSnapshot(softRotate = true) },
                                 )
                             }
                         } else {
@@ -738,7 +737,8 @@ internal fun RecommendationsTabContent(
         if (showGenresEditor) {
             RecommendationsGenresEditorOverlay(
                 initialPreferences = state.tagPreferences,
-                extraBookTags = extraBookTagsForEditor,
+                sourceTags = state.availableSourceTags,
+                loadingSourceTags = state.loadingSourceTags,
                 onApply = { prefs ->
                     viewModel.saveTagPreferences(prefs)
                     onDismissGenresEditor()
@@ -1081,7 +1081,7 @@ private fun RecommendationModalSheets(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                item.primaryVariant.meaningfulGenres.forEach { tag ->
+                item.mergedGenres.forEach { tag ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1220,7 +1220,7 @@ private fun RecommendationHeroSection(
                             )
                         }
                         val tagsLine = buildList {
-                            variant.meaningfulGenres.firstOrNull()?.let { add(GenreMatcher.displayName(it, russian)) }
+                            item.mergedGenres.take(3).forEach { add(GenreMatcher.displayName(it, russian)) }
                             val fmtRes = runCatching { SourceContent.valueOf(variant.content).hubLabelRes() }.getOrNull()
                             if (fmtRes != null) add(stringResource(fmtRes))
                         }.joinToString(" · ")
@@ -1373,7 +1373,13 @@ private fun RecommendationGridTile(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
+        val russian = isRussianLocale()
+        val topTag = item.mergedGenres.firstOrNull()?.let { GenreMatcher.displayName(it, russian) }
         val sourceSub = buildString {
+            if (!topTag.isNullOrBlank()) {
+                append(topTag)
+                append(" · ")
+            }
             append(if (variant.isLocal) stringResource(R.string.rec_source_library_name) else variant.sourceName)
             if (!variant.language.isNullOrBlank()) {
                 append(" · ")
@@ -1610,6 +1616,7 @@ private fun RecommendationsEmptyFeedCard(
     onOpenSourcesTab: () -> Unit,
     onOpenGenres: () -> Unit,
     onExpandSearch: () -> Unit,
+    onRefresh: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -1649,6 +1656,14 @@ private fun RecommendationsEmptyFeedCard(
             !offline && hasLikedOrExcluded -> {
                 GlassButton(onClick = onExpandSearch, accent = true) {
                     Text(stringResource(R.string.rec_find_more_by_genre))
+                }
+                YomuTextButton(onClick = onOpenGenres) {
+                    Text(stringResource(R.string.rec_genres_tags))
+                }
+            }
+            !offline -> {
+                GlassButton(onClick = onRefresh, accent = true) {
+                    Text(stringResource(app.yomu.core.ui.R.string.retry))
                 }
                 YomuTextButton(onClick = onOpenGenres) {
                     Text(stringResource(R.string.rec_genres_tags))

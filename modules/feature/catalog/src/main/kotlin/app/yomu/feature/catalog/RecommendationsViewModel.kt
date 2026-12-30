@@ -13,6 +13,7 @@ import app.yomu.domain.recommendations.RecommendationFeedSnapshot
 import app.yomu.domain.recommendations.RecommendationItem
 import app.yomu.domain.recommendations.RecommendationProfileSummary
 import app.yomu.domain.recommendations.RecommendationScorer
+import app.yomu.domain.recommendations.RecommendationTagOption
 import app.yomu.domain.recommendations.RecommendationsRepository
 import app.yomu.domain.recommendations.SourcePickerEntry
 import app.yomu.domain.recommendations.TagPreference
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -40,6 +42,9 @@ data class RecommendationsUiState(
     val hideCovers: Boolean = false,
     val profileSummary: RecommendationProfileSummary = RecommendationProfileSummary(),
     val tagPreferences: List<TagPreference> = emptyList(),
+    val quickGenreKeys: List<String> = emptyList(),
+    val availableSourceTags: List<RecommendationTagOption> = emptyList(),
+    val loadingSourceTags: Boolean = false,
     val snapshot: RecommendationFeedSnapshot? = null,
     val heroIndex: Int = 0,
     val selectedFormat: SourceContent? = null,
@@ -107,8 +112,11 @@ class RecommendationsViewModel(
     private var reloadJob: Job? = null
     private var expandJob: Job? = null
     private var enrichJob: Job? = null
+    private var sourceTagsJob: Job? = null
     @Volatile
     private var preserveStreamQueueOnNextReload: Boolean = false
+    @Volatile
+    private var autoBootstrappedPool: Boolean = false
 
     init {
         viewModelScope.launch {
@@ -146,6 +154,33 @@ class RecommendationsViewModel(
                 }
             }
         }
+        // Reactively rebuild whenever candidate pool grows (e.g. Discover hub finishes loading) or catalog
+        // filters (language, content preference, hidden sources) change.
+        viewModelScope.launch {
+            combine(
+                repo.observeCandidatePoolCount(),
+                settings.contentPreference.flow,
+                settings.hideNsfwInCatalogFeed.flow,
+                settings.catalogLanguages.flow,
+                settings.hiddenSources.flow,
+            ) { poolCount, contentPref, hideNsfw, langs, hiddenSources ->
+                FilterEnvTuple(poolCount, contentPref.name, hideNsfw, langs, hiddenSources)
+            }.distinctUntilChanged().drop(1).collect {
+                val st = _uiState.value
+                if (st.enabled && !st.incognito) {
+                    reloadSnapshot()
+                }
+            }
+        }
+    }
+
+    fun loadSourceTags(russian: Boolean) {
+        if (sourceTagsJob?.isActive == true) return
+        sourceTagsJob = viewModelScope.launch {
+            _uiState.update { it.copy(loadingSourceTags = true) }
+            val tags = runCatching { repo.getAvailableSourceTags(russian) }.getOrDefault(emptyList())
+            _uiState.update { it.copy(availableSourceTags = tags, loadingSourceTags = false) }
+        }
     }
 
     fun reloadSnapshot(softRotate: Boolean = false) {
@@ -153,24 +188,44 @@ class RecommendationsViewModel(
         reloadJob = viewModelScope.launch {
             val current = _uiState.value
             if (!current.enabled || current.incognito) return@launch
+            val isOffline = network?.isOnline == false
             _uiState.update {
                 it.copy(
                     loading = it.snapshot == null,
                     refreshing = softRotate,
-                    offline = network?.isOnline == false,
+                    offline = isOffline,
                 )
             }
-            if (softRotate) {
+            if (softRotate && !isOffline) {
                 runCatching { repo.softRotateUncachedSources(current.selectedFormat?.name) }
             }
-            val snapshot = runCatching {
+            var snapshot = runCatching {
                 repo.buildFeedSnapshot(
                     formatFilter = current.selectedFormat?.name,
                     genreFilter = current.selectedGenreKey,
-                    offlineMode = network?.isOnline == false,
+                    offlineMode = isOffline,
                     onlyOnDevice = current.onlyOnDevice,
                 )
             }.getOrNull()
+
+            // Auto-bootstrap once when the pool is still empty on first open so users never see an empty tab
+            // while Discover hub hasn't cached shelves yet.
+            val emptyFeed = snapshot == null ||
+                (snapshot.hero == null && snapshot.primaryItems.isEmpty() && snapshot.shelves.isEmpty())
+            if (emptyFeed && !softRotate && !autoBootstrappedPool && !isOffline && current.selectedGenreKey == null) {
+                autoBootstrappedPool = true
+                val added = runCatching { repo.softRotateUncachedSources(current.selectedFormat?.name) }.getOrDefault(0)
+                if (added > 0) {
+                    snapshot = runCatching {
+                        repo.buildFeedSnapshot(
+                            formatFilter = current.selectedFormat?.name,
+                            genreFilter = current.selectedGenreKey,
+                            offlineMode = false,
+                            onlyOnDevice = current.onlyOnDevice,
+                        )
+                    }.getOrNull()
+                }
+            }
 
             val pickerEntries = runCatching { repo.getSourcePickerEntries() }.getOrDefault(emptyList())
             val formats = pickerEntries
@@ -178,6 +233,16 @@ class RecommendationsViewModel(
                 .mapNotNull { runCatching { SourceContent.valueOf(it.content) }.getOrNull() }
                 .distinct()
                 .sortedBy { it.ordinal }
+
+            val profile = runCatching { repo.loadTasteProfile() }.getOrNull()
+            val manualLikes = _uiState.value.tagPreferences
+                .filter { it.state == TagPreferenceState.LIKED }
+                .map { it.tagKey }
+            val inferredLikes = profile?.genreWeights?.entries
+                ?.sortedByDescending { it.value }
+                ?.map { it.key }
+                .orEmpty()
+            val quickGenres = (manualLikes + inferredLikes).distinct().take(8)
 
             val keepStreamQueue = preserveStreamQueueOnNextReload
             preserveStreamQueueOnNextReload = false
@@ -189,6 +254,7 @@ class RecommendationsViewModel(
                     heroIndex = 0,
                     availableFormats = formats,
                     sourcePickerEntries = pickerEntries,
+                    quickGenreKeys = quickGenres,
                     streamQueue = if (keepStreamQueue && it.streamQueue.isNotEmpty()) {
                         it.streamQueue
                     } else {
@@ -310,7 +376,7 @@ class RecommendationsViewModel(
                         workIdentity = qItem.workIdentity,
                         primaryVariant = qItem.primaryVariant,
                         variants = qItem.variants,
-                        mergedGenres = qItem.primaryVariant.meaningfulGenres,
+                        mergedGenres = qItem.mergedGenres,
                         title = qItem.primaryVariant.title,
                         author = qItem.primaryVariant.author,
                         description = qItem.primaryVariant.description,
@@ -461,6 +527,9 @@ class RecommendationsViewModel(
             }
             if (outcome != null && outcome.addedCount > 0) {
                 reloadSnapshot()
+                _events.send(RecommendationSnackbarEvent.Message("+${outcome.addedCount}"))
+            } else if (outcome != null && outcome.failedSources.isNotEmpty()) {
+                _events.send(RecommendationSnackbarEvent.Message(outcome.failedSources.values.first()))
             }
         }
     }
@@ -474,6 +543,7 @@ class RecommendationsViewModel(
             _uiState.update { it.copy(enriching = false, lastEnrichOutcome = outcome) }
             if (outcome != null && outcome.enrichedCount > 0) {
                 reloadSnapshot()
+                _events.send(RecommendationSnackbarEvent.Message("+${outcome.enrichedCount}"))
             }
         }
     }
@@ -528,5 +598,13 @@ class RecommendationsViewModel(
         val hideCovers: Boolean,
         val summary: RecommendationProfileSummary,
         val tags: List<TagPreference>,
+    )
+
+    private data class FilterEnvTuple(
+        val poolCount: Int,
+        val contentPref: String,
+        val hideNsfw: Boolean,
+        val languages: Set<String>,
+        val hiddenSources: Set<String>,
     )
 }

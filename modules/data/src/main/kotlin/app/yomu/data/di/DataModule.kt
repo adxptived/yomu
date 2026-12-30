@@ -150,6 +150,20 @@ val dataModule = module {
             catalog.chaptersReadListeners += { event -> get<TrackerManager>().onChaptersRead(event.itemId) }
             // Retention and "download ahead" share the same event; they run off the caller's thread.
             catalog.chaptersReadListeners += { event -> get<DownloadRepository>().onChaptersReadAsync(event) }
+            catalog.onItemsObserved = { sourceId, items, initialized ->
+                val info = get<SourceManager>().infos.value.firstOrNull { it.id == sourceId }
+                if (info != null) {
+                    get<app.yomu.data.recommendations.CandidatePoolIngestor>().ingest(
+                        source = info,
+                        items = items,
+                        origin = if (initialized) {
+                            app.yomu.data.recommendations.CandidatePoolIngestor.ORIGIN_ENRICH
+                        } else {
+                            app.yomu.data.recommendations.CandidatePoolIngestor.ORIGIN_BROWSE
+                        },
+                    )
+                }
+            }
         }
     }
     single {

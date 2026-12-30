@@ -36,7 +36,7 @@ data class EligibilityResult(
 object EligibilityFilter {
 
     private val ADULT_TAG_TOKENS = setOf(
-        "nsfw", "18+", "adult", "hentai", "erotica", "smut", "pornographic",
+        "nsfw", "18+", "adult", "hentai", "erotica", "erotic", "erotico", "erótico", "smut", "pornographic",
         "хентай", "эротика", "для взрослых", "взрослое",
     )
 
@@ -47,7 +47,13 @@ object EligibilityFilter {
         if (variants.isEmpty()) return EligibilityResult(emptyList(), 0)
 
         val normalizedExcluded = buildExcludedAliasSet(policy.excludedTags)
-        val normalizedLangs = policy.allowedLanguages.map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotEmpty() }.toSet()
+        val rawLangs = policy.allowedLanguages.map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotEmpty() }.toSet()
+        // "*" / "all" / "multi" is SourceManager.ALL_LANGUAGES — treat as unrestricted instead of dropping every remote work!
+        val normalizedLangs = if (rawLangs.isEmpty() || rawLangs.any { it == "*" || it == "all" || it == "multi" }) {
+            emptySet()
+        } else {
+            rawLangs.map(::normalizeLanguageCode).toSet()
+        }
 
         // Track works with conflicting adult flags across variants (strict mode hides whole work).
         val nsfwWorkIdentities = if (policy.contentPreference == ContentPreference.SAFE || policy.hideNsfwInFeed) {
@@ -116,8 +122,12 @@ object EligibilityFilter {
                 }
             }
 
-            // Strict-mode untagged gating: require at least one meaningful genre/tag from card or book metadata.
-            if (policy.isStrictContentOrExclusionMode && v.meaningfulGenres.isEmpty()) {
+            // Strict-mode untagged gating: require at least one meaningful genre/tag from card, book metadata,
+            // or confirmed genre-section provenance.
+            if (policy.isStrictContentOrExclusionMode &&
+                v.meaningfulGenres.isEmpty() &&
+                v.fromSearchFilterTag.isNullOrBlank()
+            ) {
                 skippedUntagged++
                 continue
             }
@@ -176,18 +186,54 @@ object EligibilityFilter {
     }
 
     private fun hasAnyExcludedTag(v: EditionVariant, excludedAliases: Set<String>): Boolean {
-        if (v.genres.isEmpty()) return false
+        if (v.genres.isEmpty() && v.fromSearchFilterTag.isNullOrBlank()) return false
         for (raw in v.genres) {
-            for (part in raw.split(',', '/', '|')) {
+            val fullNorm = GenreMatcher.normalize(raw)
+            if (fullNorm.isNotEmpty() && fullNorm in excludedAliases) return true
+            for (part in GenreMatcher.splitRawTag(raw)) {
                 val norm = GenreMatcher.normalize(part)
                 if (norm.isNotEmpty() && norm in excludedAliases) return true
+                val canonical = GenreMatcher.findGenre(part)?.key
+                if (canonical != null && canonical in excludedAliases) return true
             }
+        }
+        v.fromSearchFilterTag?.let { weak ->
+            val norm = GenreMatcher.normalize(weak)
+            if (norm.isNotEmpty() && norm in excludedAliases) return true
+            val canonical = GenreMatcher.findGenre(weak)?.key
+            if (canonical != null && canonical in excludedAliases) return true
         }
         return false
     }
 
-    private fun matchesAnyLanguage(lang: String, allowed: Set<String>): Boolean {
-        if (lang == "all" || lang == "multi") return false // For lang=all, card language must be confirmed when filter is explicit.
-        return allowed.any { a -> lang == a || lang.startsWith("$a-") }
+    internal fun normalizeLanguageCode(raw: String): String {
+        val cleaned = raw.trim().lowercase(Locale.ROOT)
+        if (cleaned.isEmpty()) return ""
+        val primary = cleaned.substringBefore('-').substringBefore('_')
+        return LANGUAGE_ALIASES[cleaned] ?: LANGUAGE_ALIASES[primary] ?: primary
     }
+
+    private fun matchesAnyLanguage(lang: String, allowed: Set<String>): Boolean {
+        val norm = normalizeLanguageCode(lang)
+        if (norm.isEmpty() || norm == "all" || norm == "multi" || norm == "*") return false
+        return allowed.any { a -> norm == a || lang.startsWith("$a-") }
+    }
+
+    private val LANGUAGE_ALIASES = mapOf(
+        "eng" to "en", "english" to "en",
+        "rus" to "ru", "russian" to "ru", "русский" to "ru",
+        "ger" to "de", "deu" to "de", "german" to "de", "deutsch" to "de",
+        "fre" to "fr", "fra" to "fr", "french" to "fr", "français" to "fr",
+        "spa" to "es", "spanish" to "es", "español" to "es",
+        "ita" to "it", "italian" to "it", "italiano" to "it",
+        "por" to "pt", "portuguese" to "pt", "português" to "pt",
+        "jpn" to "ja", "japanese" to "ja", "日本語" to "ja",
+        "kor" to "ko", "korean" to "ko", "한국어" to "ko",
+        "zho" to "zh", "chi" to "zh", "chinese" to "zh", "中文" to "zh",
+        "pol" to "pl", "polish" to "pl",
+        "ukr" to "uk", "ukrainian" to "uk",
+        "tur" to "tr", "turkish" to "tr",
+        "ara" to "ar", "arabic" to "ar",
+        "nld" to "nl", "dut" to "nl", "dutch" to "nl",
+    )
 }

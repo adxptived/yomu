@@ -427,12 +427,12 @@ private fun StreamItemPage(
                         )
                     }
 
-                    if (variant.meaningfulGenres.isNotEmpty()) {
+                    if (item.mergedGenres.isNotEmpty()) {
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
                             verticalArrangement = Arrangement.spacedBy(Dimens.xxs),
                         ) {
-                            variant.meaningfulGenres.take(3).forEach { tag ->
+                            item.mergedGenres.take(4).forEach { tag ->
                                 Surface(
                                     shape = CircleShape,
                                     color = MaterialTheme.colorScheme.surfaceContainerHigh,

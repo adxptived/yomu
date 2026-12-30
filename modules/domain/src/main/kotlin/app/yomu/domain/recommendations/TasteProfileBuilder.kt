@@ -81,11 +81,7 @@ object TasteProfileBuilder {
             if (id in hiddenWorkIdentities) continue
             if (id in excludedFromAnalysisIdentities) continue
 
-            val canonicalGenres = work.genres
-                .flatMap { it.split(',', '/', '|') }
-                .map { canonicalizeTag(it) }
-                .filter { it.isNotEmpty() }
-                .distinct()
+            val canonicalGenres = GenreMatcher.extractCanonicalKeys(work.genres)
 
             // Exclude examples carrying a currently forbidden tag while the exclusion is active.
             if (excludedTags.isNotEmpty() && canonicalGenres.any { it in excludedTags }) {
@@ -201,7 +197,10 @@ object TasteProfileBuilder {
                     implicit += 0.10
                     sources.add(TasteSignalSource.LIBRARY_PLAN)
                 }
-                if (implicit > 0.0) {
+                if (work.isDropped && (activeDays > 0 || resetBoundaryMs == 0L)) {
+                    // Explicitly dropped works without a rating provide a mild negative preference signal.
+                    combinedWeight = -0.35
+                } else if (implicit > 0.0) {
                     combinedWeight = implicit.coerceAtMost(0.85)
                 }
             }
@@ -321,7 +320,7 @@ object TasteProfileBuilder {
         return 0
     }
 
-    internal fun computeTierWeights(
+    fun computeTierWeights(
         tiers: List<ProfileInputTier>,
         overrides: Map<Long, TierInfluence>,
     ): Map<Long, Double> {

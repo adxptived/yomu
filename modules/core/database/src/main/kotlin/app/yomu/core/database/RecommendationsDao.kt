@@ -238,6 +238,15 @@ interface RecommendationsDao {
     @Query("SELECT * FROM rec_candidate_pool WHERE workIdentity IN (:workIdentities)")
     suspend fun getCandidatesByIdentities(workIdentities: List<String>): List<RecCandidatePoolEntity>
 
+    @Query("SELECT * FROM rec_candidate_pool WHERE variantKey IN (:variantKeys)")
+    suspend fun getCandidatesByVariantKeys(variantKeys: List<String>): List<RecCandidatePoolEntity>
+
+    @Query("SELECT DISTINCT genresJson FROM rec_candidate_pool WHERE genresJson != '[]' AND genresJson != ''")
+    suspend fun getAllCandidateGenresJson(): List<String>
+
+    @Query("SELECT DISTINCT genres FROM catalog_items WHERE genres != ''")
+    suspend fun getAllCatalogItemGenres(): List<String>
+
     @Query("SELECT DISTINCT sourceId FROM rec_candidate_pool")
     suspend fun getCoveredSourceIds(): List<Long>
 
@@ -309,7 +318,8 @@ interface RecommendationsDao {
             "c.type, c.favorite, c.addedAt, c.lastUpdateAt, wr.score100, wr.tierId, wr.updatedAt AS ratingUpdatedAt " +
             "FROM catalog_items c LEFT JOIN work_ratings wr ON wr.catalogItemId = c.id " +
             "WHERE c.favorite = 1 OR wr.workKey IS NOT NULL OR c.id IN (" +
-            "SELECT DISTINCT catalogItemId FROM reading_sessions WHERE hidden = 0 AND catalogItemId IS NOT NULL)",
+            "SELECT DISTINCT catalogItemId FROM reading_sessions WHERE hidden = 0 AND catalogItemId IS NOT NULL" +
+            ") OR c.id IN (SELECT DISTINCT itemId FROM chapters WHERE read = 1)",
     )
     suspend fun getRelevantCatalogItemsWithRatings(): List<RecCatalogItemProjection>
 

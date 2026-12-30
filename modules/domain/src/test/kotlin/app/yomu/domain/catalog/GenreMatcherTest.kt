@@ -57,4 +57,40 @@ class GenreMatcherTest {
         assertFalse(GenreMatcher.matchesItem(emptyList(), listOf("fantasy")))
         assertTrue(GenreMatcher.matchesItem(emptyList(), emptyList()))
     }
+
+    @Test
+    fun detectiveAndMysteryDoNotCollideAcrossRussianAndEnglish() {
+        assertEquals("detective", GenreMatcher.findGenre("Detective")?.key)
+        assertEquals("detective", GenreMatcher.findGenre("Детектив")?.key)
+        assertEquals("mystery", GenreMatcher.findGenre("Mystery")?.key)
+        assertEquals("mystery", GenreMatcher.findGenre("Мистика")?.key)
+    }
+
+    @Test
+    fun splitsAndNormalizesCompoundCatalogSubjectsAcrossSources() {
+        val gutenberg = GenreMatcher.extractCanonicalKeys(
+            listOf("Crime -- Psychological aspects -- Fiction", "Detective and mystery stories"),
+        )
+        assertTrue("crime" in gutenberg, "Expected crime in $gutenberg")
+        assertTrue("psychological" in gutenberg, "Expected psychological in $gutenberg")
+        assertTrue("detective" in gutenberg, "Expected detective in $gutenberg")
+        assertTrue("mystery" in gutenberg, "Expected mystery in $gutenberg")
+
+        val librivox = GenreMatcher.extractCanonicalKeys(listOf("Crime & Mystery Fiction", "Action & Adventure Fiction"))
+        assertTrue("crime" in librivox)
+        assertTrue("mystery" in librivox)
+        assertTrue("action" in librivox)
+        assertTrue("adventure" in librivox)
+
+        val googleBooks = GenreMatcher.extractCanonicalKeys(listOf("Fiction / Mystery & Detective / General"))
+        assertEquals(listOf("mystery", "detective"), googleBooks)
+
+        // ES/FR/DE aliases and colon/dash separators unify cleanly; LCSH character noise is dropped.
+        assertEquals("adventure", GenreMatcher.findGenre("Aventura")?.key)
+        assertEquals("fantasy", GenreMatcher.findGenre("Fantasia")?.key)
+        assertEquals(listOf("classics"), GenreMatcher.extractCanonicalKeys(listOf("Literature - Classics", "Literature: Classics")))
+        val alice = GenreMatcher.extractCanonicalKeys(listOf("Alice (Fictitious character) -- Juvenile fiction", "Fantasy fiction"))
+        assertEquals(listOf("children", "fantasy"), alice)
+        assertEquals("Adaptation", GenreMatcher.displayName("adaptation", russian = false))
+    }
 }

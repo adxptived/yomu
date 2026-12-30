@@ -51,12 +51,24 @@ internal class LnPluginRuntime(
         val cover: String? = null,
         val author: String? = null,
         val summary: String? = null,
+        val genres: kotlinx.serialization.json.JsonElement? = null,
+        val genre: kotlinx.serialization.json.JsonElement? = null,
         val language: String? = null,
         val chapters: List<Chapter> = emptyList(),
         val links: List<BookLinkDto> = emptyList(),
         val audioFeed: String? = null,
         val audioStream: String? = null,
     ) {
+        private fun parseGenres(el: kotlinx.serialization.json.JsonElement?): List<String> = when (el) {
+            is kotlinx.serialization.json.JsonArray -> el.mapNotNull {
+                (it as? kotlinx.serialization.json.JsonPrimitive)?.content?.trim()?.takeIf { s -> s.isNotEmpty() }
+            }
+            is kotlinx.serialization.json.JsonPrimitive -> el.content.split(',', ';', '|')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+            else -> emptyList()
+        }
+
         fun item(url: String, baseUrl: String, sourceContent: SourceContent): SItem? {
             if (url.isBlank() || name.isBlank()) return null
             val resolvedLinks = buildList {
@@ -73,11 +85,13 @@ internal class LnPluginRuntime(
                     add(SBookLink(stream, MIME_AUDIO_STREAM))
                 }
             }
+            val parsedGenres = parseGenres(genres).ifEmpty { parseGenres(genre) }
             return SItem(
                 url = url,
                 title = name,
                 author = author,
                 description = summary,
+                genres = parsedGenres,
                 thumbnailUrl = normalizeImageUrl(cover, baseUrl),
                 type = sourceContent,
                 language = language,

@@ -41,6 +41,7 @@ object RecommendationScorer {
         candidateEmbeddings: Map<String, FloatArray> = emptyMap(),
         positiveExampleEmbeddings: Map<String, FloatArray> = emptyMap(),
         activeGenreFilter: String? = null,
+        preferredContentTypes: Set<String> = emptySet(),
     ): RecommendationFeedSnapshot {
         val coveredSourceIds = candidates
             .flatMap { it.variants }
@@ -63,6 +64,7 @@ object RecommendationScorer {
 
         val isColdStart = profile.isEmpty
         val hasHistoryOnly = !profile.hasExplicitSignals && profile.hasHistorySignals
+        val normalizedPreferredContent = preferredContentTypes.map { it.trim().uppercase(Locale.ROOT) }.toSet()
 
         // 1. Base scoring for all non-library candidates.
         val scoredBase = discoveryCandidates.map { candidate ->
@@ -72,16 +74,26 @@ object RecommendationScorer {
                 isColdStart = isColdStart,
                 bookmarked = candidate.workIdentity in bookmarkedWorkIdentities,
                 offlineMode = offlineMode,
+                nowMs = nowMs,
+                preferredContentTypes = normalizedPreferredContent,
             )
         }
 
-        // 2. Optional semantic rerank on top 45 + 15 diverse candidates with description.
-        val scoredWithSemantic = applySemanticRerank(
-            items = scoredBase,
-            profile = profile,
-            candidateEmbeddings = candidateEmbeddings,
-            positiveExampleEmbeddings = positiveExampleEmbeddings,
-        )
+        // 2. Semantic rerank: uses neural embeddings when available, or lightweight local lexical description
+        //    similarity across EN/RU descriptions so descriptions improve ranking out of the box.
+        val scoredWithSemantic = if (candidateEmbeddings.isNotEmpty() && positiveExampleEmbeddings.isNotEmpty()) {
+            applySemanticRerank(
+                items = scoredBase,
+                profile = profile,
+                candidateEmbeddings = candidateEmbeddings,
+                positiveExampleEmbeddings = positiveExampleEmbeddings,
+            )
+        } else {
+            applyLexicalDescriptionRerank(
+                items = scoredBase,
+                profile = profile,
+            )
+        }
 
         // 3. Apply 7-day impression cooldown (soft demotion so unseen items lead).
         val orderedPool = applyDiversityAndCooldown(
@@ -191,12 +203,23 @@ object RecommendationScorer {
         bookmarked: Boolean,
         offlineMode: Boolean,
         forceLibraryUnread: Boolean = false,
+        nowMs: Long = System.currentTimeMillis(),
+        preferredContentTypes: Set<String> = emptySet(),
     ): RecommendationItem {
         val isOfflineUnavailable = offlineMode &&
             candidate.primaryVariant.availability != EditionAvailability.ON_DEVICE
 
         if (isColdStart) {
-            val freshness = (candidate.primaryVariant.fetchedAtMs.coerceAtLeast(0L) % 1_000_000L) / 1_000_000.0
+            val ageDays = ((nowMs - candidate.primaryVariant.fetchedAtMs).coerceAtLeast(0L)) / (24.0 * 60.0 * 60.0 * 1000.0)
+            val recency = (1.0 / (1.0 + ageDays / 7.0)).coerceIn(0.0, 1.0)
+            val contentMatch = if (preferredContentTypes.isNotEmpty() && candidate.content.uppercase(Locale.ROOT) in preferredContentTypes) 0.14 else 0.0
+            val pinnedBoost = if (candidate.primaryVariant.isPinnedSource) 0.10 else 0.0
+            val qualityBoost =
+                (if (!candidate.primaryVariant.coverUrl.isNullOrBlank()) 0.06 else 0.0) +
+                    (if (!candidate.description.isNullOrBlank()) 0.05 else 0.0) +
+                    (if (candidate.mergedGenres.isNotEmpty()) 0.07 else 0.0) +
+                    (if (candidate.variants.size > 1) 0.04 else 0.0)
+            val coldScore = (0.40 + contentMatch + pinnedBoost + qualityBoost + recency * 0.12).coerceIn(0.0, 0.99)
             val reason = if (forceLibraryUnread) {
                 RecommendationReason(RecommendationReasonKind.LIBRARY_UNREAD, "library_unread")
             } else {
@@ -206,20 +229,18 @@ object RecommendationScorer {
                 workIdentity = candidate.workIdentity,
                 primaryVariant = candidate.primaryVariant,
                 variants = candidate.variants,
-                score = 0.5 + freshness * 0.1,
-                baseScore = 0.5 + freshness * 0.1,
+                score = coldScore,
+                baseScore = coldScore,
                 bucket = if (forceLibraryUnread) RecommendationBucket.LIBRARY_UNREAD else RecommendationBucket.NEUTRAL,
                 reasons = listOf(reason),
                 isBookmarked = bookmarked,
                 isAnchored = false,
                 isOfflineUnavailable = isOfflineUnavailable,
+                mergedGenres = candidate.mergedGenres,
             )
         }
 
-        val canonicalGenres = candidate.mergedGenres
-            .map { TasteProfileBuilder.canonicalizeTag(it) }
-            .filter { it.isNotEmpty() }
-            .distinct()
+        val canonicalGenres = GenreMatcher.extractCanonicalKeys(candidate.mergedGenres)
         val normAuthor = WorkIdentityResolver.normalizeAuthor(candidate.author)
         val fmt = candidate.content.uppercase(Locale.ROOT)
 
@@ -277,9 +298,13 @@ object RecommendationScorer {
         // 2. Similarity to positive works (genres, tag pairs, authors, anchors).
         var positiveScore = 0.0
         if (hasPositivePart) {
-            val genreSim = if (canonicalGenres.isNotEmpty()) {
-                val sum = canonicalGenres.sumOf { profile.genreWeights[it] ?: 0.0 }
-                (sum / canonicalGenres.size.coerceAtLeast(1).toDouble()).coerceIn(0.0, 1.0)
+            // Top-K matching avoids penalizing richly-tagged works (e.g. 8 tags where 3 match strongly).
+            val matchedWeights = canonicalGenres.mapNotNull { profile.genreWeights[it]?.takeIf { w -> w > 0.0 } }
+                .sortedDescending()
+            val genreSim = if (matchedWeights.isNotEmpty()) {
+                val topAvg = matchedWeights.take(3).average()
+                val multiMatchBonus = ((matchedWeights.size - 1) * 0.08).coerceAtMost(0.20)
+                (topAvg * 0.85 + multiMatchBonus).coerceIn(0.0, 1.0)
             } else {
                 0.0
             }
@@ -305,14 +330,16 @@ object RecommendationScorer {
                 0.0
             }
 
-            positiveScore = (genreSim * 0.65 + authorSim * 0.35 + pairBonus + anchorBoost).coerceIn(0.0, 1.0)
+            positiveScore = (max(genreSim, authorSim * 0.90) + genreSim * authorSim * 0.25 + pairBonus + anchorBoost).coerceIn(0.0, 1.0)
 
             if (authorSim >= 0.4 && bestMatchExample != null) {
                 reasons.add(
                     RecommendationReason(
                         kind = RecommendationReasonKind.SHARED_AUTHOR,
                         labelKey = "shared_author",
-                        detail = bestMatchExample.tierName ?: bestMatchExample.title,
+                        detail = candidate.author?.takeIf { it.isNotBlank() }
+                            ?: bestMatchExample.author?.takeIf { it.isNotBlank() }
+                            ?: bestMatchExample.title,
                         weight = authorSim * wPositive + 0.1,
                         referenceWorkIdentity = bestMatchExample.workIdentity,
                     ),
@@ -328,7 +355,11 @@ object RecommendationScorer {
                     RecommendationReason(
                         kind = kind,
                         labelKey = kind.name.lowercase(Locale.ROOT),
-                        detail = bestMatchExample.tierName ?: bestMatchExample.title,
+                        detail = if (kind == RecommendationReasonKind.TIER_MATCH) {
+                            bestMatchExample.tierName ?: bestMatchExample.title
+                        } else {
+                            bestMatchExample.title
+                        },
                         weight = positiveScore * wPositive,
                         referenceWorkIdentity = bestMatchExample.workIdentity,
                     ),
@@ -401,8 +432,77 @@ object RecommendationScorer {
             isBookmarked = bookmarked,
             isAnchored = candidate.workIdentity in profile.anchoredWorks,
             isOfflineUnavailable = isOfflineUnavailable,
+            mergedGenres = candidate.mergedGenres,
         )
     }
+
+    /** Lightweight built-in lexical TF-IDF description rerank (EN/RU) when no neural embedder pack is installed. */
+    private fun applyLexicalDescriptionRerank(
+        items: List<RecommendationItem>,
+        profile: TasteProfile,
+    ): List<RecommendationItem> {
+        val positiveTokens = profile.positiveExamples
+            .mapNotNull { ex -> ex.description?.takeIf { it.length >= 24 }?.let { tokenizeForSimilarity(it) } }
+            .filter { it.size >= 4 }
+        if (positiveTokens.isEmpty() || items.isEmpty()) return items
+
+        val sortedByBase = items.sortedByDescending { it.baseScore }
+        val withDesc = sortedByBase.filter { !it.primaryVariant.description.isNullOrBlank() }
+        val eligibleIds = withDesc.take(SEMANTIC_TOP_BY_RULES).mapTo(HashSet()) { it.workIdentity }
+        val seenSources = withDesc.take(SEMANTIC_TOP_BY_RULES).mapTo(HashSet()) { it.primaryVariant.sourceId }
+        withDesc.asSequence()
+            .filter { it.workIdentity !in eligibleIds }
+            .sortedByDescending { if (it.primaryVariant.sourceId !in seenSources) 1 else 0 }
+            .take(SEMANTIC_DIVERSE_EXTRA)
+            .forEach { eligibleIds.add(it.workIdentity) }
+
+        return items.map { item ->
+            if (item.workIdentity !in eligibleIds) return@map item
+            val desc = item.primaryVariant.description ?: return@map item
+            val candTokens = tokenizeForSimilarity(desc)
+            if (candTokens.size < 4) return@map item
+            var bestSim = 0.0
+            for (exTokens in positiveTokens) {
+                val overlap = candTokens.count { it in exTokens }
+                if (overlap < 2) continue
+                val sim = overlap.toDouble() / sqrt(candTokens.size.toDouble() * exTokens.size.toDouble())
+                if (sim > bestSim) bestSim = sim
+            }
+            if (bestSim < 0.12) return@map item
+            val scaled = (bestSim * 2.2).coerceIn(0.0, 1.0)
+            val blended = (0.82 * item.baseScore + 0.18 * scaled).coerceIn(0.0, 1.0)
+            val updatedReasons = if (scaled >= 0.50 && item.reasons.size < 2) {
+                item.reasons + RecommendationReason(
+                    kind = RecommendationReasonKind.SEMANTIC_DESCRIPTION,
+                    labelKey = "semantic_description",
+                    weight = 0.18 * scaled,
+                )
+            } else {
+                item.reasons
+            }
+            item.copy(score = blended, semanticScore = scaled, reasons = updatedReasons.take(2))
+        }
+    }
+
+    private fun tokenizeForSimilarity(text: String): Set<String> {
+        val out = HashSet<String>()
+        for (match in LEXICAL_WORD_REGEX.findAll(text.lowercase(Locale.ROOT))) {
+            val w = match.value.replace('ё', 'е')
+            if (w.length >= 4 && w !in LEXICAL_STOPWORDS) {
+                // Lightweight stem prefix (6 chars) bridges Russian/English inflections without external libs.
+                out.add(if (w.length > 6) w.substring(0, 6) else w)
+            }
+        }
+        return out
+    }
+
+    private val LEXICAL_WORD_REGEX = Regex("[\\p{L}]{4,}")
+    private val LEXICAL_STOPWORDS = setOf(
+        "that", "this", "with", "from", "have", "they", "their", "about", "into", "when", "where", "which", "while",
+        "story", "book", "novel", "manga", "world", "life", "after", "before", "been", "were", "will", "would", "could",
+        "чтобы", "который", "которая", "которое", "которые", "после", "перед", "этого", "этой", "этом", "будет", "были",
+        "было", "своей", "своих", "жизнь", "история", "книга", "манга", "мир", "мира", "когда", "через", "очень", "только",
+    )
 
     private fun applySemanticRerank(
         items: List<RecommendationItem>,
@@ -581,7 +681,7 @@ object RecommendationScorer {
             val topGenres = topPositive.genres.toSet()
             val similarItems = remaining.filter { item ->
                 item.workIdentity !in usedIdentities &&
-                    item.primaryVariant.meaningfulGenres.any { TasteProfileBuilder.canonicalizeTag(it) in topGenres }
+                    item.mergedGenres.any { TasteProfileBuilder.canonicalizeTag(it) in topGenres }
             }.take(10)
             if (similarItems.size >= 3) {
                 similarItems.forEach { usedIdentities.add(it.workIdentity) }
@@ -605,7 +705,7 @@ object RecommendationScorer {
             val genreSet = topGenreKeys.toSet()
             val comboItems = remaining.filter { item ->
                 item.workIdentity !in usedIdentities &&
-                    item.primaryVariant.meaningfulGenres.any { TasteProfileBuilder.canonicalizeTag(it) in genreSet }
+                    item.mergedGenres.any { TasteProfileBuilder.canonicalizeTag(it) in genreSet }
             }.take(10)
             if (comboItems.size >= 3) {
                 comboItems.forEach { usedIdentities.add(it.workIdentity) }
