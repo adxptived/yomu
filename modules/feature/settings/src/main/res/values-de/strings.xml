@@ -1123,4 +1123,16 @@
     <string name="set_rec_tier_neutral">Neutral</string>
     <string name="set_rec_tier_dislike">Gefällt mir nicht</string>
     <string name="set_rec_tier_ignore">Ignorieren</string>
+    <string name="set_rec_like_genre">Gefällt mir</string>
+    <string name="set_rec_exclude_genre">Ausschließen</string>
+    <string name="set_rec_tier_hint">Yomu empfiehlt häufiger Titel wie die, die dir gefallen. Leere Stufen haben keinen Einfluss.</string>
+    <string name="set_rec_tier_by_position">Nach Position</string>
+    <string name="set_rec_tier_manual">Manuell</string>
+    <string name="set_rec_tier_restore">Standard</string>
+    <string name="set_cover_badge">Cover-Abzeichen</string>
+    <string name="set_badge_icon">Typ-Symbol</string>
+    <string name="set_badge_type">Typ als Text</string>
+    <string name="set_badge_format">Dateiformat als Text</string>
+    <string name="set_badge_both">Typ-Symbol und Dateiformat</string>
+    <string name="set_badge_none">Aus</string>
 </resources>

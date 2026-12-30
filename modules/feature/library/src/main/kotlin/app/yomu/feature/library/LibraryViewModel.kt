@@ -474,6 +474,7 @@ class LibraryViewModel(
     val sort = settings.librarySort.stateIn(viewModelScope)
     val ascending = settings.libraryAscending.stateIn(viewModelScope)
     val grid = settings.libraryGrid.stateIn(viewModelScope)
+    val coverBadge = settings.libraryCoverBadge.stateIn(viewModelScope)
     val columns = settings.gridColumns.stateIn(viewModelScope)
     /** The long-press wheel: drag to an action and lift (a game wheel), or tap an action. */
     val radialDrag = settings.radialDrag.stateIn(viewModelScope)

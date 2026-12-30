@@ -86,6 +86,7 @@ import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.common.Files
 import app.yomu.core.common.TimeFormat
+import app.yomu.core.datastore.LibraryCoverBadge
 import app.yomu.core.datastore.Pref
 import app.yomu.core.datastore.SecretPref
 import app.yomu.core.datastore.SecretState
@@ -840,6 +841,13 @@ internal fun ColumnScope.LibrarySection(vm: SettingsViewModel) {
         SwitchPref(vm, s.libraryGrid, R.string.set_grid)
         val auto = stringResource(R.string.set_auto)
         IntSliderPref(vm, s.gridColumns, R.string.set_columns, 0..6, label = { if (it == 0) auto else it.toString() })
+        ChoicePref(vm, s.libraryCoverBadge, R.string.set_cover_badge, listOf(
+            LibraryCoverBadge.ICON to stringResource(R.string.set_badge_icon),
+            LibraryCoverBadge.TYPE to stringResource(R.string.set_badge_type),
+            LibraryCoverBadge.FORMAT to stringResource(R.string.set_badge_format),
+            LibraryCoverBadge.ICON_FORMAT to stringResource(R.string.set_badge_both),
+            LibraryCoverBadge.NONE to stringResource(R.string.set_badge_none),
+        ))
         SwitchPref(vm, s.showContinueReading, R.string.set_show_continue)
         // The row itself can be hidden or moved from the library; this is the way back.
         SwitchPref(vm, s.libraryShelfHidden, R.string.set_catalog_shelf, R.string.set_catalog_shelf_sum, inverted = true)

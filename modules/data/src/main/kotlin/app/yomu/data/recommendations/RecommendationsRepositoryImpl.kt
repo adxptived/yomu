@@ -811,11 +811,15 @@ class RecommendationsRepositoryImpl(
         }
     }
 
-    override suspend fun setTierInfluence(tierId: Long, influence: TierInfluence) {
+    override suspend fun setTierInfluence(tierId: Long, influence: TierInfluence?) {
         val now = System.currentTimeMillis()
         db.withTransaction {
             val current = dao.getProfileState() ?: RecProfileStateEntity()
-            dao.upsertTierWeight(RecTierWeightEntity(tierId, influence.name, now))
+            if (influence == null) {
+                dao.deleteTierWeight(tierId)
+            } else {
+                dao.upsertTierWeight(RecTierWeightEntity(tierId, influence.name, now))
+            }
             dao.upsertProfileState(current.copy(generation = current.generation + 1L))
         }
     }

@@ -91,7 +91,8 @@ interface RecommendationsRepository {
     suspend fun setAnchor(workIdentity: String, anchored: Boolean)
     suspend fun excludeWorkFromAnalysis(workIdentity: String, title: String)
     suspend fun restoreWorkToAnalysis(workIdentity: String)
-    suspend fun setTierInfluence(tierId: Long, influence: TierInfluence)
+    /** A null influence restores the automatic weight for this tier only. */
+    suspend fun setTierInfluence(tierId: Long, influence: TierInfluence?)
     suspend fun selectManualEdition(workIdentity: String, variantKey: String)
     suspend fun recordImpression(workIdentity: String, nowMs: Long = System.currentTimeMillis())
     suspend fun markOnboardingCompleted()

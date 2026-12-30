@@ -139,7 +139,7 @@ import app.yomu.core.ui.components.rememberCoverColor
 import app.yomu.core.ui.components.rememberHaptic
 import app.yomu.core.ui.components.rememberRadialWheelController
 import app.yomu.core.ui.components.animateMotionFloat
-import app.yomu.core.ui.components.sharedCover
+import app.yomu.feature.translator.TitleActions
 import app.yomu.core.ui.components.topLevelContentInsets
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.data.translation.BookTranslator
@@ -505,9 +505,8 @@ private fun BookDetailsContent(
                             ) {
                                 CoverImage(
                                     cover, current.title,
-                                    Modifier.width(coverWidth).clearAndSetSemantics {}
-                                        .then(if (inPane) Modifier else Modifier.sharedCover("book-${current.id}"))
-                                        .then(if (poster) Modifier.clip(MaterialTheme.shapes.extraLarge) else Modifier),
+                                    Modifier.width(coverWidth).clearAndSetSemantics {},
+                                    shape = coverShape,
                                     adaptiveAspect = true,
                                     minAspect = 2f / 3f,
                                     maxAspect = 16f / 10f,
@@ -1216,19 +1215,14 @@ private fun BookHeaderText(book: Book) {
     val copiedMsg = stringResource(CoreR.string.copied)
     val copyLabel = stringResource(CoreR.string.copy)
     Column(verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
-        Text(
-            book.title,
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.combinedClickable(
-                onClick = {},
-                onLongClick = {
-                    haptic.perform()
-                    app.yomu.core.ui.components.copyText(context, book.title, book.title)
-                },
-                onLongClickLabel = copyLabel,
-            ),
-        )
+        TitleActions(book.title) { actions ->
+            Text(
+                book.title,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold,
+                modifier = actions,
+            )
+        }
         if (book.authors.isNotEmpty()) {
             Text(
                 book.authorsText,

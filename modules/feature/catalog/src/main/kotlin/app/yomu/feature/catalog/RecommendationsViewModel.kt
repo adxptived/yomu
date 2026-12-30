@@ -21,6 +21,7 @@ import app.yomu.domain.recommendations.TagPreferenceState
 import app.yomu.source.SItem
 import app.yomu.source.SourceContent
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -75,7 +76,8 @@ data class RecommendationsUiState(
     val showFirstRunOnboarding: Boolean
         get() = !loading && enabled && !incognito &&
             !profileSummary.onboardingCompleted &&
-            (snapshot?.hasProfileSignals != true) &&
+            snapshot?.hasProfileSignals == false &&
+            profileSummary.anchoredWorksCount == 0 &&
             profileSummary.likedCount == 0
 
     val showProfileHintBanner: Boolean
@@ -130,6 +132,7 @@ class RecommendationsViewModel(
                 ConfigTuple(enabled, incognito, hideCovers, summary, tags)
             }.distinctUntilChanged().collect { cfg ->
                 if (cfg.incognito || !cfg.enabled) {
+                    reloadJob?.cancel()
                     expandJob?.cancel()
                     enrichJob?.cancel()
                 }
@@ -150,7 +153,7 @@ class RecommendationsViewModel(
                 if (cfg.enabled && !cfg.incognito) {
                     reloadSnapshot()
                 } else {
-                    _uiState.update { it.copy(loading = false, snapshot = null, streamQueue = emptyList()) }
+                    _uiState.update { it.copy(loading = false, refreshing = false, snapshot = null, streamQueue = emptyList()) }
                 }
             }
         }
@@ -227,7 +230,15 @@ class RecommendationsViewModel(
                 }
             }
 
-            val pickerEntries = runCatching { repo.getSourcePickerEntries() }.getOrDefault(emptyList())
+            // A profile edit can invalidate the query twice. Never publish a cancelled
+            // refresh as an empty feed or tear down the list while a retry is pending.
+            ensureActive()
+            if (snapshot == null) {
+                _uiState.update { it.copy(loading = false, refreshing = false) }
+                return@launch
+            }
+            val pickerEntries = runCatching { repo.getSourcePickerEntries() }.getOrDefault(current.sourcePickerEntries)
+            ensureActive()
             val formats = pickerEntries
                 .filter { !it.isLocalLibrary }
                 .mapNotNull { runCatching { SourceContent.valueOf(it.content) }.getOrNull() }
@@ -258,7 +269,7 @@ class RecommendationsViewModel(
                     streamQueue = if (keepStreamQueue && it.streamQueue.isNotEmpty()) {
                         it.streamQueue
                     } else {
-                        snapshot?.streamQueue.orEmpty()
+                        snapshot.streamQueue
                     },
                 )
             }

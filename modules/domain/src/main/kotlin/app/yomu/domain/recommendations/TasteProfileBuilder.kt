@@ -18,7 +18,13 @@ object TasteProfileBuilder {
     const val RECENT_WINDOW_MS: Long = 14L * 24L * 60L * 60L * 1000L
     const val AUDIO_MIN_ACTIVE_DAY_MS: Long = 5L * 60L * 1000L
 
-    private val DEFAULT_TIER_WEIGHTS = listOf(1.0, 0.7, 0.3, 0.0, -0.6)
+    private val standardTiers = linkedMapOf(
+        "S" to TierInfluence.STRONGLY_LIKE,
+        "A" to TierInfluence.LIKE,
+        "B" to TierInfluence.SLIGHTLY_LIKE,
+        "C" to TierInfluence.NEUTRAL,
+        "D" to TierInfluence.DISLIKE,
+    )
 
     fun build(
         generation: Long,
@@ -45,7 +51,7 @@ object TasteProfileBuilder {
             .map { canonicalizeTag(it.tagKey) }
             .toSet()
 
-        val tierWeightById = computeTierWeights(tiers, tierOverrides)
+        val tierPreferences = resolveTierPreferences(tiers, tierOverrides)
         val tierNameById = tiers.associate { it.id to it.name }
 
         // 1. Aggregate reading & audio sessions per work within 180d window, honoring resetBoundary & disabledIntervals.
@@ -127,7 +133,7 @@ object TasteProfileBuilder {
 
             val tierOverride = work.tierId?.let { tierOverrides[it] }
             val tierContribution = if (work.tierId != null && tierChangedSinceReset && tierOverride?.ignored != true) {
-                tierWeightById[work.tierId]
+                tierPreferences[work.tierId]?.weight
             } else {
                 null
             }
@@ -320,27 +326,36 @@ object TasteProfileBuilder {
         return 0
     }
 
+    /** Custom lists can use continuous weights that have no equivalent in the picker. */
+    data class TierPreference(
+        val influence: TierInfluence?,
+        val manual: Boolean,
+        private val positionWeight: Double,
+    ) {
+        val weight: Double get() = influence?.weight ?: positionWeight
+    }
+
     fun computeTierWeights(
         tiers: List<ProfileInputTier>,
         overrides: Map<Long, TierInfluence>,
-    ): Map<Long, Double> {
-        if (tiers.isEmpty()) return emptyMap()
-        val ordered = tiers.sortedBy { it.position }
-        val isStandardFive = ordered.size == 5 &&
-            ordered.map { it.name.trim().uppercase(Locale.ROOT) } == listOf("S", "A", "B", "C", "D")
+    ): Map<Long, Double> = resolveTierPreferences(tiers, overrides).mapValues { it.value.weight }
 
-        return ordered.mapIndexed { idx, tier ->
-            val override = overrides[tier.id]
-            val weight = when {
-                override != null -> override.weight
-                isStandardFive -> DEFAULT_TIER_WEIGHTS[idx]
-                ordered.size == 1 -> 0.0 // Single custom tier is neutral until configured.
-                else -> {
-                    val step = 0.8 / (ordered.size - 1).coerceAtLeast(1)
-                    (0.8 - idx * step).coerceIn(0.0, 0.8)
-                }
+    fun resolveTierPreferences(
+        tiers: List<ProfileInputTier>,
+        overrides: Map<Long, TierInfluence>,
+    ): Map<Long, TierPreference> {
+        val ordered = tiers.sortedBy { it.position }
+        val names = ordered.map { it.name.trim().uppercase(Locale.ROOT) }
+        val standard = names == standardTiers.keys.toList()
+        val step = if (ordered.size > 1) 0.8 / (ordered.size - 1) else 0.0
+        return ordered.mapIndexed { index, tier ->
+            val manual = overrides[tier.id]
+            val default = when {
+                standard -> standardTiers.getValue(names[index])
+                ordered.size == 1 -> TierInfluence.NEUTRAL
+                else -> null
             }
-            tier.id to weight
+            tier.id to TierPreference(manual ?: default, manual != null, (0.8 - index * step).coerceIn(0.0, 0.8))
         }.toMap()
     }
 

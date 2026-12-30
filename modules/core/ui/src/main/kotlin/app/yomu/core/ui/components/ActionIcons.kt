@@ -319,6 +319,48 @@ object ActionIcons {
             lineTo(10f, 6f)
         }
     }
+
+    /** A manga page split by diagonal panel gutters — reads clearly at 13–24 dp. */
+    val Manga by lazy {
+        outline("Manga") {
+            moveTo(6.5f, 3f)
+            lineTo(17.5f, 3f)
+            quadTo(20f, 3f, 20f, 5.5f)
+            lineTo(20f, 18.5f)
+            quadTo(20f, 21f, 17.5f, 21f)
+            lineTo(6.5f, 21f)
+            quadTo(4f, 21f, 4f, 18.5f)
+            lineTo(4f, 5.5f)
+            quadTo(4f, 3f, 6.5f, 3f)
+            close()
+            moveTo(4f, 11.5f)
+            lineTo(20f, 8.5f)
+            moveTo(12.5f, 10f)
+            lineTo(10.5f, 21f)
+        }
+    }
+
+    /** A closed book with a rounded spine and bookmark ribbon — reads clearly at 13–24 dp. */
+    val Book by lazy {
+        outline("Book") {
+            moveTo(5.5f, 18.75f)
+            quadTo(5.5f, 16.5f, 7.75f, 16.5f)
+            lineTo(18.5f, 16.5f)
+            lineTo(18.5f, 3f)
+            lineTo(7.75f, 3f)
+            quadTo(5.5f, 3f, 5.5f, 5.25f)
+            close()
+            moveTo(5.5f, 18.75f)
+            quadTo(5.5f, 21f, 7.75f, 21f)
+            lineTo(18.5f, 21f)
+            lineTo(18.5f, 16.5f)
+            moveTo(10.8f, 3f)
+            lineTo(10.8f, 10f)
+            lineTo(13f, 8.4f)
+            lineTo(15.2f, 10f)
+            lineTo(15.2f, 3f)
+        }
+    }
 }
 
 private fun PathBuilder.circle(x: Float, y: Float, r: Float) {

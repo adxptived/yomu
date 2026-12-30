@@ -85,7 +85,6 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Flag
-import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.CreateNewFolder
@@ -182,6 +181,11 @@ import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
 import app.yomu.core.common.TimeFormat
 import app.yomu.core.ui.R as CoreR
+import app.yomu.core.datastore.LibraryCoverBadge
+import app.yomu.core.ui.components.CoverBadge
+import app.yomu.domain.model.AudiobookManifest
+import app.yomu.domain.model.BookFormat
+import app.yomu.domain.model.ContentType
 import app.yomu.core.ui.components.BookGridItem
 import app.yomu.core.ui.components.BookListItem
 import app.yomu.core.ui.components.CancelableSearchField
@@ -252,7 +256,6 @@ import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.components.radialHost
 import app.yomu.core.ui.components.rememberHaptic
 import app.yomu.core.ui.components.rememberRadialWheelController
-import app.yomu.core.ui.components.sharedCover
 import app.yomu.core.ui.components.tabState
 import app.yomu.core.ui.components.topLevelContentInsets
 import app.yomu.core.ui.components.yomuCardBorder
@@ -359,6 +362,7 @@ fun LibraryScreen(
     val shelves by viewModel.shelves.collectAsStateWithLifecycle()
     val search by viewModel.searchText.collectAsStateWithLifecycle()
     val grid by viewModel.grid.collectAsStateWithLifecycle()
+    val badgeMode by viewModel.coverBadge.collectAsStateWithLifecycle()
     val columns by viewModel.columns.collectAsStateWithLifecycle()
     val showContinue by viewModel.showContinue.collectAsStateWithLifecycle()
     val unified by viewModel.unified.collectAsStateWithLifecycle()
@@ -1094,6 +1098,7 @@ fun LibraryScreen(
                             }
                             else -> {
                                 LibraryGrid(
+                                    badgeMode,
                                     gridState = gridState,
                                     listState = listState,
                                     books = items,
@@ -1113,6 +1118,7 @@ fun LibraryScreen(
                                     header = {
                                         if (continueRow) {
                                             ContinueReading(
+                                                badgeMode,
                                                 items = continueItems,
                                                 positions = continuePositions,
                                                 onOpenBook = onOpenBook,
@@ -1123,6 +1129,7 @@ fun LibraryScreen(
                                         }
                                         if (shelf) {
                                             OnlineShelf(
+                                                badgeMode,
                                                 onlineShown, onlineTotal, onOpenTitle, onLongPress = { openOnlineWheel(it) }, onShowAll = { onlineTab = true },
                                                 below = false,
                                                 onHide = { viewModel.setShelfHidden(true); viewModel.message(R.string.library_shelf_hidden) },
@@ -1134,6 +1141,7 @@ fun LibraryScreen(
                                     footer = {
                                         if (shelfBottom) {
                                             OnlineShelf(
+                                                badgeMode,
                                                 onlineShown, onlineTotal, onOpenTitle, onLongPress = { openOnlineWheel(it) }, onShowAll = { onlineTab = true },
                                                 below = true,
                                                 onHide = { viewModel.setShelfHidden(true); viewModel.message(R.string.library_shelf_hidden) },
@@ -1589,10 +1597,57 @@ private fun LibrarySearchTools(
     }
 }
 
+@Composable
+private fun Book.coverBadge(mode: LibraryCoverBadge): CoverBadge? {
+    if (mode == LibraryCoverBadge.NONE || format == BookFormat.UNKNOWN) return null
+    val group = when (engine) {
+        EngineType.AUDIO -> FormatGroup.AUDIO
+        EngineType.MANGA -> FormatGroup.COMICS
+        EngineType.PDF, EngineType.TEXT -> FormatGroup.BOOKS
+    }
+    val type = when (engine) {
+        EngineType.AUDIO -> stringResource(R.string.badge_audio)
+        EngineType.MANGA -> stringResource(R.string.badge_manga)
+        EngineType.PDF, EngineType.TEXT -> stringResource(R.string.badge_book)
+    }
+    val file = when {
+        mode != LibraryCoverBadge.FORMAT && mode != LibraryCoverBadge.ICON_FORMAT -> null
+        format == BookFormat.FOLDER -> stringResource(R.string.badge_folder)
+        else -> remember(uri, format) { fileLabel() }
+    }
+    return mode.badge(group, type, file)
+}
+
+// A provider may supply an opaque document ID. Only trust suffixes recognised by the importer.
+internal fun Book.fileLabel(): String {
+    val suffix = uri.substringBefore('?').substringBefore('#').substringAfterLast('/').substringAfterLast('.', "").lowercase()
+    return if (suffix in format.extensions && suffix != AudiobookManifest.EXTENSION) suffix.uppercase() else format.name
+}
+
+@Composable
+private fun CatalogEntry.coverBadge(mode: LibraryCoverBadge): CoverBadge? {
+    if (mode == LibraryCoverBadge.NONE || mode == LibraryCoverBadge.FORMAT) return null
+    val typeLabel = when (type) {
+        ContentType.MANGA -> R.string.badge_manga
+        ContentType.NOVEL -> R.string.badge_novel
+        ContentType.BOOK -> R.string.badge_book
+        ContentType.AUDIO -> R.string.badge_audio
+    }
+    return mode.badge(type.formatGroup(), stringResource(typeLabel), null)
+}
+
+private fun LibraryCoverBadge.badge(group: FormatGroup, type: String, file: String?): CoverBadge? = when (this) {
+    LibraryCoverBadge.ICON -> CoverBadge(group.formatIcon(), null, type)
+    LibraryCoverBadge.TYPE -> CoverBadge(null, type, type)
+    LibraryCoverBadge.FORMAT -> file?.let { CoverBadge(null, it, it) }
+    LibraryCoverBadge.ICON_FORMAT -> CoverBadge(group.formatIcon(), file, listOfNotNull(type, file).joinToString(", "))
+    LibraryCoverBadge.NONE -> null
+}
+
 private fun FormatGroup.formatIcon(): ImageVector = when (this) {
-    FormatGroup.BOOKS -> Icons.Outlined.AutoStories
+    FormatGroup.BOOKS -> ActionIcons.Book
     FormatGroup.PDF -> Icons.Outlined.PictureAsPdf
-    FormatGroup.COMICS -> Icons.Outlined.PhotoLibrary
+    FormatGroup.COMICS -> ActionIcons.Manga
     FormatGroup.AUDIO -> Icons.Filled.Headphones
     FormatGroup.ONLINE -> Icons.Outlined.Public
 }
@@ -1862,6 +1917,7 @@ private fun ActiveFilters(filter: LibraryFilter, types: Set<FormatGroup>, viewMo
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ContinueReading(
+    badgeMode: LibraryCoverBadge,
     items: List<ContinueItem>,
     positions: Map<Long, Locator>,
     onOpenBook: (Book) -> Unit,
@@ -1982,6 +2038,7 @@ private fun ContinueReading(
                     when (item) {
                         is ContinueItem.BookItem -> BookGridItem(
                             title = item.book.title,
+                            coverBadge = item.book.coverBadge(badgeMode),
                             subtitle = "${(item.book.progress * 100).toInt()}%",
                             cover = rememberCoverFile(item.book.coverPath),
                             progress = item.book.progress,
@@ -1991,6 +2048,7 @@ private fun ContinueReading(
                         )
                         is ContinueItem.OnlineItem -> BookGridItem(
                             title = item.entry.title,
+                            coverBadge = item.entry.coverBadge(badgeMode),
                             subtitle = stringResource(R.string.library_unread_short, item.entry.unread),
                             cover = item.entry.coverUrl,
                             progress = item.entry.readFraction(),
@@ -2018,6 +2076,7 @@ internal fun continuePlace(book: Book, locator: Locator): String {
 /** A row of the online titles in "All" ("From the catalog · 12 · All →"), hideable and movable from its own menu. */
 @Composable
 private fun OnlineShelf(
+    badgeMode: LibraryCoverBadge,
     entries: List<CatalogEntry>,
     count: Int,
     onOpen: (Long) -> Unit,
@@ -2058,7 +2117,7 @@ private fun OnlineShelf(
         )
         LazyRow(contentPadding = PaddingValues(horizontal = Dimens.s), horizontalArrangement = Arrangement.spacedBy(Dimens.xs)) {
             items(entries.take(SHELF_MAX), key = { LibraryProjectionKey.Online(it.id).key }) { e ->
-                OnlineTile(e, motionItem().width(Dimens.coverWidth), onOpen, onLongPress)
+                OnlineTile(badgeMode, e, motionItem().width(Dimens.coverWidth), onOpen, onLongPress)
             }
         }
     }
@@ -2066,6 +2125,7 @@ private fun OnlineShelf(
 
 @Composable
 private fun OnlineTile(
+    badgeMode: LibraryCoverBadge,
     e: CatalogEntry,
     modifier: Modifier,
     onOpen: (Long) -> Unit,
@@ -2075,9 +2135,9 @@ private fun OnlineTile(
 ) {
     BookGridItem(
         title = e.title,
+        coverBadge = e.coverBadge(badgeMode),
         subtitle = e.author,
         cover = e.coverUrl,
-        coverModifier = Modifier.sharedCover("title-${e.id}"),
         progress = e.readFraction().takeIf { e.lastReadAt > 0 } ?: 0f,
         finished = e.readingState == ReadingStatus.FINISHED,
         badge = if (e.readingState != ReadingStatus.FINISHED && e.unread > 0) e.unread.toString() else null,
@@ -2220,6 +2280,7 @@ private fun BookListPlaceholder() {
 /** Books (paged) after the [header] and the online titles of the tab, as a grid or a list. */
 @Composable
 private fun LibraryGrid(
+    badgeMode: LibraryCoverBadge,
     gridState: LazyGridState,
     listState: LazyListState,
     books: LazyPagingItems<Book>,
@@ -2297,6 +2358,7 @@ private fun LibraryGrid(
                     items(onlineTiles.size, key = { onlineTiles.getOrNull(it)?.let { e -> LibraryProjectionKey.Online(e.id).key } ?: "empty-online-$it" }, contentType = { "online" }) { i ->
                         val item = onlineTiles.getOrNull(i) ?: return@items
                         OnlineTile(
+                            badgeMode,
                             item, motionItem(), onOpenTitle, onOnlineLongPress,
                             selected = selectionMode && item.id in onlineSelection,
                             selectionMode = selectionMode,
@@ -2325,12 +2387,11 @@ private fun LibraryGrid(
                         subtitle = book.authorsText,
                         cover = rememberCoverFile(book.coverPath),
                         progress = book.progress,
-                        badge = book.format.name.takeIf { it != "EPUB" },
+                        coverBadge = book.coverBadge(badgeMode),
                         selected = book.id in selection,
                         selectionMode = selectionMode,
                         highlighted = book.id == highlightBookId,
                         finished = book.status == ReadingStatus.FINISHED,
-                        coverModifier = Modifier.sharedCover("book-${book.id}"),
                         onClick = { onClick(book) },
                         onLongClick = { onLongClick(book) },
                         onInfoClick = { onInfoClick(book) },
@@ -2367,7 +2428,6 @@ private fun LibraryGrid(
                             title = e.title,
                             subtitle = e.author,
                             cover = e.coverUrl,
-                            coverModifier = Modifier.sharedCover("title-${e.id}"),
                             progress = e.readFraction().takeIf { e.lastReadAt > 0 } ?: 0f,
                             meta = e.personal.status?.let { stringResource(it.label()) }
                                 ?: if (e.unread > 0) pluralStringResource(R.plurals.library_unread_chapters, e.unread, e.unread) else null,
@@ -2420,7 +2480,6 @@ private fun LibraryGrid(
                             selected = book.id in selection,
                             selectionMode = selectionMode,
                             highlighted = book.id == highlightBookId,
-                            coverModifier = Modifier.sharedCover("book-${book.id}"),
                             onClick = { onClick(book) },
                             onLongClick = { onLongClick(book) },
                             onInfoClick = { onInfoClick(book) },

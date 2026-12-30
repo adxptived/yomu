@@ -851,13 +851,14 @@ fun PreferenceSlider(
     icon: ImageVector? = null,
     summary: String? = null,
 ) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s)) {
+    val settingsStyle = LocalSettingsStyle.current
+    Column(Modifier.fillMaxWidth().padding(horizontal = if (settingsStyle) Dimens.m else Dimens.l, vertical = Dimens.s)) {
         // The thumb follows the finger in local state; the setting is written once, when the finger lifts. Writing on
         // every frame used to hit DataStore and re-layout the reader for each movement.
         var local by remember(value) { androidx.compose.runtime.mutableFloatStateOf(value) }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.l)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (settingsStyle) Dimens.m else Dimens.l)) {
             if (icon != null) PrefIcon(icon)
-            Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Text(title, style = preferenceTitleStyle(), modifier = Modifier.weight(1f))
             Text(valueLabel(local), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         }
         if (!summary.isNullOrBlank()) {

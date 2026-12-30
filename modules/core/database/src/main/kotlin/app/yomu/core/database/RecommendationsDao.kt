@@ -109,6 +109,9 @@ interface RecommendationsDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertTierWeight(entity: RecTierWeightEntity)
 
+    @Query("DELETE FROM rec_tier_weights WHERE tierId = :tierId")
+    suspend fun deleteTierWeight(tierId: Long)
+
     @Query("DELETE FROM rec_tier_weights")
     suspend fun clearTierWeights()
 

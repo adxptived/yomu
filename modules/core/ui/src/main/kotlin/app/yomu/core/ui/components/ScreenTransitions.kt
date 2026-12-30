@@ -5,6 +5,7 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.tween
@@ -22,7 +23,9 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -201,12 +204,36 @@ fun <S> HierarchicalDeck(
 
     LaunchedEffect(currentKey) {
         if (transitionState.currentState != currentKey || transitionState.targetState != currentKey) {
-            val spec = if (transitionState.targetState == currentKey && transitionState.fraction > 0.05f) {
-                tween<Float>(YomuMotion.BACK_SETTLE_MS, easing = GlassEase)
+            if (transitionState.currentState == transitionState.targetState) {
+                val back = depthOf(current) < depthOf(transitionState.currentState.value)
+                val duration = if (back) YomuMotion.SCREEN_POP_MS else YomuMotion.SCREEN_ENTER_MS
+                val scale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
+                if (scale <= 0f) {
+                    transitionState.snapTo(currentKey)
+                    return@LaunchedEffect
+                }
+                // Lay out the destination before starting the clock. When the first
+                // database result replaces a skeleton, a single expensive frame
+                // must not skip the rest of the crossfade.
+                transitionState.seekTo(0f, currentKey)
+                var previous = withFrameNanos { it }
+                var progress = 0f
+                while (progress < 1f) {
+                    val now = withFrameNanos { it }
+                    // A predictive back gesture has taken control of the deck.
+                    if (transitionState.targetState != currentKey) return@LaunchedEffect
+                    val elapsed = (now - previous).coerceAtMost(32_000_000L)
+                    previous = now
+                    progress += elapsed / (duration * scale * 1_000_000f)
+                    if (progress < 1f) {
+                        transitionState.seekTo(FastOutLinearInEasing.transform(progress), currentKey)
+                    }
+                }
+                transitionState.snapTo(currentKey)
             } else {
-                null
+                // Continue an interactive back gesture or an interrupted navigation in place.
+                transitionState.animateTo(currentKey, tween(YomuMotion.BACK_SETTLE_MS, easing = GlassEase))
             }
-            transitionState.animateTo(currentKey, animationSpec = spec)
         }
     }
 

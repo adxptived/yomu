@@ -101,6 +101,7 @@ import app.yomu.core.ui.components.ExpressiveSlider
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTextField
+import app.yomu.core.ui.components.LocalSettingsStyle
 import app.yomu.core.ui.components.LocalSheetDismiss
 import app.yomu.core.ui.components.PreferenceHeader
 import app.yomu.core.ui.components.YomuDialog
@@ -142,8 +143,9 @@ internal fun SliderSettingRow(
     onCommit: (Float) -> Unit,
 ) {
     var local by remember(value) { mutableFloatStateOf(value) }
+    val settingsStyle = LocalSettingsStyle.current
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s),
+        Modifier.fillMaxWidth().padding(horizontal = if (settingsStyle) Dimens.m else Dimens.l, vertical = Dimens.s),
         verticalArrangement = Arrangement.spacedBy(Dimens.xxs),
     ) {
         Row(

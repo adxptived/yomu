@@ -319,4 +319,9 @@
     <string name="library_list_mode">List</string>
     <string name="library_grouping">Books and catalog titles</string>
     <string name="library_sort_by">Sort by</string>
+    <string name="badge_book">Book</string>
+    <string name="badge_manga">Manga</string>
+    <string name="badge_novel">Novel</string>
+    <string name="badge_audio">Audio</string>
+    <string name="badge_folder">Folder</string>
 </resources>

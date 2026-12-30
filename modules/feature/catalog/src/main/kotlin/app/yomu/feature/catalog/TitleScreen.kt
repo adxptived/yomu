@@ -263,7 +263,7 @@ import app.yomu.core.ui.components.YomuSnackbarHost
 import app.yomu.core.ui.components.animateMotionFloat
 import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.pressPulse
-import app.yomu.core.ui.components.sharedCover
+import app.yomu.feature.translator.TitleActions
 import app.yomu.core.ui.components.coverTint
 import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.motionItem
@@ -2239,21 +2239,16 @@ private fun TitleHeader(
                     horizontalAlignment = if (poster) Alignment.CenterHorizontally else Alignment.Start,
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text(
-                        e.title,
-                        textAlign = if (poster) TextAlign.Center else TextAlign.Start,
-                        style = MaterialTheme.typography.headlineSmall,
-                        maxLines = 4,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.combinedClickable(
-                            onClick = {},
-                            onLongClick = {
-                                haptic.perform()
-                                app.yomu.core.ui.components.copyText(context, e.title, e.title)
-                            },
-                            onLongClickLabel = copyActionLabel,
-                        ),
-                    )
+                    TitleActions(e.title) { actions ->
+                        Text(
+                            e.title,
+                            textAlign = if (poster) TextAlign.Center else TextAlign.Start,
+                            style = MaterialTheme.typography.headlineSmall,
+                            maxLines = 4,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = actions,
+                        )
+                    }
                     val people = listOfNotNull(e.author, e.artist).map { it.trim().trimEnd(',', ';').trim() }
                         .filter { it.isNotBlank() }.distinctBy { it.lowercase() }
                     FlowRow(
@@ -2329,10 +2324,10 @@ private fun TitleHeader(
                         model = coverUrl,
                         title = e.title,
                         placeholderStyle = heroPlaceholder,
+                        shape = MaterialTheme.shapes.extraLarge,
                         modifier = Modifier
                             .width(coverWidth)
                             .clip(MaterialTheme.shapes.extraLarge)
-                            .sharedCover("title-${e.id}")
                             .clickable(
                                 enabled = viewerItems.isNotEmpty(),
                                 onClickLabel = viewCoverLabel,
@@ -2355,10 +2350,10 @@ private fun TitleHeader(
                         model = coverUrl,
                         title = e.title,
                         placeholderStyle = heroPlaceholder,
+                        shape = MaterialTheme.shapes.medium,
                         modifier = Modifier
                             .width(coverWidth)
                             .clip(MaterialTheme.shapes.medium)
-                            .sharedCover("title-${e.id}")
                             .clickable(
                                 enabled = viewerItems.isNotEmpty(),
                                 onClickLabel = viewCoverLabel,

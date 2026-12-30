@@ -1,24 +1,23 @@
 package app.yomu.feature.settings
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.HorizontalDivider
@@ -26,7 +25,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,10 +35,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.os.ConfigurationCompat
@@ -50,10 +51,17 @@ import androidx.lifecycle.viewModelScope
 import app.yomu.core.database.YomuDatabase
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.ui.components.GlassButton
-import app.yomu.core.ui.components.PreferenceHeader
+import app.yomu.core.ui.components.GlassFinishRole
+import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.RecommendationsGuideDialog
-import app.yomu.core.ui.components.SearchField
+import app.yomu.core.ui.components.SheetListCard
+import app.yomu.core.ui.components.SheetTitle
+import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.YomuDialog
+import app.yomu.core.ui.components.YomuDropdownMenu
+import app.yomu.core.ui.components.YomuFilterChip
+import app.yomu.core.ui.components.YomuMenuItem
+import app.yomu.core.ui.components.YomuOptions
 import app.yomu.core.ui.components.YomuSheet
 import app.yomu.core.ui.components.YomuSwitch
 import app.yomu.core.ui.components.YomuTextButton
@@ -62,6 +70,7 @@ import app.yomu.domain.catalog.GenreMatcher
 import app.yomu.domain.recommendations.DescriptionEmbedder
 import app.yomu.domain.recommendations.ExcludedWorkRecord
 import app.yomu.domain.recommendations.HiddenWorkRecord
+import app.yomu.domain.model.RatingTier
 import app.yomu.domain.recommendations.NoOpDescriptionEmbedder
 import app.yomu.domain.recommendations.ProfileInputTier
 import app.yomu.domain.recommendations.RecommendationProfileSummary
@@ -91,9 +100,10 @@ data class RecommendationsSettingsUiState(
     val hiddenWorks: List<HiddenWorkRecord> = emptyList(),
     val excludedWorks: List<ExcludedWorkRecord> = emptyList(),
     val tierOverrides: Map<Long, TierInfluence> = emptyMap(),
-    val tiers: List<ProfileInputTier> = emptyList(),
+    val tiers: List<RatingTier> = emptyList(),
     val tasteProfile: TasteProfile? = null,
     val sourceTags: List<RecommendationTagOption> = emptyList(),
+    val detailsLoaded: Boolean = false,
     val modelInfo: SemanticModelInfo = SemanticModelInfo(),
     val hasDownloadableModel: Boolean = false,
 )
@@ -157,9 +167,9 @@ class RecommendationsSettingsViewModel(
         viewModelScope.launch {
             val profile = runCatching { repo.loadTasteProfile() }.getOrNull()
             val tiers = runCatching {
-                db.recommendations().getAllRatingTiers().map { ProfileInputTier(it.id, it.name, it.position) }
+                db.recommendations().getAllRatingTiers().map { RatingTier(it.id, it.name, it.colorArgb, it.position) }
             }.getOrDefault(emptyList())
-            _state.update { it.copy(tasteProfile = profile, tiers = tiers) }
+            _state.update { it.copy(tasteProfile = profile, tiers = tiers, detailsLoaded = true) }
         }
     }
 
@@ -206,7 +216,7 @@ class RecommendationsSettingsViewModel(
         }
     }
 
-    fun setTierInfluence(tierId: Long, influence: TierInfluence) {
+    fun setTierInfluence(tierId: Long, influence: TierInfluence?) {
         viewModelScope.launch {
             repo.setTierInfluence(tierId, influence)
             loadDetails()
@@ -637,161 +647,57 @@ private fun SettingsGenresSheet(
     onApply: (List<TagPreference>) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var draft by remember(initialPrefs) { mutableStateOf(initialPrefs.associate { it.tagKey to it.state }) }
-    var query by rememberSaveable { mutableStateOf("") }
-    val allOptions = remember(sourceTags, initialPrefs, russian) {
-        val map = LinkedHashMap<String, RecommendationTagOption>()
-        for (g in GenreMatcher.CANONICAL_GENRES) {
-            map[g.key] = RecommendationTagOption(
-                canonicalKey = g.key,
-                displayLabel = if (russian) g.ru else g.en,
-                sourceCount = 0,
-                isCanonicalGenre = true,
-            )
-        }
-        for (opt in sourceTags) {
-            val prev = map[opt.canonicalKey]
-            map[opt.canonicalKey] = if (prev != null) prev.copy(sourceCount = opt.sourceCount) else opt
-        }
-        for (pref in initialPrefs) {
-            if (pref.tagKey !in map) {
-                map[pref.tagKey] = RecommendationTagOption(
-                    canonicalKey = pref.tagKey,
-                    displayLabel = GenreMatcher.displayName(pref.tagKey, russian),
-                    sourceCount = 0,
-                    isCanonicalGenre = pref.isCanonicalGenre,
-                )
-            }
-        }
-        map.values.toList()
+    val (genres, otherTags) = initialPrefs.partition { pref ->
+        pref.isCanonicalGenre && pref.sourceScopeId == null && GenreMatcher.CANONICAL_GENRES.any { it.key == pref.tagKey }
     }
-    val visibleOptions = remember(allOptions, query) {
-        val q = query.trim().lowercase(java.util.Locale.ROOT)
-        if (q.isEmpty()) allOptions else allOptions.filter { opt ->
-            opt.displayLabel.lowercase(java.util.Locale.ROOT).contains(q) ||
-                opt.canonicalKey.contains(q) ||
-                (opt.isCanonicalGenre && GenreMatcher.aliasesFor(opt.canonicalKey).any { it.contains(q) })
-        }
-    }
+    var draft by rememberSaveable(initialPrefs) { mutableStateOf(genres.associate { it.tagKey to it.state }) }
+    var excluding by rememberSaveable { mutableStateOf(false) }
+    val target = if (excluding) TagPreferenceState.EXCLUDED else TagPreferenceState.LIKED
+    val likeLabel = stringResource(R.string.set_rec_like_genre)
+    val excludeLabel = stringResource(R.string.set_rec_exclude_genre)
     YomuSheet(onDismiss = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Dimens.l, vertical = Dimens.m),
-            verticalArrangement = Arrangement.spacedBy(Dimens.s),
-        ) {
-            Text(
-                text = stringResource(R.string.set_rec_genres),
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
+        Column(Modifier.fillMaxWidth().padding(bottom = Dimens.m)) {
+            SheetTitle(stringResource(R.string.set_rec_genres))
+            YomuOptions(
+                labels = listOf(likeLabel, excludeLabel),
+                selectedIndex = if (excluding) 1 else 0,
+                onSelect = { excluding = it == 1 },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
             )
-            SearchField(
-                query = query,
-                onQueryChange = { query = it },
-                placeholder = stringResource(R.string.set_rec_genres),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Column(
-                modifier = Modifier
-                    .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(Dimens.xxs),
+            FlowRow(
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()).padding(Dimens.l),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                verticalArrangement = Arrangement.spacedBy(Dimens.xs),
             ) {
-                visibleOptions.forEach { opt ->
-                    val cur = draft[opt.canonicalKey] ?: TagPreferenceState.NEUTRAL
-                    val liked = cur == TagPreferenceState.LIKED
-                    val excluded = cur == TagPreferenceState.EXCLUDED
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clickable {
-                                draft = draft + (opt.canonicalKey to if (liked) TagPreferenceState.NEUTRAL else TagPreferenceState.LIKED)
-                            },
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-                    ) {
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
-                        ) {
-                            Text(
-                                text = opt.displayLabel,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = when {
-                                    liked -> MaterialTheme.colorScheme.primary
-                                    excluded -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                                    else -> MaterialTheme.colorScheme.onSurface
+                GenreMatcher.CANONICAL_GENRES.forEach { genre ->
+                    val current = draft[genre.key] ?: TagPreferenceState.NEUTRAL
+                    val excluded = current == TagPreferenceState.EXCLUDED
+                    val selected = current != TagPreferenceState.NEUTRAL
+                    YomuFilterChip(
+                        selected = selected,
+                        destructive = excluded,
+                        label = { Text(if (russian) genre.ru else genre.en) },
+                        // Keep the icon slot even for neutral genres so selection never reflows the rows.
+                        leadingIcon = {
+                            Icon(
+                                when {
+                                    excluded -> Icons.Filled.Remove
+                                    selected -> Icons.Filled.Check
+                                    else -> Icons.Filled.RadioButtonUnchecked
                                 },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
+                                contentDescription = when {
+                                    !selected -> null
+                                    excluded -> excludeLabel
+                                    else -> likeLabel
+                                },
+                                modifier = Modifier.size(18.dp),
                             )
-                            if (opt.sourceCount > 0) {
-                                Text(
-                                    text = "· ${opt.sourceCount}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                                )
-                            }
-                        }
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.height(34.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(42.dp)
-                                        .height(34.dp)
-                                        .background(
-                                            if (liked) MaterialTheme.colorScheme.primaryContainer
-                                            else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        )
-                                        .clickable {
-                                            draft = draft + (opt.canonicalKey to if (liked) TagPreferenceState.NEUTRAL else TagPreferenceState.LIKED)
-                                        },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        if (liked) Icons.Filled.Check else Icons.Filled.Add,
-                                        contentDescription = null,
-                                        tint = if (liked) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                                VerticalDivider(
-                                    modifier = Modifier.height(18.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .width(42.dp)
-                                        .height(34.dp)
-                                        .background(
-                                            if (excluded) MaterialTheme.colorScheme.errorContainer
-                                            else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        )
-                                        .clickable {
-                                            draft = draft + (opt.canonicalKey to if (excluded) TagPreferenceState.NEUTRAL else TagPreferenceState.EXCLUDED)
-                                        },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        Icons.Filled.Remove,
-                                        contentDescription = null,
-                                        tint = if (excluded) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
+                        },
+                        onClick = {
+                            draft = if (current == target) draft - genre.key else draft + (genre.key to target)
+                        },
+                    )
                 }
             }
             val likedCount = draft.values.count { it == TagPreferenceState.LIKED }
@@ -800,7 +706,7 @@ private fun SettingsGenresSheet(
             GlassButton(
                 onClick = {
                     onApply(
-                        draft.entries
+                        otherTags + draft.entries
                             .filter { it.value != TagPreferenceState.NEUTRAL }
                             .map { (k, st) ->
                                 TagPreference(
@@ -811,7 +717,7 @@ private fun SettingsGenresSheet(
                             },
                     )
                 },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s),
                 accent = true,
             ) {
                 Text(stringResource(R.string.set_rec_genres_apply, likedCount, excludedCount))
@@ -827,173 +733,263 @@ private fun InfluencesSheet(
     onRemoveAnchor: (String) -> Unit,
     onExcludeWork: (String, String) -> Unit,
     onRestoreWork: (String) -> Unit,
-    onSetTierInfluence: (Long, TierInfluence) -> Unit,
+    onSetTierInfluence: (Long, TierInfluence?) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val profile = state.tasteProfile
     YomuSheet(onDismiss = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = Dimens.l, vertical = Dimens.m),
-            verticalArrangement = Arrangement.spacedBy(Dimens.m),
-        ) {
-            Text(
-                text = stringResource(R.string.set_rec_influences),
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
+        Column(Modifier.fillMaxWidth()) {
+            SheetTitle(stringResource(R.string.set_rec_influences))
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = Dimens.l)) {
+                val hasAnySignals = state.tiers.isNotEmpty() ||
+                    !profile?.conflicts.isNullOrEmpty() ||
+                    !profile?.anchoredWorks.isNullOrEmpty() ||
+                    !profile?.positiveExamples.isNullOrEmpty() ||
+                    state.excludedWorks.isNotEmpty()
+                if (!state.detailsLoaded) {
+                    SkeletonList(Modifier.padding(horizontal = Dimens.l), count = 5)
+                } else if (!hasAnySignals) {
+                    Text(
+                        text = stringResource(R.string.set_rec_influences_empty),
+                        modifier = Modifier.padding(Dimens.l),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
 
-            val hasAnySignals = state.tiers.isNotEmpty() ||
-                !profile?.conflicts.isNullOrEmpty() ||
-                !profile?.anchoredWorks.isNullOrEmpty() ||
-                !profile?.positiveExamples.isNullOrEmpty() ||
-                state.excludedWorks.isNotEmpty()
-            if (!hasAnySignals) {
+                if (state.tiers.isNotEmpty()) {
+                    val preferences = remember(state.tiers, state.tierOverrides) {
+                        TasteProfileBuilder.resolveTierPreferences(
+                            state.tiers.map { ProfileInputTier(it.id, it.name, it.position) },
+                            state.tierOverrides,
+                        )
+                    }
+                    InfluenceGroup(stringResource(R.string.set_rec_tiers_header)) {
+                        Text(
+                            stringResource(R.string.set_rec_tier_hint),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = Dimens.s),
+                        )
+                        state.tiers.forEachIndexed { index, tier ->
+                            if (index > 0) {
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(start = 36.dp + Dimens.m),
+                                    thickness = 0.5.dp,
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f),
+                                )
+                            }
+                            TierPreferenceRow(tier, preferences.getValue(tier.id)) { choice ->
+                                onSetTierInfluence(tier.id, choice)
+                            }
+                        }
+                    }
+                }
+
+                // Conflicts between rating and tier
+                if (profile != null && profile.conflicts.isNotEmpty()) {
+                    InfluenceGroup(stringResource(R.string.set_rec_conflicts_header)) {
+                        profile.conflicts.forEach { conflict ->
+                            Text(
+                                text = stringResource(
+                                    R.string.set_rec_conflict_row,
+                                    conflict.title,
+                                    conflict.ratingScore100,
+                                    conflict.tierName,
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                }
+
+                // Anchors ("More like this")
+                if (profile != null && profile.anchoredWorks.isNotEmpty()) {
+                    InfluenceGroup(stringResource(R.string.set_rec_anchors_header)) {
+                        profile.positiveExamples.filter { it.workIdentity in profile.anchoredWorks }.forEach { ex ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = ex.title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                YomuTextButton(onClick = { onRemoveAnchor(ex.workIdentity) }) {
+                                    Text(stringResource(R.string.set_rec_remove))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Learned positive examples with "Don't count this book"
+                if (profile != null && profile.positiveExamples.isNotEmpty()) {
+                    InfluenceGroup(stringResource(R.string.set_rec_learned_works_header)) {
+                        profile.positiveExamples.take(10).forEach { ex ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = ex.title,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    val genreStr = ex.genres.take(2).joinToString(" · ") { GenreMatcher.displayName(it, russian) }
+                                    if (genreStr.isNotEmpty()) {
+                                        Text(
+                                            text = genreStr,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                YomuTextButton(onClick = { onExcludeWork(ex.workIdentity, ex.title) }) {
+                                    Text(stringResource(R.string.set_rec_dont_count))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Excluded from analysis (restore)
+                if (state.excludedWorks.isNotEmpty()) {
+                    InfluenceGroup(stringResource(R.string.set_rec_excluded_works_header)) {
+                        state.excludedWorks.forEach { ex ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = ex.title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                YomuTextButton(onClick = { onRestoreWork(ex.workIdentity) }) {
+                                    Text(stringResource(R.string.set_rec_restore))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TierPreferenceRow(
+    tier: RatingTier,
+    preference: TasteProfileBuilder.TierPreference,
+    onSelect: (TierInfluence?) -> Unit,
+) {
+    var expanded by remember(tier.id) { mutableStateOf(false) }
+    val current = preference.influence
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp)
+            .clickable(role = Role.Button) { expanded = true }
+            .padding(vertical = Dimens.s),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+    ) {
+        TierBadge(tier, Modifier.widthIn(max = 92.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                if (current == null) stringResource(R.string.set_rec_tier_by_position) else tierInfluenceLabel(current),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            if (preference.manual) {
                 Text(
-                    text = stringResource(R.string.set_rec_influences_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    stringResource(R.string.set_rec_tier_manual),
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelMedium,
                 )
             }
-
-            // Tier influence configuration
-            if (state.tiers.isNotEmpty()) {
-                val defaultWeights = remember(state.tiers) {
-                    TasteProfileBuilder.computeTierWeights(state.tiers, emptyMap())
-                }
-                PreferenceHeader(stringResource(R.string.set_rec_tiers_header))
-                state.tiers.forEach { tier ->
-                    val defaultWeight = defaultWeights[tier.id] ?: 0.0
-                    val defaultInfluence = when {
-                        defaultWeight >= 0.9 -> TierInfluence.STRONGLY_LIKE
-                        defaultWeight >= 0.5 -> TierInfluence.LIKE
-                        defaultWeight >= 0.15 -> TierInfluence.SLIGHTLY_LIKE
-                        defaultWeight <= -0.3 -> TierInfluence.DISLIKE
-                        else -> TierInfluence.NEUTRAL
-                    }
-                    val current = state.tierOverrides[tier.id] ?: defaultInfluence
-                    val nextInfluence = TierInfluence.entries[(current.ordinal + 1) % TierInfluence.entries.size]
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clickable { onSetTierInfluence(tier.id, nextInfluence) },
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = tier.name,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = tierInfluenceLabel(current),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
-            }
-
-            // Conflicts between rating and tier
-            if (profile != null && profile.conflicts.isNotEmpty()) {
-                PreferenceHeader(stringResource(R.string.set_rec_conflicts_header))
-                profile.conflicts.forEach { conflict ->
-                    Text(
+        }
+        Box {
+            Icon(
+                Icons.Filled.ArrowDropDown,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            YomuDropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+                if (preference.manual || current == null) {
+                    YomuMenuItem(
                         text = stringResource(
-                            R.string.set_rec_conflict_row,
-                            conflict.title,
-                            conflict.ratingScore100,
-                            conflict.tierName,
+                            if (preference.manual) R.string.set_rec_tier_restore else R.string.set_rec_tier_by_position,
                         ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
+                        selected = !preference.manual,
+                        textStyle = MaterialTheme.typography.bodyLarge,
+                        onClick = {
+                            expanded = false
+                            if (preference.manual) onSelect(null)
+                        },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f))
+                }
+                TierInfluence.entries.forEach { option ->
+                    YomuMenuItem(
+                        text = tierInfluenceLabel(option),
+                        textStyle = MaterialTheme.typography.bodyLarge,
+                        selected = current == option,
+                        onClick = {
+                            expanded = false
+                            if (current != option) onSelect(option)
+                        },
                     )
                 }
             }
+        }
+    }
+}
 
-            // Anchors ("More like this")
-            if (profile != null && profile.anchoredWorks.isNotEmpty()) {
-                PreferenceHeader(stringResource(R.string.set_rec_anchors_header))
-                profile.positiveExamples.filter { it.workIdentity in profile.anchoredWorks }.forEach { ex ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = ex.title,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        YomuTextButton(onClick = { onRemoveAnchor(ex.workIdentity) }) {
-                            Text(stringResource(R.string.set_rec_remove))
-                        }
-                    }
-                }
-            }
+@Composable
+private fun TierBadge(tier: RatingTier, modifier: Modifier = Modifier) {
+    val color = Color(tier.colorArgb)
+    Box(
+        modifier.sizeIn(minWidth = 36.dp, minHeight = 36.dp)
+            .glassFinish(GlassFinishRole.Tool, RoundedCornerShape(12.dp), tintOverlay = color)
+            .padding(horizontal = Dimens.s, vertical = Dimens.xs),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            tier.name,
+            style = if (tier.name.length <= 2) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            color = if (color.luminance() > 0.18f) Color.Black else Color.White,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
 
-            // Learned positive examples with "Don't count this book"
-            if (profile != null && profile.positiveExamples.isNotEmpty()) {
-                PreferenceHeader(stringResource(R.string.set_rec_learned_works_header))
-                profile.positiveExamples.take(10).forEach { ex ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = ex.title,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            val genreStr = ex.genres.take(2).joinToString(" · ") { GenreMatcher.displayName(it, russian) }
-                            if (genreStr.isNotEmpty()) {
-                                Text(
-                                    text = genreStr,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                        YomuTextButton(onClick = { onExcludeWork(ex.workIdentity, ex.title) }) {
-                            Text(stringResource(R.string.set_rec_dont_count))
-                        }
-                    }
-                }
-            }
-
-            // Excluded from analysis (restore)
-            if (state.excludedWorks.isNotEmpty()) {
-                PreferenceHeader(stringResource(R.string.set_rec_excluded_works_header))
-                state.excludedWorks.forEach { ex ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = ex.title,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        YomuTextButton(onClick = { onRestoreWork(ex.workIdentity) }) {
-                            Text(stringResource(R.string.set_rec_restore))
-                        }
-                    }
-                }
-            }
+@Composable
+private fun InfluenceGroup(title: String, content: @Composable () -> Unit) {
+    SheetListCard {
+        Column(Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s)) {
+            Text(
+                title,
+                modifier = Modifier.padding(vertical = Dimens.s),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            content()
         }
     }
 }

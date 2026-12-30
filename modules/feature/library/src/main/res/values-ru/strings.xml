@@ -345,4 +345,9 @@
     <string name="library_list_mode">Список</string>
     <string name="library_grouping">Книги и каталог</string>
     <string name="library_sort_by">Сортировать по</string>
+    <string name="badge_book">Книга</string>
+    <string name="badge_manga">Манга</string>
+    <string name="badge_novel">Роман</string>
+    <string name="badge_audio">Аудио</string>
+    <string name="badge_folder">Папка</string>
 </resources>

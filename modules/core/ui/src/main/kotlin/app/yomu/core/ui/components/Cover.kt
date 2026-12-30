@@ -16,6 +16,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -304,10 +309,11 @@ fun CoverImage(
     onAspectMeasured: ((Float) -> Unit)? = null,
     targetSize: Size? = null,
     compactFallback: Boolean = false,
+    shape: androidx.compose.ui.graphics.Shape = MaterialTheme.shapes.small,
 ) {
     // Local files without artwork need neither a request nor any image state.
     if (model == null && !adaptiveAspect) {
-        Box(modifier.aspectRatio(aspect.coerceAtLeast(0.1f)).clip(MaterialTheme.shapes.small)) {
+        Box(modifier.aspectRatio(aspect.coerceAtLeast(0.1f)).clip(shape)) {
             CoverFallback(title, placeholderStyle, compact = compactFallback)
         }
         return
@@ -353,7 +359,7 @@ fun CoverImage(
     Box(
         modifier
             .aspectRatio(effectiveAspect.coerceAtLeast(0.1f))
-            .clip(MaterialTheme.shapes.small),
+            .clip(shape),
         contentAlignment = Alignment.Center,
     ) {
         val showImage = model != null && !LocalHideCovers.current
@@ -483,6 +489,33 @@ internal fun coverInitials(title: String): String {
     return initials.ifEmpty { title.trim().take(1).uppercase() }
 }
 
+data class CoverBadge(val icon: ImageVector?, val text: String?, val description: String)
+
+@Composable
+private fun CoverBadgeLabel(badge: CoverBadge, modifier: Modifier) {
+    val tint = yomuAccentContentColor()
+    val iconOnly = badge.text == null
+    FlowRow(
+        modifier = modifier
+            .clearAndSetSemantics {}
+            .background(yomuAccentContainerColor(), RoundedCornerShape(if (iconOnly) 50 else 36))
+            .padding(horizontal = if (iconOnly) 4.dp else 5.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        badge.icon?.let {
+            Icon(it, null, Modifier.size(if (iconOnly) 15.dp else 13.dp), tint = tint)
+        }
+        badge.text?.let {
+            Text(
+                it, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.labelSmall.copy(lineHeight = 13.sp),
+                autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 11.sp),
+            )
+        }
+    }
+}
+
 /** Grid tile: cover, title, author, progress bar and status badge. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -507,6 +540,7 @@ fun BookGridItem(
     /** TalkBack labels of the two actions ("Read", "Details"). */
     readLabel: String? = null,
     infoLabel: String? = null,
+    coverBadge: CoverBadge? = null,
 ) {
     val borderWidth by animateDpAsState(
         targetValue = if (selected || highlighted) 3.dp else 0.dp,
@@ -532,7 +566,7 @@ fun BookGridItem(
                         onLongClick = onLongClick,
                     )
                     .semantics(mergeDescendants = true) {
-                        contentDescription = listOfNotNull(title, subtitle?.takeIf { it.isNotBlank() }, badge).joinToString(", ")
+                        contentDescription = listOfNotNull(title, subtitle?.takeIf { it.isNotBlank() }, badge, coverBadge?.description).joinToString(", ")
                         this.selected = selected
                     },
             )
@@ -541,7 +575,7 @@ fun BookGridItem(
         Box(
             Modifier.fillMaxWidth().then(
                 if (split) Modifier.combinedClickable(onClickLabel = readLabel, role = Role.Button, onClick = onClick, onLongClick = onLongClick).semantics {
-                    contentDescription = listOfNotNull(title, subtitle?.takeIf { it.isNotBlank() }).joinToString(", ")
+                    contentDescription = listOfNotNull(title, subtitle?.takeIf { it.isNotBlank() }, badge, coverBadge?.description).joinToString(", ")
                     this.selected = selected
                 } else Modifier,
             ),
@@ -554,6 +588,9 @@ fun BookGridItem(
                     height = 4.dp,
                     modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
                 )
+            }
+            if (coverBadge != null) {
+                CoverBadgeLabel(coverBadge, Modifier.align(Alignment.BottomEnd).padding(start = 2.dp, end = 5.dp, bottom = 8.dp))
             }
             if (badge != null) {
                 Text(

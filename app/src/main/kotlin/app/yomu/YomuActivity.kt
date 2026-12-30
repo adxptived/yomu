@@ -1,17 +1,13 @@
 package app.yomu
 
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
-import android.animation.AnimatorSet
-import android.animation.ObjectAnimator
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.Choreographer
 import android.view.KeyEvent
-import android.view.View
 import android.view.WindowManager
 import android.view.animation.PathInterpolator
 import androidx.activity.compose.setContent
@@ -67,35 +63,33 @@ class YomuActivity : AppCompatActivity() {
                 provider.remove()
                 return@setOnExitAnimationListener
             }
-            val interp = PathInterpolator(0.22f, 0.62f, 0.24f, 1f)
-            val anims = mutableListOf<Animator>(
-                ObjectAnimator.ofFloat(provider.view, View.ALPHA, 1f, 0f).apply {
-                    duration = 110L
-                    interpolator = interp
-                },
-            )
-            runCatching { provider.iconView }.getOrNull()?.let { icon ->
-                anims += ObjectAnimator.ofFloat(icon, View.SCALE_X, 1f, 1.12f).apply {
-                    duration = 100L
-                    interpolator = interp
+            val splash = provider.view
+            val icon = runCatching { provider.iconView }.getOrNull()
+            val zoom = PathInterpolator(0.42f, -0.65f, 0.68f, 0.55f)
+            val durationNs = 220_000_000f * scale
+            val clock = Choreographer.getInstance()
+            // A slow first composition can consume an entire wall-clock tween.
+            // Limit progress per frame so the mark still visibly contracts and expands.
+            clock.postFrameCallback(object : Choreographer.FrameCallback {
+                private var previous = 0L
+                private var progress = 0f
+
+                override fun doFrame(frameTimeNanos: Long) {
+                    if (previous != 0L) {
+                        progress += (frameTimeNanos - previous).coerceAtMost(40_000_000L) / durationNs
+                    }
+                    previous = frameTimeNanos
+                    if (progress >= 1f || !splash.isAttachedToWindow || isFinishing || isDestroyed) {
+                        provider.remove()
+                        return
+                    }
+                    val size = 1f + zoom.getInterpolation(progress)
+                    icon?.scaleX = size
+                    icon?.scaleY = size
+                    splash.alpha = 1f - progress * progress * progress
+                    clock.postFrameCallback(this)
                 }
-                anims += ObjectAnimator.ofFloat(icon, View.SCALE_Y, 1f, 1.12f).apply {
-                    duration = 100L
-                    interpolator = interp
-                }
-                anims += ObjectAnimator.ofFloat(icon, View.ALPHA, 1f, 0f).apply {
-                    duration = 90L
-                    interpolator = interp
-                }
-            }
-            AnimatorSet().apply {
-                playTogether(anims)
-                addListener(object : AnimatorListenerAdapter() {
-                    override fun onAnimationEnd(animation: Animator) = provider.remove()
-                    override fun onAnimationCancel(animation: Animator) = provider.remove()
-                })
-                start()
-            }
+            })
         }
         WebViewLocaleFix.applicationLocalesProvider = { AppCompatDelegate.getApplicationLocales() }
         WebViewLocaleFix.captureInitial(this)

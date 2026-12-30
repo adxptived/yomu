@@ -273,7 +273,7 @@ class MainViewModel(
                 else -> history.observe().map { latestForShortcut(it, mode) }
             }
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), null)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     fun continueLatest(item: ReadingHistoryItem, details: Boolean = false) = viewModelScope.launch(ScreenErrors) {
         if (!canContinue(item)) return@launch

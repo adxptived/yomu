@@ -1,7 +1,6 @@
 package app.yomu.feature.catalog
 
 import app.yomu.core.ui.components.layoutChangeMotion
-import app.yomu.core.ui.components.sharedCover
 import app.yomu.core.ui.components.PinTiltIcon
 import app.yomu.core.ui.components.RefreshSpinIcon
 import app.yomu.core.ui.components.MoreActionIcon
@@ -1394,7 +1393,6 @@ internal fun LibraryTab(
                         title = e.title,
                         subtitle = e.author ?: contentLabel(context, e.type),
                         cover = e.coverUrl,
-                        coverModifier = Modifier.sharedCover("title-${e.id}"),
                         progress = 0f,
                         badge = if (e.unread > 0) e.unread.toString() else null,
                         modifier = motionItem(),

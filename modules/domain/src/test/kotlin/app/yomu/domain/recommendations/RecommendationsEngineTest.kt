@@ -10,6 +10,50 @@ import org.junit.jupiter.api.Test
 
 class RecommendationsEngineTest {
 
+    @Test
+    fun `standard tier labels and weights follow position even for unordered input`() {
+        val tiers = listOf(" s ", "A", "B", "c", "D").mapIndexed { i, name ->
+            ProfileInputTier(i.toLong(), name, i)
+        }
+        val prefs = TasteProfileBuilder.resolveTierPreferences(tiers.reversed(), emptyMap())
+        assertEquals(
+            listOf(TierInfluence.STRONGLY_LIKE, TierInfluence.LIKE, TierInfluence.SLIGHTLY_LIKE,
+                TierInfluence.NEUTRAL, TierInfluence.DISLIKE),
+            tiers.map { prefs.getValue(it.id).influence },
+        )
+        assertEquals(listOf(1.0, 0.7, 0.3, 0.0, -0.6), tiers.map { prefs.getValue(it.id).weight })
+        assertTrue(prefs.values.none { it.manual })
+    }
+
+    @Test
+    fun `restoring one standard tier keeps all other overrides`() {
+        val tiers = listOf("S", "A", "B", "C", "D").mapIndexed { i, name -> ProfileInputTier(i.toLong(), name, i) }
+        val overrides = mapOf(0L to TierInfluence.NEUTRAL, 4L to TierInfluence.LIKE)
+        val edited = TasteProfileBuilder.resolveTierPreferences(tiers, overrides)
+        assertEquals(0.0, edited.getValue(0L).weight)
+        assertEquals(0.7, edited.getValue(4L).weight)
+        val restored = TasteProfileBuilder.resolveTierPreferences(tiers, overrides - 4L)
+        assertEquals(edited.getValue(0L), restored.getValue(0L))
+        assertFalse(restored.getValue(4L).manual)
+        assertEquals(TierInfluence.DISLIKE, restored.getValue(4L).influence)
+        assertEquals(-0.6, restored.getValue(4L).weight)
+    }
+
+    @Test
+    fun `custom tiers preserve continuous weights and only explicit overrides are manual`() {
+        val tiers = listOf("Best", "Okay", "Other").mapIndexed { i, name -> ProfileInputTier(i.toLong(), name, i) }
+        val automatic = TasteProfileBuilder.resolveTierPreferences(tiers, emptyMap())
+        assertEquals(listOf(0.8, 0.4, 0.0), tiers.map { automatic.getValue(it.id).weight })
+        assertTrue(automatic.values.all { it.influence == null })
+        val edited = TasteProfileBuilder.resolveTierPreferences(tiers, mapOf(1L to TierInfluence.IGNORE))
+        assertEquals(TierInfluence.IGNORE, edited.getValue(1L).influence)
+        assertTrue(edited.getValue(1L).manual)
+        assertEquals(automatic.getValue(0L), edited.getValue(0L))
+        val single = TasteProfileBuilder.resolveTierPreferences(tiers.take(1), emptyMap())
+        assertEquals(TierInfluence.NEUTRAL, single.getValue(0L).influence)
+        assertEquals(0.0, single.getValue(0L).weight)
+    }
+
     private val nowMs = 1_800_000_000_000L
     private val dayMs = 24L * 60L * 60L * 1000L
 

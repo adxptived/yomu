@@ -73,6 +73,8 @@ private val Context.yomuStore: DataStore<Preferences> by preferencesDataStore(
 
 val SettingsJson = Json { ignoreUnknownKeys = true; encodeDefaults = true; isLenient = true }
 
+enum class LibraryCoverBadge { ICON, TYPE, FORMAT, ICON_FORMAT, NONE }
+
 enum class NavContinueMode { RECENT, BOOKS, MANGA_AND_NOVELS, AUDIO }
 
 /** All user settings of the app, backed by Preferences DataStore. Every value is exposed as a [Pref] with a Flow. */
@@ -141,6 +143,7 @@ class AppSettings(
     val shownHints = stringSet("shown_hints")
 
     // Library
+    val libraryCoverBadge = enum("library_cover_badge", LibraryCoverBadge.ICON)
     val libraryGrid = bool("library_grid", true)
     val gridColumns = int("grid_columns", 0)
     /** Formats, statuses, tag, language and favorites of the library filter; kept between launches. */
