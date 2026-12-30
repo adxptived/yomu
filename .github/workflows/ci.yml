@@ -36,7 +36,9 @@ jobs:
       - name: Verify exported Room schemas
         run: |
           schema_dir=modules/core/database/schemas
-          test -f "$schema_dir/app.yomu.core.database.YomuDatabase/21.json"
+          db_ver=$(sed -nE 's/^[[:space:]]*const val CURRENT_VERSION[[:space:]]*=[[:space:]]*([0-9]+).*/\1/p' modules/core/database/src/main/kotlin/app/yomu/core/database/YomuDatabase.kt | head -n1)
+          test -n "$db_ver"
+          test -f "$schema_dir/app.yomu.core.database.YomuDatabase/${db_ver}.json"
           git diff --exit-code -- "$schema_dir"
           untracked=$(git ls-files --others --exclude-standard -- "$schema_dir")
           if [ -n "$untracked" ]; then
@@ -52,7 +54,7 @@ jobs:
         run: python3 .github/tools/check_l10n.py
 
       - name: Unit and Robolectric tests (records review screenshots)
-        run: ./gradlew testDebugUnitTest :domain:test :sources:opds:test :sources:mangadex:test :sources:novels:test -Proborazzi.test.record=true --no-parallel
+        run: ./gradlew testDebugUnitTest :domain:test :source-api:test :sources:opds:test :sources:mangadex:test :sources:novels:test -Proborazzi.test.record=true --no-parallel
 
       - name: Upload recorded screenshots
         if: ${{ always() && matrix.java == 21 }}

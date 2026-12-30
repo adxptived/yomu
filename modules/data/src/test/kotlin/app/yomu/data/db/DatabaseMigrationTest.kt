@@ -704,6 +704,62 @@ class DatabaseMigrationTest {
         }
     }
 
+    /** 22 → 27 backfills book star ratings into work_ratings, seeds tiers, and adds metadata and recommendation tables. */
+    @Test
+    fun migrates22To27PreservingRatingsMetadataAndRecommendations() {
+        val context = RuntimeEnvironment.getApplication() as Context
+        val file = context.getDatabasePath("migration-test-22.db").apply { parentFile?.mkdirs(); delete() }
+        createFromSchema(file, 22)
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { sql ->
+            sql.execSQL(
+                "INSERT INTO books (id, title, sortTitle, authorsText, format, uri, isLinked, fileSize, status, isManga, addedAt, progress, favorite, rating, metaUpdatedAt) " +
+                    "VALUES (10, 'Rated Book', 'Rated Book', '', 'EPUB', 'file:///book.epub', 0, 1024, 'READING', 0, 1000, 0.5, 1, 4, 5000)",
+            )
+            sql.execSQL(
+                "INSERT INTO catalog_items (id, sourceId, url, title, genres, status, type, favorite, addedAt, lastUpdateAt, initialized) " +
+                    "VALUES (20, 1, '/manga', 'Manga', '', 0, 'MANGA', 1, 1, 1, 1)",
+            )
+        }
+        val room = Room.databaseBuilder(context, YomuDatabase::class.java, file.path)
+            .addMigrations(*YomuDatabase.MIGRATIONS)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val db = room.openHelper.writableDatabase
+            assertEquals(CURRENT_VERSION, db.version)
+
+            // 23 → 24: default S..D tiers seeded and 4-star book backfilled to score100 = 80
+            db.query("SELECT COUNT(*) FROM rating_tiers").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(5, cursor.getInt(0))
+            }
+            db.query("SELECT workKey, bookId, score100, updatedAt FROM work_ratings WHERE bookId = 10").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("book:10", cursor.getString(0))
+                assertEquals(10L, cursor.getLong(1))
+                assertEquals(80, cursor.getInt(2))
+                assertEquals(5000L, cursor.getLong(3))
+            }
+
+            // 24 → 25: catalog_external_metadata writable with FK to catalog_items
+            db.execSQL("INSERT INTO catalog_external_metadata (entryId, payloadJson, updatedAt) VALUES (20, '{}', 9000)")
+            db.query("SELECT payloadJson FROM catalog_external_metadata WHERE entryId = 20").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("{}", cursor.getString(0))
+            }
+
+            // 25 → 27: recommendations tables exist and accept rows
+            db.execSQL("INSERT INTO rec_profile_state (id, generation) VALUES (1, 2)")
+            db.query("SELECT generation FROM rec_profile_state WHERE id = 1").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(2, cursor.getInt(0))
+            }
+        } finally {
+            room.close()
+            file.delete()
+        }
+    }
+
     private companion object {
         const val CURRENT_VERSION = 27
     }

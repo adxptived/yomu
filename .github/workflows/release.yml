@@ -181,7 +181,7 @@ jobs:
           java-version: 21
       - uses: gradle/actions/setup-gradle@v6
       - name: Pure JVM tests and parallel test compilation
-        run: ./gradlew :domain:test :sources:opds:test :sources:mangadex:test :sources:novels:test compileDebugUnitTestKotlin -Dorg.gradle.priority=normal
+        run: ./gradlew :domain:test :source-api:test :sources:opds:test :sources:mangadex:test :sources:novels:test compileDebugUnitTestKotlin -Dorg.gradle.priority=normal
       - name: Android unit and Robolectric tests
         # Robolectric native graphics in several module test JVMs at once can abort the process on Linux;
         # compilation already ran in parallel above, so only test execution is serialized here.

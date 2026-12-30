@@ -138,7 +138,6 @@ class AppSettings(
     val openLastBookOnStartup = bool("open_last_book_on_startup", false)
     val recentLibrarySearches = json("recent_library_searches", emptyList(), ListSerializer(String.serializer()))
     val recentCatalogSearches = json("recent_catalog_searches", emptyList(), ListSerializer(String.serializer()))
-    val profileAvatarUri = string("profile_avatar_uri", "")
     val onboardingDone = bool("onboarding_done", false)
     val shownHints = stringSet("shown_hints")
 
@@ -194,14 +193,11 @@ class AppSettings(
     val ttsSkipRulesJson = string("tts_skip_rules_json", "[]")
     val ttsLanguageVoicesJson = string("tts_language_voices_json", "{}")
     val paperPressIndicationEnabled = bool("paper_press_indication_enabled", true)
-    val navCompanionModeButton = bool("nav_companion_mode_button", false)
-    val tabSlideTransition = bool("tab_slide_transition", false)
     val discoverBannerStyle = string("discover_banner_style", "CARD")
     val discoverBannerAutoRotate = bool("discover_banner_auto_rotate", false)
     val discoverHiddenCarousels = bool("discover_hidden_carousels", false)
     val discoverDisabledCarousels = stringSet("discover_disabled_carousels")
     val alwaysOpenInBrowser = bool("always_open_in_browser", false)
-    val autoTrackMode = string("auto_track_mode", "ASK")
     val lnReaderConcurrency = int("ln_reader_concurrency", 2)
     val lnReaderDelayMs = long("ln_reader_delay_ms", 250)
     val lnReaderRepos = stringSet("ln_reader_repos")
@@ -224,7 +220,6 @@ class AppSettings(
     val profileShowShare = bool("profile_show_share", true)
     /** User's chosen primary rating system (Tier list, 1–5 stars, 1–10, 1–100). */
     val primaryRatingScale = enum("primary_rating_scale", RatingScale.STARS_5)
-    val readerHintsShown = bool("reader_hints", false)
 
     // Translation
     val translationMode = enum("translation_mode", TranslationMode.OFFLINE_FIRST)
@@ -371,9 +366,6 @@ class AppSettings(
         }
     }
 
-    /** Unified Smart Feed + Source Scope catalog hub; false restores the legacy 5-tab catalog. */
-    val catalogSmartFeedEnabled = bool("catalog_smart_feed_enabled", true)
-
     /** Personalized Recommendations tab & learning toggle (mutable profile state lives in Room). */
     val recommendationsEnabled = bool("recommendations_enabled", true)
     /** Whether visible reading/audio sessions contribute to taste profile. */
@@ -403,7 +395,6 @@ class AppSettings(
     // Downloads
     val downloadWifiOnly = bool("download_wifi_only", false)
     val maxParallelDownloads = int("max_parallel_downloads", 2)
-    val downloadFolder = string("download_folder", "")
     val autoDeleteRead = bool("auto_delete_read", false)
 
     /** Keep this many newest downloads of every title (0 = no such rule). */

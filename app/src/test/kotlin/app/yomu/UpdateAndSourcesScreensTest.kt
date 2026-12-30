@@ -45,10 +45,7 @@ import app.yomu.core.ui.theme.ThemeConfig
 import app.yomu.core.ui.theme.ThemeMode
 import app.yomu.core.ui.theme.YomuTheme
 import app.yomu.domain.catalog.SourceSortMode
-import app.yomu.feature.catalog.CatalogHomeViewModel
-import app.yomu.feature.catalog.CatalogScreen
 import app.yomu.feature.settings.AppUpdates
-import app.yomu.feature.settings.CatalogUpdateBanner
 import app.yomu.feature.settings.ReleaseInfo
 import app.yomu.feature.settings.SettingsLinks
 import app.yomu.feature.settings.SettingsScreen
@@ -162,44 +159,6 @@ class UpdateAndSourcesScreensTest {
         captureScreenRoboImage("build/outputs/roborazzi/$name.png")
     }
 
-    private fun catalog(updates: AppUpdates? = null, mode: ThemeMode = ThemeMode.DARK) {
-        runBlocking {
-            val sources = GlobalContext.get().get<app.yomu.data.source.SourceManager>()
-            kotlinx.coroutines.withTimeout(30_000) {
-                sources.ready.first { it }
-                sources.infos.first { it.isNotEmpty() }
-            }
-        }
-        lateinit var model: CatalogHomeViewModel
-        compose.setContent {
-            YomuTheme(ThemeConfig(mode = mode)) {
-                model = koinViewModel<CatalogHomeViewModel>()
-                // Mount the source list once the background inventory has emitted its first listing.
-                if (model.ready.collectAsState().value) CatalogScreen(
-                    viewModel = model,
-                    onOpenSource = {}, onOpenTitle = {}, onReadChapter = {},
-                    onGlobalSearch = {}, onOpenExtensions = {}, onOpenDownloads = {},
-                    updateBanner = updates?.let { u -> { CatalogUpdateBanner(u) } },
-                )
-            }
-        }
-        val expectedGrid = runBlocking { settings.catalogSourcesGrid.get() }
-        compose.awaitCondition {
-            model.ready.value &&
-                model.sourceListing.value.loaded &&
-                model.sourceListing.value.sources.isNotEmpty() &&
-                model.sourceGrid.value == expectedGrid
-        }
-        val gridToggleDesc = context.getString(
-            if (expectedGrid) app.yomu.feature.catalog.R.string.sources_show_list
-            else app.yomu.feature.catalog.R.string.sources_show_grid,
-        )
-        val filtersLabel = context.getString(app.yomu.feature.catalog.R.string.source_filters)
-        compose.awaitNode(hasText(filtersLabel))
-        compose.awaitNode(hasContentDescription(gridToggleDesc))
-        compose.waitForIdle()
-    }
-
     private fun settingsModel(updates: AppUpdates): SettingsViewModel {
         val koin = GlobalContext.get()
         return SettingsViewModel(
@@ -222,29 +181,6 @@ class UpdateAndSourcesScreensTest {
             - Мини-превью темы в настройках
         """.trimIndent(),
     )
-
-    @Test
-    fun stage1BannerAndDialog() {
-        runBlocking {
-            settings.updateLatest.set("9.9.0")
-            settings.catalogSourcesGrid.set(false)
-        }
-        val updates = track(AppUpdates(context, settings, fetch = { release() }, installer = {}))
-        catalog(updates)
-        val bannerTitle = context.getString(app.yomu.feature.settings.R.string.set_update_card_title, "9.9.0")
-        val bannerAction = context.getString(app.yomu.feature.settings.R.string.set_update_banner_action)
-        awaitText(bannerTitle)
-        // The banner: version, one action and a cross.
-        shot("s1_catalog_update_banner")
-
-        // The banner action loads release details from the test's update source.
-        compose.onNode(hasText(bannerAction) and hasClickAction()).performClick()
-        compose.awaitCondition { updates.dialog.value?.version == "9.9.0" }
-        compose.waitForIdle()
-        shotScreen("s1_update_dialog")
-        updates.dismissDialog()
-        runBlocking { settings.updateLatest.set("") }
-    }
 
     @Test
     fun stage1CheckFailureKeepsTheLastResult() {
@@ -285,78 +221,6 @@ class UpdateAndSourcesScreensTest {
     }
 
     @Test
-    fun stage2SourceList() {
-        runBlocking { settings.catalogSourcesGrid.set(false) }
-        catalog()
-        scrollCatalogTo("Internet Archive")
-        awaitText("Internet Archive")
-        compose.onNode(hasContentDescription("Internet Archive, Многоязычный") and hasText("Internet Archive")).assertDoesNotExist()
-        shot("s2_catalog_sources_list")
-    }
-
-    @Test
-    fun stage2SourceGrid() {
-        runBlocking { settings.catalogSourcesGrid.set(true) }
-        catalog()
-        scrollCatalogTo("Internet Archive")
-        awaitText("Internet Archive")
-        compose.onNode(hasContentDescription("Internet Archive, Многоязычный") and hasText("Internet Archive")).assertExists()
-        shot("s2_catalog_sources_grid")
-    }
-
-    @Test
-    fun stage2SourceGridInLightTheme() {
-        runBlocking { settings.catalogSourcesGrid.set(true) }
-        catalog(mode = ThemeMode.LIGHT)
-        scrollCatalogTo("Internet Archive")
-        awaitText("Internet Archive")
-        compose.onNode(hasContentDescription("Internet Archive, Многоязычный") and hasText("Internet Archive")).assertExists()
-        shot("s2_catalog_sources_grid_light")
-    }
-
-    @Test
-    @Config(qualifiers = "ru-w360dp-h800dp-xhdpi")
-    fun sourceSortingOpensFromFilters() {
-        runBlocking { settings.sourceSort.set(SourceSortMode.RECENT) }
-        catalog()
-        scrollCatalogTo("Фильтры")
-        compose.onAllNodesWithText("Недавние").assertCountEquals(0)
-        compose.onAllNodesWithText("Фильтры")[0].performClick()
-        awaitText("Сортировка источников")
-        compose.onAllNodesWithText("По названию")[0].performClick()
-        compose.waitUntil(10_000) { runBlocking { settings.sourceSort.get() == SourceSortMode.NAME } }
-    }
-
-    @Test
-    @Config(qualifiers = "ru-w360dp-h800dp-xhdpi")
-    fun stage2GridSurvivesLargeTextAndNarrowScreen() {
-        val previousScale = compose.activity.resources.configuration.fontScale
-        RuntimeEnvironment.setFontScale(1.8f)
-        try {
-            assertEquals(1.8f, compose.activity.resources.configuration.fontScale)
-            runBlocking { settings.catalogSourcesGrid.set(true) }
-            catalog()
-            awaitText("Добавить источник")
-            shot("s2_catalog_large_text_toolbar")
-            // With 180% text the toolbar fills the screen: scroll the vertical list until the first tiles are composed.
-            scrollCatalogTo("Internet Archive")
-            awaitText("Internet Archive")
-            compose.onNode(hasContentDescription("Internet Archive, Многоязычный") and hasText("Internet Archive")).assertExists()
-            shot("s2_catalog_grid_large_text")
-        } finally {
-            RuntimeEnvironment.setFontScale(previousScale)
-        }
-    }
-
-    @OptIn(ExperimentalTestApi::class)
-    private fun scrollCatalogTo(title: String) {
-        val vertical = androidx.compose.ui.test.hasScrollAction() and
-            androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange)
-        compose.awaitNode(vertical)
-        compose.onAllNodes(vertical)[0].performScrollToNode(hasText(title))
-    }
-
-    @Test
     fun stage2SettingsRootAndAppearance() {
         compose.setContent {
             YomuTheme(ThemeConfig(mode = ThemeMode.DARK)) {
@@ -381,22 +245,6 @@ class UpdateAndSourcesScreensTest {
         awaitAnyText()
         compose.mainClock.advanceTimeBy(600)
         shot("s2_settings_appearance")
-    }
-
-    @Test
-    fun stage2PressedSourceTile() {
-        runBlocking { settings.catalogSourcesGrid.set(true) }
-        catalog()
-        awaitText("Internet Archive")
-        val tile = compose.onAllNodesWithText("Internet Archive")[0]
-        shot("s2_source_tile_idle")
-        tile.performTouchInput { down(center) }
-        compose.mainClock.advanceTimeBy(150)
-        shot("s2_source_tile_pressed")
-        tile.performTouchInput { cancel() }
-        compose.mainClock.advanceTimeBy(200)
-        shot("s2_source_tile_cancelled")
-        tile.assertExists()
     }
 
     @Test

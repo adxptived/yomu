@@ -29,7 +29,6 @@ import app.yomu.data.source.InstalledExtension
 import app.yomu.data.source.SourceManager
 import app.yomu.domain.catalog.ContentPreference
 import app.yomu.feature.catalog.BrowseArgs
-import app.yomu.feature.catalog.CatalogScreen
 import app.yomu.feature.catalog.ExtensionsScreen
 import app.yomu.feature.catalog.SourceBrowseScreen
 import app.yomu.feature.catalog.SourceBrowseViewModel
@@ -167,44 +166,32 @@ class ExtensionCatalogScreensTest {
         val untrusted = ext("Uncensored Manhwa", "en", ExtensionStatus.UNTRUSTED)
         val broken = ext("Galaxy Manga", "en", ExtensionStatus.BROKEN, icon = icon(0xFF1565C0, "GM"))
 
-        var browseId by mutableStateOf<Long?>(null)
+        var browseId by mutableStateOf<Long?>(weeb.sources.single().id)
         var showExtensions by mutableStateOf(false)
         compose.setContent {
             YomuTheme(forceDark = dark) {
                 val id = browseId
                 when {
+                    showExtensions -> ExtensionsScreen(koinViewModel(), onBack = { showExtensions = false })
                     id != null -> SourceBrowseScreen(
                         viewModel = koinViewModel<SourceBrowseViewModel> { parametersOf(BrowseArgs(sourceId = id)) },
                         onBack = { browseId = null }, onOpenTitle = {}, onOpenNavigation = { _, _, _ -> }, onOpenWebView = {},
                     )
-                    showExtensions -> ExtensionsScreen(koinViewModel(), onBack = { showExtensions = false })
-                    else -> CatalogScreen(
-                        viewModel = koinViewModel(),
-                        onOpenSource = { browseId = it }, onOpenTitle = {}, onReadChapter = {},
-                        onGlobalSearch = {}, onOpenExtensions = { showExtensions = true }, onOpenDownloads = {},
-                    )
                 }
             }
         }
-        awaitText("Internet Archive")
-        // The device state: six installed extensions, four of them loaded with working sources. A scan that a
-        // previous screen started can still overwrite the list, so put the state back until it stays.
         val fakes = listOf(weeb, mangaToday, comick, asm, untrusted, broken)
         fun inject() = compose.runOnUiThread { installed.value = fakes }
         inject()
-        var catalogStable = 0
-        repeat(40) {
-            compose.mainClock.advanceTimeBy(300)
-            compose.waitForIdle()
-            val shown = compose.onAllNodesWithText("Manga Today").fetchSemanticsNodes().isNotEmpty() &&
-                compose.onAllNodesWithText("Weeb Central").fetchSemanticsNodes().isNotEmpty()
-            catalogStable = if (shown) catalogStable + 1 else 0
-            if (catalogStable == 0) inject()
-            if (catalogStable >= 3) return@repeat
+        compose.waitUntil(10_000) {
+            val infos = GlobalContext.get().get<SourceManager>().infos.value
+            if (weeb.sources.single().id !in infos.map { it.id }) {
+                inject()
+                false
+            } else {
+                true
+            }
         }
-        compose.mainClock.advanceTimeBy(500)
-        compose.waitForIdle()
-        shot(catalogShot)
         compose.runOnIdle {
             val model = GlobalContext.get().get<SourceManager>()
             val infos = model.infos.value
@@ -215,16 +202,11 @@ class ExtensionCatalogScreensTest {
         }
 
         // The source of an installed extension opens like a built-in one: popular titles right in the browse screen.
-        compose.onNodeWithText("Weeb Central").performClick()
         awaitText("Solo Leveling")
         compose.mainClock.advanceTimeBy(2_000)
         shot(browseShot)
 
-        compose.runOnIdle { browseId = null }
-        // "Manage" is the extensions icon of the action row; its label lives in the content description (B1).
-        val manageExtensions = hasContentDescription("Extensions") and hasClickAction()
-        compose.awaitNode(manageExtensions)
-        compose.onNode(manageExtensions).performClick()
+        compose.runOnIdle { showExtensions = true }
         awaitText("Installed")
         compose.mainClock.advanceTimeBy(1_000)
         // The screen's own scan keeps replacing the list (the startup reload and the store refresh): put the device

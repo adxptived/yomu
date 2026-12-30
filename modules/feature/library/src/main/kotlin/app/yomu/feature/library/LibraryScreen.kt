@@ -422,6 +422,7 @@ fun LibraryScreen(
     var tagDialog by remember { mutableStateOf<Set<Long>?>(null) }
     var swipeDeleteId by rememberSaveable { mutableStateOf<Long?>(null) }
     var swipeDeleteTitle by rememberSaveable { mutableStateOf("") }
+    val askDeleteFiles by viewModel.askDeleteFiles.collectAsStateWithLifecycle()
     var deleteFilesDialog by remember { mutableStateOf<Set<Long>?>(null) }
     // The "Online" tab: every title added with the heart in the catalog.
     var onlineTab by rememberSaveable { mutableStateOf(false) }
@@ -993,7 +994,15 @@ fun LibraryScreen(
                                         text = stringResource(R.string.library_delete_files),
                                         icon = Icons.Default.DeleteForever,
                                         destructive = true,
-                                        onClick = { bulkMenu = false; deleteFilesDialog = selection },
+                                        onClick = {
+                                            bulkMenu = false
+                                            if (askDeleteFiles) {
+                                                deleteFilesDialog = selection
+                                            } else {
+                                                haptic.confirm()
+                                                viewModel.commitDelete(selection, deleteFiles = true)
+                                            }
+                                        },
                                     )
                                 }
                             }

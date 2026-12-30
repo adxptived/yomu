@@ -489,6 +489,7 @@ class LibraryViewModel(
     }
     val shelfHidden = settings.libraryShelfHidden.stateIn(viewModelScope)
     val shelfBelow = settings.libraryShelfBelow.stateIn(viewModelScope)
+    val askDeleteFiles = settings.askDeleteFiles.stateIn(viewModelScope)
 
     fun setShelfHidden(value: Boolean) = viewModelScope.launch(ScreenErrors) { settings.libraryShelfHidden.set(value) }
     fun setShelfBelow(value: Boolean) = viewModelScope.launch(ScreenErrors) { settings.libraryShelfBelow.set(value) }
