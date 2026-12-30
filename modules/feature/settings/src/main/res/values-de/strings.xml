@@ -1135,4 +1135,25 @@
     <string name="set_badge_format">Dateiformat als Text</string>
     <string name="set_badge_both">Typ-Symbol und Dateiformat</string>
     <string name="set_badge_none">Aus</string>
+    <string name="set_update_auto_wifi">Updates über WLAN automatisch laden</string>
+    <string name="set_update_auto_wifi_sum">Geprüfte GitHub-Releases im Hintergrund über WLAN herunterladen</string>
+    <string name="set_ext_install_mode">Erweiterungs-Installer</string>
+    <string name="set_ext_install_private">Privat (integriert, leise)</string>
+    <string name="set_ext_install_system">System-PackageInstaller</string>
+    <string name="set_ext_install_shizuku">Shizuku (leise, System)</string>
+    <string name="set_ext_auto_update">Erweiterungen automatisch aktualisieren</string>
+    <string name="set_ext_auto_update_sum">Vertrauenswürdige Erweiterungen leise im Hintergrund aktualisieren</string>
+    <string name="set_ext_auto_update_wifi">Erweiterungen nur über WLAN aktualisieren</string>
+    <string name="set_track_reverse">Rückwärts-Fortschrittssynchronisierung</string>
+    <string name="set_track_reverse_sum">Lokale Kapitel als gelesen markieren, wenn der Tracker weiter ist</string>
+    <string name="set_track_title_lang">Titelsprache in Trackern</string>
+    <string name="set_track_lang_auto">Automatisch</string>
+    <string name="set_track_lang_native">Original</string>
+    <string name="set_track_bulk_link">Bibliothek gesammelt verknüpfen</string>
+    <string name="set_track_bulk_link_sum">Unverknüpfte Favoriten automatisch mit einem Tracker verbinden</string>
+    <string name="set_track_bulk_link_done">%1$d Titel verknüpft (%2$d übersprungen)</string>
+    <string name="set_track_bulk_unlink">Alle Verknüpfungen entfernen</string>
+    <string name="set_track_bulk_unlink_sum">Alle Verknüpfungen eines Tracking-Dienstes entfernen</string>
+    <string name="set_track_bulk_unlink_remote">Einträge auch auf der Tracker-Website löschen</string>
+    <string name="set_track_bulk_unlink_done">%1$d Titel getrennt</string>
 </resources>

@@ -268,68 +268,121 @@ object ImageFilters {
 
 /** Removes uniform white or black borders around a scanned page. */
 class CropBordersTransformation(private val threshold: Int = 28) : Transformation() {
-    override val cacheKey: String = "crop-borders-$threshold"
+    override val cacheKey: String = "crop-borders-v2-$threshold"
     override fun equals(other: Any?): Boolean = other is CropBordersTransformation && other.threshold == threshold
     override fun hashCode(): Int = threshold
 
     override suspend fun transform(input: Bitmap, size: Size): Bitmap {
         val w = input.width
         val h = input.height
-        if (w < 32 || h < 32) return input
-        val step = maxOf(1, minOf(w, h) / 300)
-        val rowBuf = IntArray(w)
-        val colBuf = IntArray(h)
-        // Sample all 4 corners and take median channel values so a stray corner page number doesn't defeat border detection.
-        val corners = intArrayOf(
-            input.getPixel(0, 0),
-            input.getPixel(w - 1, 0),
-            input.getPixel(0, h - 1),
-            input.getPixel(w - 1, h - 1),
-        )
-        fun medianChannel(shift: Int): Int {
-            val vals = IntArray(4) { (corners[it] ushr shift) and 0xFF }
-            vals.sort()
-            return (vals[1] + vals[2]) / 2
-        }
-        val aRef = medianChannel(24)
-        val rRef = medianChannel(16)
-        val gRef = medianChannel(8)
-        val bRef = medianChannel(0)
-        val limit = threshold * 3
-        fun differs(c: Int): Boolean {
-            val da = kotlin.math.abs(((c ushr 24) and 0xFF) - aRef)
-            if (da > threshold) return true
-            val dr = ((c shr 16) and 0xFF) - rRef
-            val dg = ((c shr 8) and 0xFF) - gRef
-            val db = (c and 0xFF) - bRef
-            return kotlin.math.abs(dr) + kotlin.math.abs(dg) + kotlin.math.abs(db) > limit
-        }
-        fun rowInk(y: Int): Boolean {
-            input.getPixels(rowBuf, 0, w, 0, y, w, 1)
-            var x = 0
-            while (x < w) {
-                if (differs(rowBuf[x])) return true
-                x += step
+        val bounds = findCropBounds(
+            w = w,
+            h = h,
+            threshold = threshold,
+            readRow = { y, buf -> input.getPixels(buf, 0, w, 0, y, w, 1) },
+            readCol = { x, buf -> input.getPixels(buf, 0, 1, x, 0, 1, h) },
+        ) ?: return input
+        return Bitmap.createBitmap(input, bounds[0], bounds[1], bounds[2], bounds[3])
+    }
+
+    companion object {
+        /**
+         * Returns `[left, top, width, height]` when a border should be cropped, or `null` to keep the page intact.
+         * Samples each of the 4 edges independently so black letterboxes and white margins crop reliably even with JPEG noise.
+         */
+        internal fun findCropBounds(
+            w: Int,
+            h: Int,
+            threshold: Int = 28,
+            readRow: (y: Int, buf: IntArray) -> Unit,
+            readCol: (x: Int, buf: IntArray) -> Unit,
+        ): IntArray? {
+            if (w < 32 || h < 32) return null
+            val step = maxOf(1, minOf(w, h) / 300)
+            val rowBuf = IntArray(w)
+            val colBuf = IntArray(h)
+
+            fun luma(c: Int): Int = (((c shr 16) and 0xFF) * 299 + ((c shr 8) and 0xFF) * 587 + (c and 0xFF) * 114) / 1000
+
+            fun medianColor(samples: IntArray, count: Int): Int {
+                if (count <= 0) return 0
+                val a = IntArray(count) { (samples[it] ushr 24) and 0xFF }.apply { sort() }
+                val r = IntArray(count) { (samples[it] ushr 16) and 0xFF }.apply { sort() }
+                val g = IntArray(count) { (samples[it] ushr 8) and 0xFF }.apply { sort() }
+                val b = IntArray(count) { samples[it] and 0xFF }.apply { sort() }
+                val mid = count / 2
+                return (a[mid] shl 24) or (r[mid] shl 16) or (g[mid] shl 8) or b[mid]
             }
-            return false
-        }
-        fun colInk(x: Int): Boolean {
-            input.getPixels(colBuf, 0, 1, x, 0, 1, h)
-            var y = 0
-            while (y < h) {
-                if (differs(colBuf[y])) return true
-                y += step
+
+            fun differs(c: Int, ref: Int, isDarkBorder: Boolean): Boolean {
+                val da = kotlin.math.abs(((c ushr 24) and 0xFF) - ((ref ushr 24) and 0xFF))
+                if (da > threshold) return true
+                val dr = kotlin.math.abs(((c shr 16) and 0xFF) - ((ref shr 16) and 0xFF))
+                val dg = kotlin.math.abs(((c shr 8) and 0xFF) - ((ref shr 8) and 0xFF))
+                val db = kotlin.math.abs((c and 0xFF) - (ref and 0xFF))
+                val effective = if (isDarkBorder) (threshold * 1.35f).toInt() else threshold
+                return dr + dg + db > effective * 3
             }
-            return false
+
+            val samplePts = 16
+            fun edgeRefRow(y: Int): Int {
+                readRow(y, rowBuf)
+                val pts = IntArray(samplePts) { i -> rowBuf[(i * (w - 1)) / (samplePts - 1)] }
+                return medianColor(pts, samplePts)
+            }
+
+            fun rowHasContent(y: Int, ref: Int, isDark: Boolean): Boolean {
+                readRow(y, rowBuf)
+                var checked = 0
+                var diff = 0
+                var x = 0
+                while (x < w) {
+                    checked++
+                    if (differs(rowBuf[x], ref, isDark)) diff++
+                    x += step
+                }
+                return diff > maxOf(1, (checked * 0.015f).toInt())
+            }
+
+            val maxCropY = (h * 0.4f).toInt()
+            val maxCropX = (w * 0.4f).toInt()
+
+            val topRef = edgeRefRow(0)
+            val bottomRef = edgeRefRow(h - 1)
+            val top = (0 until maxCropY step step).firstOrNull { rowHasContent(it, topRef, luma(topRef) < 40) } ?: 0
+            val bottom = (h - 1 downTo h - 1 - maxCropY step step).firstOrNull { rowHasContent(it, bottomRef, luma(bottomRef) < 40) } ?: (h - 1)
+
+            // Scan left/right columns within the vertically cropped span [top..bottom] so a top/bottom letterbox
+            // of a different color never masks side margins.
+            fun colHasContentInSpan(x: Int, ref: Int, isDark: Boolean): Boolean {
+                readCol(x, colBuf)
+                var checked = 0
+                var diff = 0
+                var y = top
+                while (y <= bottom) {
+                    checked++
+                    if (differs(colBuf[y], ref, isDark)) diff++
+                    y += step
+                }
+                return diff > maxOf(1, (checked * 0.015f).toInt())
+            }
+            fun edgeRefColInSpan(x: Int): Int {
+                readCol(x, colBuf)
+                val span = (bottom - top).coerceAtLeast(1)
+                val pts = IntArray(samplePts) { i -> colBuf[top + (i * span) / (samplePts - 1)] }
+                return medianColor(pts, samplePts)
+            }
+
+            val leftRef = edgeRefColInSpan(0)
+            val rightRef = edgeRefColInSpan(w - 1)
+            val left = (0 until maxCropX step step).firstOrNull { colHasContentInSpan(it, leftRef, luma(leftRef) < 40) } ?: 0
+            val right = (w - 1 downTo w - 1 - maxCropX step step).firstOrNull { colHasContentInSpan(it, rightRef, luma(rightRef) < 40) } ?: (w - 1)
+
+            val cw = right - left + 1
+            val ch = bottom - top + 1
+            if (cw < w / 3 || ch < h / 3 || (cw >= w - 2 && ch >= h - 2)) return null
+            return intArrayOf(left, top, cw, ch)
         }
-        val top = (0 until h step step).firstOrNull { rowInk(it) } ?: 0
-        val bottom = (h - 1 downTo 0 step step).firstOrNull { rowInk(it) } ?: (h - 1)
-        val left = (0 until w step step).firstOrNull { colInk(it) } ?: 0
-        val right = (w - 1 downTo 0 step step).firstOrNull { colInk(it) } ?: (w - 1)
-        val cw = right - left + 1
-        val ch = bottom - top + 1
-        if (cw < w / 3 || ch < h / 3 || (cw >= w - 2 && ch >= h - 2)) return input
-        return Bitmap.createBitmap(input, left, top, cw, ch)
     }
 }
 

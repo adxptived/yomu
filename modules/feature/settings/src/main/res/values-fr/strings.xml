@@ -1135,4 +1135,25 @@
     <string name="set_badge_format">Format de fichier en texte</string>
     <string name="set_badge_both">Icône du type et format de fichier</string>
     <string name="set_badge_none">Désactivé</string>
+    <string name="set_update_auto_wifi">Télécharger les mises à jour en Wi-Fi</string>
+    <string name="set_update_auto_wifi_sum">Télécharger les versions GitHub vérifiées en arrière-plan en Wi-Fi</string>
+    <string name="set_ext_install_mode">Installateur d’extensions</string>
+    <string name="set_ext_install_private">Privé (intégré, silencieux)</string>
+    <string name="set_ext_install_system">PackageInstaller système</string>
+    <string name="set_ext_install_shizuku">Shizuku (système silencieux)</string>
+    <string name="set_ext_auto_update">Mise à jour auto des extensions</string>
+    <string name="set_ext_auto_update_sum">Mettre à jour silencieusement les extensions fiables en arrière-plan</string>
+    <string name="set_ext_auto_update_wifi">Mettre à jour les extensions uniquement en Wi-Fi</string>
+    <string name="set_track_reverse">Synchronisation inversée</string>
+    <string name="set_track_reverse_sum">Marquer les chapitres locaux lus lorsque le suivi est plus avancé</string>
+    <string name="set_track_title_lang">Langue des titres de suivi</string>
+    <string name="set_track_lang_auto">Automatique</string>
+    <string name="set_track_lang_native">Originale</string>
+    <string name="set_track_bulk_link">Lier la bibliothèque en masse</string>
+    <string name="set_track_bulk_link_sum">Associer automatiquement les favoris non liés à un service de suivi</string>
+    <string name="set_track_bulk_link_done">%1$d titres liés (%2$d ignorés)</string>
+    <string name="set_track_bulk_unlink">Délier la bibliothèque en masse</string>
+    <string name="set_track_bulk_unlink_sum">Supprimer tous les liens d’un service de suivi</string>
+    <string name="set_track_bulk_unlink_remote">Supprimer aussi les entrées sur le site du service</string>
+    <string name="set_track_bulk_unlink_done">%1$d titres déliés</string>
 </resources>

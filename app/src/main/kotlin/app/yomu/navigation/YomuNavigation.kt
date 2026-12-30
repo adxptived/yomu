@@ -1098,9 +1098,13 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
             popEnterTransition = { EnterTransition.None },
             popExitTransition = { ExitTransition.None },
         ) { entry ->
-            val address = ViewModelProvider(entry)[BrowserAddress::class.java].url
+            val browserVm = ViewModelProvider(entry)[BrowserAddress::class.java]
+            val address = browserVm.url
             if (address != null) {
                 WebViewScreen(address) {
+                    val onClosed = browserVm.onClosed
+                    browserVm.onClosed = null
+                    onClosed?.invoke()
                     if (nav.currentBackStackEntry == entry) back()
                 }
             } else {
@@ -1110,7 +1114,17 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                 }
             }
         }
-        screen<DownloadsRoute>(reduceState) { DownloadsScreen(koinViewModel(), back, onOpenTitle = { nav.navigate(TitleRoute(it)) }) }
+        screen<DownloadsRoute>(reduceState) {
+            val downloadsVm: app.yomu.feature.downloads.DownloadsViewModel = koinViewModel()
+            DownloadsScreen(
+                viewModel = downloadsVm,
+                onBack = back,
+                onOpenTitle = { nav.navigate(TitleRoute(it)) },
+                onSolveChallenge = { url, sourceId, taskId ->
+                    nav.openBrowser(url) { downloadsVm.resumeAfterSolve(sourceId, taskId) }
+                },
+            )
+        }
     }
 }
 
@@ -1255,13 +1269,16 @@ private fun LibraryTab(nav: NavHostController, tabs: TabsState) {
 
 internal class BrowserAddress : ViewModel() {
     var url: String? = null
+    var onClosed: (() -> Unit)? = null
 }
 
-internal fun NavHostController.openBrowser(url: String) {
+internal fun NavHostController.openBrowser(url: String, onClosed: (() -> Unit)? = null) {
     if (currentDestination?.hasRoute<WebViewRoute>() == true) return
     navigate(WebViewRoute)
     val browser = getBackStackEntry<WebViewRoute>()
-    ViewModelProvider(browser)[BrowserAddress::class.java].url = url
+    val vm = ViewModelProvider(browser)[BrowserAddress::class.java]
+    vm.url = url
+    vm.onClosed = onClosed
 }
 
 // Keep incoming URLs out of the saved navigation arguments.

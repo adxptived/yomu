@@ -716,6 +716,34 @@ class SettingsViewModel(
         busy.value = false
     }
 
+    fun rescheduleExtensionUpdates() = viewModelScope.launch(ScreenErrors) {
+        app.yomu.data.work.ExtensionAutoUpdateWorker.schedule(
+            context,
+            enabled = settings.autoUpdateExtensions.get(),
+            wifiOnly = settings.autoUpdateExtensionsWifiOnly.get(),
+        )
+    }
+
+    fun bulkLinkTracker(service: TrackService) = viewModelScope.launch(ScreenErrors) {
+        busy.value = true
+        runCatchingApp { trackers.bulkLink(service) }
+            .onSuccess { report ->
+                _events.send(SettingsEvent.Message(R.string.set_track_bulk_link_done, listOf(report.linked, report.skipped)))
+            }
+            .onFailure { _events.send(SettingsEvent.Failure(it)) }
+        busy.value = false
+    }
+
+    fun bulkUnlinkTracker(service: TrackService, removeRemote: Boolean) = viewModelScope.launch(ScreenErrors) {
+        busy.value = true
+        runCatchingApp { trackers.bulkUnlink(service, removeRemote) }
+            .onSuccess { count ->
+                _events.send(SettingsEvent.Message(R.string.set_track_bulk_unlink_done, listOf(count)))
+            }
+            .onFailure { _events.send(SettingsEvent.Failure(it)) }
+        busy.value = false
+    }
+
     fun resetAll() = viewModelScope.launch(ScreenErrors) {
         settings.resetAll()
         _events.send(SettingsEvent.Message(R.string.set_reset_done))

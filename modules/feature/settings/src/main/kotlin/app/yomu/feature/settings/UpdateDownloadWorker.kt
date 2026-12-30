@@ -39,6 +39,20 @@ class WorkUpdateBackground(private val context: Context) : UpdateBackground {
         WorkManager.getInstance(context).enqueueUniqueWork(UpdateDownloadWorker.NAME, ExistingWorkPolicy.REPLACE, request)
     }
 
+    /** Enqueues a background update download restricted to unmetered Wi-Fi (for automatic GitHub updates). */
+    fun startWifiAutoDownload(release: ReleaseInfo) {
+        val request = OneTimeWorkRequestBuilder<UpdateDownloadWorker>()
+            .setConstraints(
+                Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.UNMETERED)
+                    .setRequiresBatteryNotLow(true)
+                    .build(),
+            )
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.MINUTES)
+            .build()
+        WorkManager.getInstance(context).enqueueUniqueWork(UpdateDownloadWorker.NAME, ExistingWorkPolicy.KEEP, request)
+    }
+
     override fun cancel() {
         WorkManager.getInstance(context).cancelUniqueWork(UpdateDownloadWorker.NAME)
         Notifications.cancel(context, Notifications.ID_APP_UPDATE)

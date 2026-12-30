@@ -101,4 +101,8 @@
     <string name="mr_volume_keys_sum">Les boutons de volume tournent les pages</string>
     <string name="mr_volume_invert_sum">Volume + avance d\'une page</string>
     <string name="mr_unlock">Déverrouiller le zoom</string>
+    <string name="mr_blank_chapter_page">Page blanche entre les chapitres</string>
+    <string name="mr_blank_chapter_page_sum">Afficher un séparateur vierge au lieu de la carte de transition</string>
+    <string name="mr_swipe_friction">Résistance du balayage</string>
+    <string name="mr_swipe_friction_sum">Ajuster la distance de balayage pour tourner une page</string>
 </resources>

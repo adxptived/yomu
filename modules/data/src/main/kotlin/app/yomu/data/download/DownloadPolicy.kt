@@ -88,7 +88,7 @@ data class TaskProgress(val state: State, val fraction: Float?, val createdAt: L
             val state = when (item.status) {
                 DownloadStatus.RUNNING -> State.RUNNING
                 DownloadStatus.QUEUED -> State.QUEUED
-                DownloadStatus.PAUSED -> State.PAUSED
+                DownloadStatus.PAUSED, DownloadStatus.NEEDS_SOLVE -> State.PAUSED
                 DownloadStatus.FAILED -> State.FAILED
                 DownloadStatus.DONE -> State.DONE
                 DownloadStatus.CANCELLED -> return null

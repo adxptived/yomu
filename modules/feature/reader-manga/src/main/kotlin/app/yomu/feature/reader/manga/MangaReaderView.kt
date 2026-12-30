@@ -47,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -696,6 +697,9 @@ private fun Paged(controller: MangaController, listener: MangaListener, layout: 
     val content: @Composable (Int) -> Unit = { slot ->
         val boundary = layout.breakOf(slot)
         when {
+            boundary != null && s.blankPageBetweenChapters && !boundary.last -> Box(
+                Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { listener.onMenu() } },
+            )
             boundary != null -> EdgePage(
                 next = true,
                 available = if (boundary.last) hasNext else true,
@@ -725,15 +729,17 @@ private fun Paged(controller: MangaController, listener: MangaListener, layout: 
     }
     // A locked page keeps its position: swiping must not turn the page while the zoom stays as the user set it.
     val swipe = !s.zoomLock
+    val snapThreshold = (0.35f * s.swipeFriction.coerceIn(0.5f, 2f)).coerceIn(0.15f, 0.75f)
+    val fling = PagerDefaults.flingBehavior(state = pager, snapPositionalThreshold = snapThreshold)
     if (s.direction == MangaDirection.VERTICAL) {
         VerticalPager(
             state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1,
-            userScrollEnabled = swipe, key = { it },
+            userScrollEnabled = swipe, flingBehavior = fling, key = { it },
         ) { content(it) }
     } else {
         HorizontalPager(
             state = pager, modifier = Modifier.fillMaxSize(), reverseLayout = rtl, beyondViewportPageCount = 1,
-            userScrollEnabled = swipe, key = { it },
+            userScrollEnabled = swipe, flingBehavior = fling, key = { it },
         ) { content(it) }
     }
 }

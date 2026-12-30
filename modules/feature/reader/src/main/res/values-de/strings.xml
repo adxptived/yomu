@@ -623,4 +623,8 @@
     <string name="reader_end_of_book">Ende des Buchs</string>
     <string name="reader_unlock_zoom">Zoom entsperren</string>
     <string name="reader_lock_zoom">Zoom sperren</string>
+    <string name="rs_pdf_export_epub">PDF in EPUB konvertieren</string>
+    <string name="rs_pdf_export_epub_sum">Dieses PDF als fließendes EPUB-Buch ohne feste Seiten speichern</string>
+    <string name="rs_pdf_export_epub_done">Als EPUB gespeichert</string>
+    <string name="rs_pdf_export_epub_scanned">Dieses PDF enthält keine Textebene (gescannte Seiten)</string>
 </resources>

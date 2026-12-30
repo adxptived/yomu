@@ -1,5 +1,8 @@
 package app.yomu.feature.catalog
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.outlined.Save
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
@@ -443,6 +446,11 @@ private fun TitleContent(
     val numberWidth = rememberNumberWidth(chapters, stats.total)
 
     val e = entry
+    val exportNovelEpub = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/epub+zip"),
+    ) { uri ->
+        if (uri != null) viewModel.exportNovelEpub(context, uri)
+    }
     LaunchedEffect(e?.type) {
         if (e?.type == ContentType.NOVEL) app.yomu.core.ui.components.WebViewWarmup.schedule(context)
     }
@@ -615,6 +623,16 @@ private fun TitleContent(
                                         icon = Icons.Outlined.CloudDownload,
                                         onClick = { showDownloadMenu = false; haptic.confirm(); viewModel.downloadAll() },
                                     )
+                                    if (entry?.type == ContentType.NOVEL) {
+                                        val suggestedEpubName = remember(entry?.title) {
+                                            app.yomu.core.common.Files.sanitize(entry?.title.orEmpty().ifBlank { "novel" }) + ".epub"
+                                        }
+                                        YomuMenuItem(
+                                            text = stringResource(R.string.title_export_epub),
+                                            icon = Icons.Outlined.Save,
+                                            onClick = { showDownloadMenu = false; exportNovelEpub.launch(suggestedEpubName) },
+                                        )
+                                    }
                                     HorizontalDivider()
                                     YomuMenuItem(
                                         text = stringResource(R.string.download_delete_read),
@@ -2772,7 +2790,7 @@ private fun LinkRow(
 internal enum class RowDownload { FAILED, RUNNING, QUEUED, DONE, NONE }
 
 internal fun chapterDownloadState(downloaded: Boolean, status: DownloadStatus?): RowDownload = when (status) {
-    DownloadStatus.FAILED -> RowDownload.FAILED
+    DownloadStatus.FAILED, DownloadStatus.NEEDS_SOLVE -> RowDownload.FAILED
     DownloadStatus.RUNNING -> RowDownload.RUNNING
     DownloadStatus.PAUSED, DownloadStatus.QUEUED -> RowDownload.QUEUED
     DownloadStatus.DONE, DownloadStatus.CANCELLED, null -> if (downloaded) RowDownload.DONE else RowDownload.NONE

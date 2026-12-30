@@ -896,12 +896,12 @@ interface DownloadDao {
                CASE WHEN pagesTotal > 0 THEN pagesDone * 1.0 / pagesTotal
                     WHEN bytesTotal > 0 THEN bytesDownloaded * 1.0 / bytesTotal END AS fraction,
                createdAt, 1 AS count
-        FROM downloads WHERE status IN ('RUNNING','QUEUED','PAUSED')
+        FROM downloads WHERE status IN ('RUNNING','QUEUED','PAUSED','NEEDS_SOLVE')
         UNION ALL
         SELECT 'FAILED', NULL, 0, COUNT(*) FROM downloads WHERE status = 'FAILED'
         UNION ALL
         SELECT 'DONE', NULL, 0, COUNT(*) FROM downloads WHERE status = 'DONE'
-          AND updatedAt >= (SELECT MIN(createdAt) FROM downloads WHERE status IN ('RUNNING','QUEUED','PAUSED'))
+          AND updatedAt >= (SELECT MIN(createdAt) FROM downloads WHERE status IN ('RUNNING','QUEUED','PAUSED','NEEDS_SOLVE'))
         """,
     )
     fun observeProgress(): Flow<List<DownloadProgressRow>>
@@ -909,7 +909,7 @@ interface DownloadDao {
     @Query("SELECT COALESCE(MIN(retryAt), -1) FROM downloads WHERE status = 'QUEUED'")
     fun observeEarliestQueued(): Flow<Long>
 
-    @Query("SELECT * FROM downloads ORDER BY CASE status WHEN 'RUNNING' THEN 0 WHEN 'QUEUED' THEN 1 WHEN 'PAUSED' THEN 2 WHEN 'FAILED' THEN 3 ELSE 4 END, priority DESC, createdAt, id")
+    @Query("SELECT * FROM downloads ORDER BY CASE status WHEN 'RUNNING' THEN 0 WHEN 'NEEDS_SOLVE' THEN 1 WHEN 'QUEUED' THEN 2 WHEN 'PAUSED' THEN 3 WHEN 'FAILED' THEN 4 ELSE 5 END, priority DESC, createdAt, id")
     fun observeAll(): Flow<List<DownloadTaskEntity>>
 
     @Query(
@@ -919,7 +919,7 @@ interface DownloadDao {
             SELECT id FROM downloads WHERE status IN ('DONE','CANCELLED')
             ORDER BY updatedAt DESC, id DESC LIMIT :historyLimit
         )
-        ORDER BY CASE status WHEN 'RUNNING' THEN 0 WHEN 'QUEUED' THEN 1 WHEN 'PAUSED' THEN 2 WHEN 'FAILED' THEN 3 ELSE 4 END,
+        ORDER BY CASE status WHEN 'RUNNING' THEN 0 WHEN 'NEEDS_SOLVE' THEN 1 WHEN 'QUEUED' THEN 2 WHEN 'PAUSED' THEN 3 WHEN 'FAILED' THEN 4 ELSE 5 END,
                  priority DESC, createdAt, id
         """,
     )
@@ -979,12 +979,21 @@ interface DownloadDao {
     @Query("UPDATE downloads SET status = 'QUEUED', attempts = :attempts, error = :error, updatedAt = :at, retryAt = :retryAt WHERE id = :id")
     suspend fun requeueAt(id: Long, attempts: Int, error: String?, at: Long, retryAt: Long)
 
-    @Query("SELECT * FROM downloads WHERE itemId = :itemId AND status IN ('QUEUED','RUNNING','PAUSED','FAILED') ORDER BY priority DESC, createdAt, id")
+    @Query("SELECT * FROM downloads WHERE itemId = :itemId AND status IN ('QUEUED','RUNNING','PAUSED','NEEDS_SOLVE','FAILED') ORDER BY priority DESC, createdAt, id")
     fun observeActiveForItem(itemId: Long): Flow<List<DownloadTaskEntity>>
 
-    /** Manual retry: failed, paused or cancelled tasks go back to the queue with a fresh retry budget. */
-    @Query("UPDATE downloads SET status = 'QUEUED', attempts = 0, error = NULL, updatedAt = :at, retryAt = 0 WHERE id IN (:ids) AND status IN ('PAUSED','FAILED','CANCELLED')")
+    /** Manual retry: failed, paused, needs-solve or cancelled tasks go back to the queue with a fresh retry budget. */
+    @Query("UPDATE downloads SET status = 'QUEUED', attempts = 0, error = NULL, updatedAt = :at, retryAt = 0 WHERE id IN (:ids) AND status IN ('PAUSED','NEEDS_SOLVE','FAILED','CANCELLED')")
     suspend fun restart(ids: Collection<Long>, at: Long)
+
+    @Query("UPDATE downloads SET status = 'NEEDS_SOLVE', error = :error, updatedAt = :at WHERE sourceId = :sourceId AND status = 'QUEUED'")
+    suspend fun pauseSourceForSolve(sourceId: Long, error: String?, at: Long): Int
+
+    @Query("UPDATE downloads SET status = 'QUEUED', attempts = 0, error = NULL, updatedAt = :at, retryAt = 0 WHERE sourceId = :sourceId AND status = 'NEEDS_SOLVE'")
+    suspend fun resumeSolvedForSource(sourceId: Long, at: Long): Int
+
+    @Query("UPDATE downloads SET status = 'QUEUED', attempts = 0, error = NULL, updatedAt = :at, retryAt = 0 WHERE id = :id AND status = 'NEEDS_SOLVE'")
+    suspend fun resumeSolvedTask(id: Long, at: Long): Int
 
     @Query("SELECT id FROM downloads WHERE status = :status")
     suspend fun idsWithStatus(status: String): List<Long>

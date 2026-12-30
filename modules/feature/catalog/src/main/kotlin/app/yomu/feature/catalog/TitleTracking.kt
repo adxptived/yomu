@@ -627,6 +627,7 @@ private fun TrackResultRow(result: TrackSearchResult, best: Boolean = false, onC
                 result.format?.takeIf { it.isNotBlank() },
                 result.year?.toString(),
                 result.totalChapters.takeIf { it > 0 }?.let { stringResource(R.string.track_result_chapters, it) },
+                result.score?.takeIf { it > 0f }?.let { "%.1f".format(java.util.Locale.ROOT, it / 10f) },
                 result.publishing?.takeIf { it.isNotBlank() },
             ).joinToString(" · ")
             if (meta.isNotEmpty()) Text(meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

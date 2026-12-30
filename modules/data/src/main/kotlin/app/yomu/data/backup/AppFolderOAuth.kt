@@ -25,7 +25,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.UUID
 
-/** The two application-folder providers. Configuration is passed by the app at build time. */
+/** Application-folder cloud providers. Configuration is passed by the app at build time. */
 enum class AppFolderProvider(
     val label: String,
     val redirectHost: String,
@@ -46,13 +46,28 @@ enum class AppFolderProvider(
         "https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize",
         "https://login.microsoftonline.com/consumers/oauth2/v2.0/token",
         "offline_access Files.ReadWrite.AppFolder User.Read",
+    ),
+    GOOGLE_DRIVE(
+        "Google Drive",
+        "gdrive-auth",
+        "https://accounts.google.com/o/oauth2/v2/auth",
+        "https://oauth2.googleapis.com/token",
+        "https://www.googleapis.com/auth/drive.appdata",
     );
 
     val redirect: String get() = "yomu://$redirectHost"
 }
 
-data class AppFolderOAuthConfig(val dropbox: String = "", val oneDrive: String = "") {
-    fun id(provider: AppFolderProvider): String = if (provider == AppFolderProvider.DROPBOX) dropbox else oneDrive
+data class AppFolderOAuthConfig(
+    val dropbox: String = "",
+    val oneDrive: String = "",
+    val googleDrive: String = "",
+) {
+    fun id(provider: AppFolderProvider): String = when (provider) {
+        AppFolderProvider.DROPBOX -> dropbox
+        AppFolderProvider.ONEDRIVE -> oneDrive
+        AppFolderProvider.GOOGLE_DRIVE -> googleDrive
+    }
 }
 
 @Serializable
@@ -100,17 +115,29 @@ class AppFolderOAuth(
         uri.scheme == "yomu" && uri.encodedAuthority == it.redirectHost && uri.path.isNullOrEmpty()
     }
 
-    fun secret(provider: AppFolderProvider): SecretPref =
-        if (provider == AppFolderProvider.DROPBOX) settings.dropboxRefreshToken else settings.onedriveRefreshToken
+    fun secret(provider: AppFolderProvider): SecretPref = when (provider) {
+        AppFolderProvider.DROPBOX -> settings.dropboxRefreshToken
+        AppFolderProvider.ONEDRIVE -> settings.onedriveRefreshToken
+        AppFolderProvider.GOOGLE_DRIVE -> settings.gdriveRefreshToken
+    }
 
-    private fun pendingSecret(provider: AppFolderProvider): SecretPref =
-        if (provider == AppFolderProvider.DROPBOX) settings.dropboxPendingAuth else settings.onedrivePendingAuth
+    private fun pendingSecret(provider: AppFolderProvider): SecretPref = when (provider) {
+        AppFolderProvider.DROPBOX -> settings.dropboxPendingAuth
+        AppFolderProvider.ONEDRIVE -> settings.onedrivePendingAuth
+        AppFolderProvider.GOOGLE_DRIVE -> settings.gdrivePendingAuth
+    }
 
-    private fun accountPref(provider: AppFolderProvider): Pref<String, String> =
-        if (provider == AppFolderProvider.DROPBOX) settings.dropboxAccountJson else settings.onedriveAccountJson
+    private fun accountPref(provider: AppFolderProvider): Pref<String, String> = when (provider) {
+        AppFolderProvider.DROPBOX -> settings.dropboxAccountJson
+        AppFolderProvider.ONEDRIVE -> settings.onedriveAccountJson
+        AppFolderProvider.GOOGLE_DRIVE -> settings.gdriveAccountJson
+    }
 
-    private fun revokedPref(provider: AppFolderProvider): Pref<Boolean, Boolean> =
-        if (provider == AppFolderProvider.DROPBOX) settings.dropboxRevoked else settings.onedriveRevoked
+    private fun revokedPref(provider: AppFolderProvider): Pref<Boolean, Boolean> = when (provider) {
+        AppFolderProvider.DROPBOX -> settings.dropboxRevoked
+        AppFolderProvider.ONEDRIVE -> settings.onedriveRevoked
+        AppFolderProvider.GOOGLE_DRIVE -> settings.gdriveRevoked
+    }
 
     fun observeStatus(provider: AppFolderProvider): Flow<CloudAccountStatus> =
         combine(
@@ -144,7 +171,16 @@ class AppFolderOAuth(
             .addQueryParameter("state", pkce.state)
             .addQueryParameter("code_challenge", pkce.challenge)
             .addQueryParameter("code_challenge_method", "S256")
-            .apply { if (provider == AppFolderProvider.DROPBOX) addQueryParameter("token_access_type", "offline") }
+            .apply {
+                when (provider) {
+                    AppFolderProvider.DROPBOX -> addQueryParameter("token_access_type", "offline")
+                    AppFolderProvider.GOOGLE_DRIVE -> {
+                        addQueryParameter("access_type", "offline")
+                        addQueryParameter("prompt", "consent")
+                    }
+                    AppFolderProvider.ONEDRIVE -> Unit
+                }
+            }
             .build().toString()
     }
 
@@ -188,6 +224,7 @@ class AppFolderOAuth(
         val url = when (provider) {
             AppFolderProvider.DROPBOX -> "https://api.dropboxapi.com/2/users/get_current_account"
             AppFolderProvider.ONEDRIVE -> "https://graph.microsoft.com/v1.0/me"
+            AppFolderProvider.GOOGLE_DRIVE -> "https://www.googleapis.com/drive/v3/about?fields=user(displayName,emailAddress,permissionId)"
         }
         val request = Request.Builder().url(url).header("Authorization", "Bearer $token").let { builder ->
             if (provider == AppFolderProvider.DROPBOX) builder.post(ByteArray(0).toRequestBody(null)) else builder.get()
@@ -220,6 +257,15 @@ class AppFolderOAuth(
                     accountId = obj.str("id").orEmpty(),
                     updatedAt = System.currentTimeMillis(),
                 )
+                AppFolderProvider.GOOGLE_DRIVE -> {
+                    val userObj = obj["user"] as? JsonObject
+                    CloudAccountProfile(
+                        displayName = userObj.str("displayName").orEmpty(),
+                        email = userObj.str("emailAddress").orEmpty(),
+                        accountId = userObj.str("permissionId").orEmpty(),
+                        updatedAt = System.currentTimeMillis(),
+                    )
+                }
             }
             accountPref(provider).set(json.encodeToString(profile))
             return profile
@@ -238,9 +284,43 @@ class AppFolderOAuth(
     suspend fun backend(provider: AppFolderProvider): SyncBackend {
         val session = session(provider)
         val token = suspend { accessToken(provider, session.binding) }
-        return when (provider) {
+        val delegate = when (provider) {
             AppFolderProvider.DROPBOX -> DropboxSyncBackend(client(), token, session.binding)
             AppFolderProvider.ONEDRIVE -> OneDriveSyncBackend(client(), token, session.binding)
+            AppFolderProvider.GOOGLE_DRIVE -> GoogleDriveSyncBackend(client(), token, session.binding)
+        }
+        return object : SyncBackend {
+            override val id: String get() = delegate.id
+            override suspend fun read(): SyncFile? = withUnauthorizedRetry(provider, session.binding) { delegate.read() }
+            override suspend fun write(bytes: ByteArray, previous: SyncFile?) =
+                withUnauthorizedRetry(provider, session.binding) { delegate.write(bytes, previous) }
+            override suspend fun check() = withUnauthorizedRetry(provider, session.binding) { delegate.check() }
+        }
+    }
+
+    private suspend fun <T> withUnauthorizedRetry(
+        provider: AppFolderProvider,
+        binding: String,
+        block: suspend () -> T,
+    ): T {
+        return try {
+            block()
+        } catch (e: SyncHttpException) {
+            if (e.status != 401) throw e
+            val hadCached = invalidateAccess(provider, binding)
+            if (!hadCached) throw e
+            // Cached token may have been revoked or expired early: force one refresh and retry once.
+            block()
+        }
+    }
+
+    private suspend fun invalidateAccess(provider: AppFolderProvider, binding: String): Boolean = lock.withLock {
+        val current = access[provider]
+        if (current != null && current.binding == binding) {
+            access.remove(provider)
+            true
+        } else {
+            false
         }
     }
 

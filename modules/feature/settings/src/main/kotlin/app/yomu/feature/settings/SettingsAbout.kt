@@ -143,6 +143,7 @@ internal fun ColumnScope.AboutSection(vm: SettingsViewModel) {
     SettingsCard {
         UpdateItem(vm.updates, version, timeFormat)
         SwitchPref(vm, vm.settings.updateAutoCheck, R.string.set_update_auto, R.string.set_update_auto_sum)
+        SwitchPref(vm, vm.settings.autoDownloadAppUpdatesWifi, R.string.set_update_auto_wifi, R.string.set_update_auto_wifi_sum)
         if (skipped.isNotBlank()) {
             PreferenceItem(
                 stringResource(R.string.set_update_skip_clear),

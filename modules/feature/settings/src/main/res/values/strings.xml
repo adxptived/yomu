@@ -1135,4 +1135,25 @@
     <string name="set_badge_format">File format as text</string>
     <string name="set_badge_both">Type icon and file format</string>
     <string name="set_badge_none">Off</string>
+    <string name="set_update_auto_wifi">Auto-download updates on Wi-Fi</string>
+    <string name="set_update_auto_wifi_sum">Download verified GitHub releases in the background when on Wi-Fi</string>
+    <string name="set_ext_install_mode">Extension installer</string>
+    <string name="set_ext_install_private">Private (built-in, silent)</string>
+    <string name="set_ext_install_system">System PackageInstaller</string>
+    <string name="set_ext_install_shizuku">Shizuku (silent system)</string>
+    <string name="set_ext_auto_update">Auto-update extensions</string>
+    <string name="set_ext_auto_update_sum">Silently update trusted extensions in the background</string>
+    <string name="set_ext_auto_update_wifi">Only update extensions on Wi-Fi</string>
+    <string name="set_track_reverse">Reverse progress sync</string>
+    <string name="set_track_reverse_sum">Mark local chapters as read when the tracker is further ahead</string>
+    <string name="set_track_title_lang">Tracker title language</string>
+    <string name="set_track_lang_auto">Automatic</string>
+    <string name="set_track_lang_native">Native</string>
+    <string name="set_track_bulk_link">Bulk link library</string>
+    <string name="set_track_bulk_link_sum">Match and link unlinked favorites to a tracker automatically</string>
+    <string name="set_track_bulk_link_done">Linked %1$d titles (%2$d skipped)</string>
+    <string name="set_track_bulk_unlink">Bulk unlink library</string>
+    <string name="set_track_bulk_unlink_sum">Remove all links for a tracking service</string>
+    <string name="set_track_bulk_unlink_remote">Also delete entries from the tracker site</string>
+    <string name="set_track_bulk_unlink_done">Unlinked %1$d titles</string>
 </resources>

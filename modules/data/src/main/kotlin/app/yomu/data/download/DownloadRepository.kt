@@ -392,9 +392,24 @@ class DownloadRepository(
     }
 
     /** Paused by the user: messages of earlier attempts are dropped (an automatic pause keeps its reason, see [runQueue]). */
+    /** Resumes tasks paused for a CAPTCHA / Cloudflare challenge after the user solved it in WebView. */
+    suspend fun resumeAfterSolve(sourceId: Long?, taskId: Long) = controls.withLock {
+        val now = System.currentTimeMillis()
+        val resumed = if (sourceId != null) {
+            dao.resumeSolvedForSource(sourceId, now)
+        } else {
+            dao.resumeSolvedTask(taskId, now)
+        }
+        if (resumed > 0) DownloadWorker.start(context, settings.downloadWifiOnly.get())
+    }
+
     suspend fun pauseAll() = pause(dao.idsWithStatus(DownloadStatus.QUEUED.name) + dao.idsWithStatus(DownloadStatus.RUNNING.name))
 
-    suspend fun resumeAll() = resume(dao.idsWithStatus(DownloadStatus.PAUSED.name) + dao.idsWithStatus(DownloadStatus.FAILED.name))
+    suspend fun resumeAll() = resume(
+        dao.idsWithStatus(DownloadStatus.PAUSED.name) +
+            dao.idsWithStatus(DownloadStatus.NEEDS_SOLVE.name) +
+            dao.idsWithStatus(DownloadStatus.FAILED.name),
+    )
 
     suspend fun clearFinished() = controls.withLock { dao.clearFinished() }
 
@@ -558,6 +573,12 @@ class DownloadRepository(
                 cleanUp(task)
                 dao.setStatus(listOf(task.id), DownloadStatus.PAUSED.name, message, now)
                 noSpace.set(true)
+            }
+            AppError.from(e) is AppError.NeedsWebView -> {
+                // Cloudflare / CAPTCHA challenge: pause only this task (and queued tasks of the same source)
+                // with a Solve action so downloads from other sources keep running uninterrupted.
+                dao.setStatus(listOf(task.id), DownloadStatus.NEEDS_SOLVE.name, message, now)
+                task.sourceId?.let { dao.pauseSourceForSolve(it, message, now) }
             }
             network?.isOnline == false -> {
                 // Not the task's fault: it waits in the queue and the worker retries when the network is back.
@@ -733,15 +754,24 @@ class DownloadRepository(
                 val requestedExt = extensionFor(t.mimeType, t.url)
                 val expectsText = requestedExt == ".html" || requestedExt == ".txt" || requestedExt == ".fb2" || requestedExt == ".md" || "html" in t.mimeType.orEmpty()
                 if (!expectsText && contentType?.startsWith("text/html") == true && ImageSniffer.looksLikeText(ImageSniffer.head(part))) {
+                    val sample = runCatching { part.inputStream().use { it.readNBytes(16_384).decodeToString() } }.getOrDefault("")
                     part.delete()
+                    if (BookFormatSniffer.looksLikeChallengeHtml(sample)) {
+                        throw AppError.NeedsWebView(t.url)
+                    }
                     throw UnexpectedContentException("HTML instead of ${t.mimeType ?: ext}")
                 }
-                val name = Files.sanitize(disposition?.let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrNull() } ?: (t.title + ext))
+                val resolvedExt = if (ext.isBlank() || ext == ".bin" || ext == ".dat") {
+                    BookFormatSniffer.detectExtension(part) ?: ext
+                } else {
+                    ext
+                }
+                val name = Files.sanitize(disposition?.let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrNull() } ?: (t.title + resolvedExt))
                 if (!stillRunning(t.id)) return
                 // Perform file move and library import outside the queue mutex so other downloads and Pause/Cancel
                 // are never blocked behind a large library import.
                 val (dest, outcome, finalPath) = withContext(NonCancellable) {
-                    val target = uniqueFile(booksDir, if (name.contains('.')) name else name + ext)
+                    val target = uniqueFile(booksDir, if (name.contains('.')) name else name + resolvedExt)
                     validatorFile.delete()
                     if (!part.renameTo(target)) {
                         part.copyTo(target, overwrite = false)
@@ -856,7 +886,7 @@ class DownloadRepository(
                 check(!destination.exists()) { "Chapter destination already exists" }
                 if (dao.recordChapterPublication(task.id, destination.path, count) == 0) return@withContext
                 java.nio.file.Files.move(staged.toPath(), destination.toPath(), ATOMIC_MOVE)
-                if (destination.isDirectory) {
+                if (destination.isDirectory && entry.type != ContentType.NOVEL) {
                     ChapterDownloadFiles.writeFolderManifest(destination, destination.listFiles().orEmpty().toList())
                 }
                 commitChapter(task, chapter.id, destination, count)
@@ -952,9 +982,27 @@ class DownloadRepository(
         clearLegacyDraft(entry, chapter)
         val draft = chapterDraft(t).also { it.mkdirs() }
         if (entry.type == ContentType.NOVEL) {
-            val html = catalog.novelContent(chapterId)
-            File(draft, "ready.html").writeText(Xhtml.page(chapter.name, Xhtml.fromFragment(html), null, css = ""))
-            publishChapter(t, entry, chapter, ".html", 1)
+            val rawHtml = catalog.novelContent(chapterId)
+            NovelDownloadProcessor.validate(rawHtml, chapter.url)
+            val cleaned = NovelDownloadProcessor.cleanHtml(rawHtml)
+            val stagedFolder = File(draft, "ready.folder")
+            val imagesDir = File(stagedFolder, "images")
+            val (finalBody, imageCount) = NovelDownloadProcessor.downloadImages(
+                cleanBodyHtml = cleaned,
+                imagesDir = imagesDir,
+                baseUrl = chapter.url,
+                client = net.downloadClient,
+            )
+            val page = Xhtml.page(chapter.name, finalBody, null, css = "")
+            if (imageCount > 0) {
+                stagedFolder.mkdirs()
+                File(stagedFolder, "index.html").writeText(page)
+                publishChapter(t, entry, chapter, "", 1 + imageCount)
+            } else {
+                stagedFolder.deleteRecursively()
+                File(draft, "ready.html").writeText(page)
+                publishChapter(t, entry, chapter, ".html", 1)
+            }
             return@withContext
         }
         val (source, pages) = try {
@@ -1240,6 +1288,14 @@ class DownloadRepository(
             null
         }
         ChapterCbzExport.write(pages, out, info)
+    }
+
+    /** Compiles all downloaded chapters of a novel entry into a self-contained EPUB 3 archive. */
+    suspend fun exportNovelToEpub(entryId: Long, out: OutputStream): Int = withContext(Dispatchers.IO) {
+        val entry = catalog.entry(entryId) ?: throw IOException("Title not found")
+        val chapters = ChapterOrder.reading(catalog.chapters(entryId).filter { it.downloaded && !it.localPath.isNullOrBlank() })
+        if (chapters.isEmpty()) throw IOException("No downloaded chapters to export")
+        NovelDownloadProcessor.exportToEpub(entry, chapters, out)
     }
 
     /** Deletes downloaded files of chapters (used manually and by auto delete after reading). */

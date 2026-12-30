@@ -1220,4 +1220,6 @@
     <string name="rec_avail_needs_check">Проверить при открытии</string>
     <string name="rec_avail_auth_required">Нужен вход</string>
     <string name="rec_avail_description_only">Только описание</string>
+    <string name="title_export_epub">Экспортировать скачанные главы в EPUB</string>
+    <string name="title_export_epub_done">Экспортировано глав в EPUB: %1$s</string>
 </resources>

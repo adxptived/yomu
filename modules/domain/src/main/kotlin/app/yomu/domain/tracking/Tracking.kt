@@ -31,6 +31,9 @@ enum class TrackStatus(val code: Int) {
     }
 }
 
+/** Preferred title language when searching and displaying tracker results. */
+enum class TrackTitleLanguage { AUTO, ROMAJI, ENGLISH, NATIVE, RUSSIAN }
+
 /** A title found on a service. */
 data class TrackSearchResult(
     val remoteId: Long,
@@ -50,7 +53,15 @@ data class TrackSearchResult(
     /** Average score of the service, 0–100 (null when absent). */
     val score: Float? = null,
     val service: TrackService = TrackService.ANILIST,
-)
+) {
+    /** Compact metadata line for search result cards: format · year · N ch · score. */
+    fun metadataSummary(): String = listOfNotNull(
+        format?.takeIf { it.isNotBlank() },
+        year?.takeIf { it > 0 }?.toString(),
+        totalChapters.takeIf { it > 0 }?.let { "$it ch" },
+        score?.takeIf { it > 0f }?.let { "%.1f".format(java.util.Locale.ROOT, it / 10f) },
+    ).joinToString(" · ")
+}
 
 /** The user's list entry for a title on a service. Dates are epoch milliseconds, 0 = not set; score is 0–10. */
 data class TrackEntry(

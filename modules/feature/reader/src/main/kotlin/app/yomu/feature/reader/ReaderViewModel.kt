@@ -3383,6 +3383,40 @@ class ReaderViewModel(
         }
     }
 
+    /** Converts the currently open PDF book into a reflowable EPUB 3 file written to [uri]. */
+    fun exportPdfAsEpub(uri: android.net.Uri) = viewModelScope.launch(ScreenErrors) {
+        val pdfController = ((content.value as? UiState.Data)?.value as? ReaderContent.Pdf)?.controller ?: return@launch
+        val bookTitle = title.value.ifBlank { "Book" }
+        val result = runCatching {
+            withContext(Dispatchers.IO) {
+                val pdf = pdfController.pdf
+                val pages = ArrayList<app.yomu.data.book.PdfToEpubConverter.PageLines>(pdf.pageCount)
+                for (i in 0 until pdf.pageCount) {
+                    val (pw, _) = pdf.pageSize(i)
+                    pages += app.yomu.data.book.PdfToEpubConverter.PageLines(pdf.lines(i), pw.toFloat())
+                }
+                val out = context.contentResolver.openOutputStream(uri)
+                    ?: throw java.io.IOException("Cannot open output file")
+                out.use {
+                    app.yomu.data.book.PdfToEpubConverter.convert(
+                        pages = pages,
+                        meta = app.yomu.data.book.EpubMeta(title = bookTitle),
+                        out = it,
+                    )
+                }
+            }
+        }
+        result.onSuccess {
+            events.trySend(ReaderEvent.Message(R.string.rs_pdf_export_epub_done))
+        }.onFailure { err ->
+            if (err is app.yomu.data.book.ScannedPdfException) {
+                events.trySend(ReaderEvent.Message(R.string.rs_pdf_export_epub_scanned))
+            } else {
+                events.trySend(ReaderEvent.Error(err))
+            }
+        }
+    }
+
     /**
      * "Fit the page": drops the pinch zoom and pan of the current PDF or comic page. The page itself, its reading
      * position and every format setting stay as they are; a locked page starts again at the fit scale.

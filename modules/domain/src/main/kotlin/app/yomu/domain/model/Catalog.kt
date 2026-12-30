@@ -61,7 +61,7 @@ data class ChapterInfo(
     val sourceOrder: Int = 0,
 )
 
-enum class DownloadStatus { QUEUED, RUNNING, PAUSED, DONE, FAILED, CANCELLED }
+enum class DownloadStatus { QUEUED, RUNNING, PAUSED, NEEDS_SOLVE, DONE, FAILED, CANCELLED }
 enum class DownloadKind { BOOK, CHAPTER, EXTENSION }
 
 data class DownloadItem(

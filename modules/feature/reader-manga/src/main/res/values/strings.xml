@@ -101,4 +101,8 @@
     <string name="mr_volume_keys_sum">Volume buttons turn pages</string>
     <string name="mr_volume_invert_sum">Volume up turns forward</string>
     <string name="mr_unlock">Unlock zoom</string>
+    <string name="mr_blank_chapter_page">Blank page between chapters</string>
+    <string name="mr_blank_chapter_page_sum">Show a clean blank separator instead of the chapter transition card</string>
+    <string name="mr_swipe_friction">Page swipe friction</string>
+    <string name="mr_swipe_friction_sum">Adjust how far you need to drag to turn a page</string>
 </resources>

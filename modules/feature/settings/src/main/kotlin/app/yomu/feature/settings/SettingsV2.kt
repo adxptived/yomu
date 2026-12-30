@@ -35,6 +35,8 @@ import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.LinkOff
 import androidx.compose.material.icons.outlined.Password
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.RestartAlt
@@ -400,6 +402,69 @@ internal fun ColumnScope.TrackingSection(vm: SettingsViewModel) {
     SettingsCard {
         SwitchPref(vm, s.trackAutoUpdate, R.string.set_track_auto, R.string.set_track_auto_sum)
         SwitchPref(vm, s.trackAlignProgress, R.string.set_track_align, R.string.set_track_align_sum)
+        SwitchPref(vm, s.trackReverseSync, R.string.set_track_reverse, R.string.set_track_reverse_sum)
+        ChoicePref(
+            vm,
+            s.trackTitleLanguage,
+            R.string.set_track_title_lang,
+            listOf(
+                app.yomu.domain.tracking.TrackTitleLanguage.AUTO.name to stringResource(R.string.set_track_lang_auto),
+                app.yomu.domain.tracking.TrackTitleLanguage.ROMAJI.name to "Romaji",
+                app.yomu.domain.tracking.TrackTitleLanguage.ENGLISH.name to "English",
+                app.yomu.domain.tracking.TrackTitleLanguage.NATIVE.name to stringResource(R.string.set_track_lang_native),
+                app.yomu.domain.tracking.TrackTitleLanguage.RUSSIAN.name to "Русский",
+            ),
+        )
+        val busy by vm.busy.collectAsStateWithLifecycle()
+        val loggedInServices = remember(version) { TrackService.entries.filter { vm.trackers.tracker(it).loggedIn() } }
+        var showBulkLink by remember { mutableStateOf(false) }
+        var showBulkUnlink by remember { mutableStateOf(false) }
+        if (loggedInServices.isNotEmpty()) {
+            PreferenceItem(
+                stringResource(R.string.set_track_bulk_link),
+                stringResource(R.string.set_track_bulk_link_sum),
+                enabled = !busy,
+                onClick = { showBulkLink = true },
+                icon = Icons.Outlined.Link,
+            )
+            PreferenceItem(
+                stringResource(R.string.set_track_bulk_unlink),
+                stringResource(R.string.set_track_bulk_unlink_sum),
+                enabled = !busy,
+                onClick = { showBulkUnlink = true },
+                icon = Icons.Outlined.LinkOff,
+            )
+        }
+        if (showBulkLink) {
+            app.yomu.core.ui.components.YomuDialog(
+                onDismissRequest = { showBulkLink = false },
+                title = { Text(stringResource(R.string.set_track_bulk_link)) },
+                text = {
+                    Column {
+                        loggedInServices.forEach { svc ->
+                            PreferenceItem(svc.displayName, onClick = { showBulkLink = false; vm.bulkLinkTracker(svc) })
+                        }
+                    }
+                },
+                confirmButton = { app.yomu.core.ui.components.YomuTextButton(onClick = { showBulkLink = false }) { Text(stringResource(CoreR.string.cancel)) } },
+            )
+        }
+        if (showBulkUnlink) {
+            var removeRemote by remember { mutableStateOf(false) }
+            app.yomu.core.ui.components.YomuDialog(
+                onDismissRequest = { showBulkUnlink = false },
+                title = { Text(stringResource(R.string.set_track_bulk_unlink)) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
+                        PreferenceSwitch(stringResource(R.string.set_track_bulk_unlink_remote), removeRemote, { removeRemote = it })
+                        loggedInServices.forEach { svc ->
+                            PreferenceItem(svc.displayName, onClick = { showBulkUnlink = false; vm.bulkUnlinkTracker(svc, removeRemote) })
+                        }
+                    }
+                },
+                confirmButton = { app.yomu.core.ui.components.YomuTextButton(onClick = { showBulkUnlink = false }) { Text(stringResource(CoreR.string.cancel)) } },
+            )
+        }
         val pushState = actionRowState(SettingsAction.PUSH_TRACKING, activeAction, completedAction)
         PreferenceItem(
             stringResource(R.string.set_track_push),

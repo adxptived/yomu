@@ -174,16 +174,14 @@ internal fun SyncWizardDialog(vm: SettingsViewModel) {
                                             modifier = Modifier.fillMaxWidth(),
                                         )
                                     }
-                                    SyncManager.DROPBOX -> AppFolderCredentialRow(
-                                        cloud,
-                                        app.yomu.data.backup.AppFolderProvider.DROPBOX,
-                                        onChanged = onCredentialChanged,
-                                    )
-                                    SyncManager.ONEDRIVE -> AppFolderCredentialRow(
-                                        cloud,
-                                        app.yomu.data.backup.AppFolderProvider.ONEDRIVE,
-                                        onChanged = onCredentialChanged,
-                                    )
+                                    SyncManager.DROPBOX, SyncManager.ONEDRIVE, SyncManager.GOOGLE_DRIVE -> {
+                                        val provider = app.yomu.data.backup.AppFolderProvider.entries.first { it.name == current.backend }
+                                        AppFolderCredentialRow(
+                                            cloud,
+                                            provider,
+                                            onChanged = onCredentialChanged,
+                                        )
+                                    }
                                     else -> {
                                         val folder by s.syncFolder.state()
                                         val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -252,6 +250,7 @@ internal fun SyncWizardDialog(vm: SettingsViewModel) {
                                     SyncManager.GITHUB -> stringResource(R.string.set_sync_target_github)
                                     SyncManager.DROPBOX -> "Dropbox"
                                     SyncManager.ONEDRIVE -> "OneDrive"
+                                    SyncManager.GOOGLE_DRIVE -> "Google Drive"
                                     else -> stringResource(R.string.set_sync_target_folder)
                                 }
                                 val interval = if (current.scheduleHours == 0) stringResource(R.string.set_off)

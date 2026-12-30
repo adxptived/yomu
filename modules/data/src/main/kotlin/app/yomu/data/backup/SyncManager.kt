@@ -55,6 +55,7 @@ class SyncManager(
         )
         DROPBOX -> cloud?.backend(AppFolderProvider.DROPBOX) ?: error("Dropbox is not configured")
         ONEDRIVE -> cloud?.backend(AppFolderProvider.ONEDRIVE) ?: error("OneDrive is not configured")
+        GOOGLE_DRIVE -> cloud?.backend(AppFolderProvider.GOOGLE_DRIVE) ?: error("Google Drive is not configured")
         else -> FolderSyncBackend(context, settings.syncFolder.get().takeIf { it.isNotBlank() }?.let(Uri::parse) ?: error("Sync folder is not selected"))
     }
 
@@ -315,6 +316,7 @@ class SyncManager(
         const val GITHUB = "GITHUB"
         const val DROPBOX = "DROPBOX"
         const val ONEDRIVE = "ONEDRIVE"
+        const val GOOGLE_DRIVE = "GOOGLE_DRIVE"
 
         /** Whether the selected target is set up (the folder, the WebDAV address or the GitHub token and repository). */
         suspend fun isConfigured(settings: AppSettings): Boolean = when (settings.syncBackend.get()) {
@@ -322,11 +324,13 @@ class SyncManager(
             GITHUB -> settings.githubToken.get().isNotBlank() && settings.githubRepo.get().isNotBlank()
             DROPBOX -> settings.dropboxRefreshToken.get().isNotBlank() && !settings.dropboxRevoked.get()
             ONEDRIVE -> settings.onedriveRefreshToken.get().isNotBlank() && !settings.onedriveRevoked.get()
+            GOOGLE_DRIVE -> settings.gdriveRefreshToken.get().isNotBlank() && !settings.gdriveRevoked.get()
             else -> settings.syncFolder.get().isNotBlank()
         }
 
         /** Network targets wait for a connection; a shared folder does not. */
-        fun needsNetwork(backend: String): Boolean = backend == WEBDAV || backend == GITHUB || backend == DROPBOX || backend == ONEDRIVE
+        fun needsNetwork(backend: String): Boolean =
+            backend == WEBDAV || backend == GITHUB || backend == DROPBOX || backend == ONEDRIVE || backend == GOOGLE_DRIVE
 
         internal data class SyncDocument(val state: SyncState, val folderSnapshot: FolderMetadataSnapshot? = null)
 

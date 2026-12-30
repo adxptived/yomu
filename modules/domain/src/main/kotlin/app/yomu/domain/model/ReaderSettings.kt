@@ -139,6 +139,10 @@ data class MangaSettings(
     val webtoonDoubleTapZoom: Boolean = true,
     /** Zoom factor used by double-tap in both paged and strip modes (default 1.5x). */
     val doubleTapZoom: Float = 1.5f,
+    /** Insert a clean blank separator page between chapters in paged mode instead of a transition card. */
+    val blankPageBetweenChapters: Boolean = false,
+    /** Page swipe friction multiplier (0.5 = light, 1.0 = normal, 2.0 = firm). */
+    val swipeFriction: Float = 1.0f,
     /**
      * Shows where to tap for a few seconds when a manga opens. Off by default since 1.8.0: the overlay covered the
      * first page every time. A new name on purpose, so the "on" stored by earlier versions is not carried over (the

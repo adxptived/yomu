@@ -1025,6 +1025,15 @@ internal fun pdfRepresentationTiles() = listOf(
 /** PDF: the layout, the crop of empty margins and the look of the scan. */
 @Composable
 private fun PdfSettingsContent(s: PdfSettings, vm: ReaderViewModel, query: String) {
+    val exportPdfEpub = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/epub+zip"),
+    ) { uri ->
+        if (uri != null) vm.exportPdfAsEpub(uri)
+    }
+    val currentTitle by vm.title.collectAsStateWithLifecycle()
+    val suggestedName = remember(currentTitle) {
+        app.yomu.core.common.Files.sanitize(currentTitle.ifBlank { "book" }) + ".epub"
+    }
     CollapsibleSection(
         title = stringResource(R.string.rs_pdf_group_layout),
         query = query,
@@ -1073,6 +1082,12 @@ private fun PdfSettingsContent(s: PdfSettings, vm: ReaderViewModel, query: Strin
             summary = stringResource(R.string.rs_pdf_double_tap_zoom_sum),
         )
         PreferenceSwitch(stringResource(R.string.rs_pdf_zoom_lock), s.zoomLock, { v -> vm.updatePdf { it.copy(zoomLock = v) } }, summary = stringResource(R.string.rs_zoom_lock_summary))
+        PreferenceItem(
+            stringResource(R.string.rs_pdf_export_epub),
+            stringResource(R.string.rs_pdf_export_epub_sum),
+            icon = Icons.AutoMirrored.Outlined.MenuBook,
+            onClick = { exportPdfEpub.launch(suggestedName) },
+        )
     }
     CollapsibleSection(
         title = stringResource(R.string.rs_pdf_group_crop),
