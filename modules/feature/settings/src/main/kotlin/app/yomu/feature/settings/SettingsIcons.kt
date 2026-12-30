@@ -154,6 +154,12 @@ internal fun settingIcon(title: Int): ImageVector? = when (title) {
     R.string.set_sync_book_files -> Icons.Outlined.CloudUpload
     R.string.set_sync_glossary -> Icons.Outlined.Translate
     R.string.set_track_align -> Icons.Outlined.Sync
+    R.string.set_track_reverse -> Icons.Outlined.Replay
+    R.string.set_track_title_lang -> Icons.Outlined.Language
+    R.string.set_ext_install_mode -> Icons.Outlined.Extension
+    R.string.set_ext_auto_update -> Icons.Outlined.Update
+    R.string.set_ext_auto_update_wifi -> Icons.Outlined.Wifi
+    R.string.set_update_auto_wifi -> Icons.Outlined.CloudDownload
     R.string.set_webdav_user -> Icons.Outlined.Key
     // Appearance
     R.string.set_theme -> Icons.Outlined.DarkMode

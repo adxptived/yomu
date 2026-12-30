@@ -54,7 +54,7 @@ import eu.kanade.tachiyomi.source.CatalogueSource as TCatalogueSource
 import eu.kanade.tachiyomi.source.Source as TSource
 import eu.kanade.tachiyomi.source.SourceFactory as TSourceFactory
 
-enum class ExtensionFormat { YOMU, TACHIYOMI }
+enum class ExtensionFormat { YOMU, TACHIYOMI, TSUNDOKU }
 
 enum class ExtensionStatus { LOADED, UNTRUSTED, BROKEN }
 
@@ -303,6 +303,7 @@ class ExtensionManager(
         val name = when (format) {
             ExtensionFormat.TACHIYOMI -> meta?.getString(T_META_NAME) ?: label.substringAfter("Tachiyomi: ")
             ExtensionFormat.YOMU -> label.removePrefix("Yomu: ")
+            ExtensionFormat.TSUNDOKU -> label.removePrefix("Tsundoku: ")
         }
         val versionCode = versionCodeOf(info)
         val signatures = signaturesOf(info)
@@ -343,6 +344,7 @@ class ExtensionManager(
             val sources = when (format) {
                 ExtensionFormat.TACHIYOMI -> loadTachiyomi(info, meta.getString(T_META_CLASS), path)
                 ExtensionFormat.YOMU -> loadYomu(info, meta.getString(Y_META_CLASS), path, app)
+                ExtensionFormat.TSUNDOKU -> loadTsundoku(info, path)
             }
             if (sources.isEmpty()) {
                 closeLoader(info.packageName)
@@ -359,6 +361,18 @@ class ExtensionManager(
             sources = sources,
             lang = when (langs.size) { 0 -> ""; 1 -> langs.first(); else -> "all" },
         )
+    }
+
+    private fun loadTsundoku(info: PackageInfo, apkPath: String): List<CatalogSource> {
+        val manifest = app.yomu.data.source.tsundoku.TsundokuCompat.parseManifest(info) ?: return emptyList()
+        val loader = PathClassLoader(apkPath, javaClass.classLoader)
+        loaders[info.packageName] = loader
+        return manifest.classNames.mapNotNull { className ->
+            runCatching {
+                val instance = Class.forName(className, false, loader).getDeclaredConstructor().newInstance()
+                app.yomu.data.source.tsundoku.TsundokuCompat.adapt(info.packageName, instance)
+            }.onFailure { Timber.w(it, "Failed to load Tsundoku class %s", className) }.getOrNull()
+        }
     }
 
     private fun classNames(info: PackageInfo, value: String?): List<String> =
@@ -815,6 +829,7 @@ class ExtensionManager(
             return when {
                 meta?.containsKey(Y_META_CLASS) == true -> ExtensionFormat.YOMU
                 info.reqFeatures.orEmpty().any { it.name == T_FEATURE } || meta?.containsKey(T_META_CLASS) == true -> ExtensionFormat.TACHIYOMI
+                app.yomu.data.source.tsundoku.TsundokuCompat.parseManifest(info) != null -> ExtensionFormat.TSUNDOKU
                 else -> null
             }
         }

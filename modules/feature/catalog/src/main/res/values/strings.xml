@@ -1186,4 +1186,6 @@
     <string name="rec_avail_needs_check">Check on open</string>
     <string name="rec_avail_auth_required">Sign-in required</string>
     <string name="rec_avail_description_only">Description only</string>
+    <string name="title_export_epub">Export downloaded chapters as EPUB</string>
+    <string name="title_export_epub_done">Exported %1$s chapters to EPUB</string>
 </resources>

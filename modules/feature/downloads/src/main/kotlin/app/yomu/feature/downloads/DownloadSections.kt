@@ -21,7 +21,7 @@ data class DownloadSections(
 ) {
     val isEmpty: Boolean get() = running.isEmpty() && queued.isEmpty() && failed.isEmpty() && finished.isEmpty()
     val hasActive: Boolean get() = running.isNotEmpty() || queued.any { it.status == DownloadStatus.QUEUED }
-    val hasPaused: Boolean get() = queued.any { it.status == DownloadStatus.PAUSED } || failed.isNotEmpty()
+    val hasPaused: Boolean get() = queued.any { it.status == DownloadStatus.PAUSED || it.status == DownloadStatus.NEEDS_SOLVE } || failed.isNotEmpty()
     val hasPending: Boolean get() = running.isNotEmpty() || queued.isNotEmpty() || failed.isNotEmpty()
 
     /** [queued] grouped by title; a title's group stays where its first chapter is in the queue. */
@@ -36,7 +36,7 @@ data class DownloadSections(
             for (item in list) {
                 when (item.status) {
                     DownloadStatus.RUNNING -> running += item
-                    DownloadStatus.QUEUED, DownloadStatus.PAUSED -> queued += item
+                    DownloadStatus.NEEDS_SOLVE, DownloadStatus.QUEUED, DownloadStatus.PAUSED -> queued += item
                     DownloadStatus.FAILED -> failed += item
                     DownloadStatus.DONE, DownloadStatus.CANCELLED -> finished += item
                 }

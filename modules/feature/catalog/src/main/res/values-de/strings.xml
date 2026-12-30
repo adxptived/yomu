@@ -1186,4 +1186,6 @@
     <string name="rec_avail_needs_check">Beim Öffnen prüfen</string>
     <string name="rec_avail_auth_required">Anmeldung erforderlich</string>
     <string name="rec_avail_description_only">Nur Beschreibung</string>
+    <string name="title_export_epub">Heruntergeladene Kapitel als EPUB exportieren</string>
+    <string name="title_export_epub_done">%1$s Kapitel als EPUB exportiert</string>
 </resources>

@@ -41,6 +41,7 @@ import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -89,6 +90,7 @@ import app.yomu.core.ui.components.SwipeAction
 import app.yomu.core.ui.components.SwipeActionsBox
 import app.yomu.core.ui.components.TopBarTitle
 import app.yomu.core.ui.components.TopLevelBody
+import app.yomu.core.ui.components.YomuAssistChip
 import app.yomu.core.ui.components.YomuCard
 import app.yomu.core.ui.components.YomuDropdownMenu
 import app.yomu.core.ui.components.YomuMenuItem
@@ -187,6 +189,7 @@ class DownloadsViewModel(
     }
     fun pause(items: List<DownloadItem>) = viewModelScope.launch(ScreenErrors) { repo.pause(items.map { it.id }) }
     fun resume(items: List<DownloadItem>) = viewModelScope.launch(ScreenErrors) { repo.resume(items.map { it.id }) }
+    fun resumeAfterSolve(sourceId: Long?, taskId: Long) = viewModelScope.launch(ScreenErrors) { repo.resumeAfterSolve(sourceId, taskId) }
     fun resumeIds(ids: List<Long>) = viewModelScope.launch(ScreenErrors) { repo.resume(ids) }
     fun cancel(items: List<DownloadItem>) = viewModelScope.launch(ScreenErrors) {
         val ids = items.map { it.id }
@@ -264,9 +267,16 @@ fun DownloadsEventsEffect(viewModel: DownloadsViewModel, snackbar: SnackbarHostS
     }
 }
 
+private val LocalSolveChallenge = compositionLocalOf<((url: String, sourceId: Long?, taskId: Long) -> Unit)?> { null }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DownloadsScreen(viewModel: DownloadsViewModel, onBack: () -> Unit, onOpenTitle: ((Long) -> Unit)? = null) {
+fun DownloadsScreen(
+    viewModel: DownloadsViewModel,
+    onBack: () -> Unit,
+    onOpenTitle: ((Long) -> Unit)? = null,
+    onSolveChallenge: ((url: String, sourceId: Long?, taskId: Long) -> Unit)? = null,
+) {
     val backdrop = rememberHazeState()
     val snackbar = remember { SnackbarHostState() }
     DownloadsEventsEffect(viewModel, snackbar)
@@ -289,6 +299,7 @@ fun DownloadsScreen(viewModel: DownloadsViewModel, onBack: () -> Unit, onOpenTit
                 viewModel,
                 Modifier.fillMaxSize().hazeSource(backdrop),
                 onOpenTitle,
+                onSolveChallenge = onSolveChallenge,
                 topInset = padding.calculateTopPadding(),
             )
         }
@@ -348,6 +359,7 @@ fun DownloadsContent(
     viewModel: DownloadsViewModel,
     modifier: Modifier = Modifier,
     onOpenTitle: ((Long) -> Unit)? = null,
+    onSolveChallenge: ((url: String, sourceId: Long?, taskId: Long) -> Unit)? = null,
     topInset: Dp = 0.dp,
 ) {
     val sections by viewModel.sections.collectAsStateWithLifecycle()
@@ -366,7 +378,7 @@ fun DownloadsContent(
     }
     LaunchedEffect(s?.finished?.size) { viewModel.refreshUsage() }
 
-    CompositionLocalProvider(LocalNetworkWait provides wait) {
+    CompositionLocalProvider(LocalNetworkWait provides wait, LocalSolveChallenge provides onSolveChallenge) {
         LazyColumn(modifier, contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(Dimens.xl))) {
             if (effectiveSummary.visible) item(key = "summary") { QueueSummary(effectiveSummary, wait, viewModel) }
             if (s == null) {
@@ -574,6 +586,7 @@ private fun DownloadRow(item: DownloadItem, vm: DownloadsViewModel, label: Strin
         if (uri != null) vm.exportCbz(item, uri)
     }
     val wait = LocalNetworkWait.current
+    val onSolveChallenge = LocalSolveChallenge.current
     val hasError = !item.error.isNullOrBlank()
     // A task sleeping before its next attempt is still RUNNING in the database, a requeued one is QUEUED.
     val retrying = hasError && item.status == DownloadStatus.RUNNING || item.status == DownloadStatus.QUEUED && item.attempts > 0 && hasError
@@ -581,6 +594,7 @@ private fun DownloadRow(item: DownloadItem, vm: DownloadsViewModel, label: Strin
     val percent = if (item.progress > 0f) (item.progress * 100).toInt().coerceIn(0, 100) else null
     val state: RowState = when {
         item.status == DownloadStatus.FAILED -> RowState(Icons.Outlined.ErrorOutline, stringResource(R.string.downloads_failed), true)
+        item.status == DownloadStatus.NEEDS_SOLVE -> RowState(Icons.Outlined.Security, stringResource(R.string.downloads_needs_solve), true)
         item.status == DownloadStatus.PAUSED -> RowState(Icons.Filled.Pause, stringResource(R.string.downloads_paused), hasError)
         retrying -> RowState(Icons.Filled.Sync, stringResource(R.string.downloads_retrying, attempt, maxRetries.coerceAtLeast(attempt), item.error.orEmpty()), true)
         item.status == DownloadStatus.QUEUED && wait == NetworkWait.OFFLINE -> RowState(Icons.Outlined.CloudOff, stringResource(R.string.downloads_state_waiting_network))
@@ -592,7 +606,7 @@ private fun DownloadRow(item: DownloadItem, vm: DownloadsViewModel, label: Strin
         else -> RowState(Icons.Outlined.Cancel, stringResource(R.string.downloads_cancelled))
     }
     val baseDetail = when {
-        item.status == DownloadStatus.FAILED || item.status == DownloadStatus.PAUSED && hasError -> item.error
+        item.status == DownloadStatus.FAILED || item.status == DownloadStatus.NEEDS_SOLVE || (item.status == DownloadStatus.PAUSED && hasError) -> item.error
         item.pagesTotal > 0 -> stringResource(R.string.downloads_pages_of, item.pagesDone, item.pagesTotal)
         item.bytesTotal > 0 -> "${Files.humanSize(item.bytesDownloaded)} / ${Files.humanSize(item.bytesTotal)}"
         item.bytesDownloaded > 0 -> Files.humanSize(item.bytesDownloaded)
@@ -634,7 +648,7 @@ private fun DownloadRow(item: DownloadItem, vm: DownloadsViewModel, label: Strin
                             }
                         }
                         if (detail != null) {
-                            val isErr = item.status == DownloadStatus.FAILED || item.status == DownloadStatus.PAUSED && hasError
+                            val isErr = item.status == DownloadStatus.FAILED || item.status == DownloadStatus.NEEDS_SOLVE || (item.status == DownloadStatus.PAUSED && hasError)
                             Text(
                                 detail,
                                 style = MaterialTheme.typography.bodySmall,
@@ -656,6 +670,22 @@ private fun DownloadRow(item: DownloadItem, vm: DownloadsViewModel, label: Strin
                 },
                 primaryAction = {
                     when (item.status) {
+                        DownloadStatus.NEEDS_SOLVE -> {
+                            if (onSolveChallenge != null) {
+                                YomuAssistChip(
+                                    onClick = { onSolveChallenge(item.url, item.sourceId, item.id) },
+                                    label = { Text(stringResource(R.string.downloads_solve)) },
+                                    leadingIcon = { Icon(Icons.Outlined.Security, null, Modifier.size(18.dp)) },
+                                )
+                            } else {
+                                GlassIconButton(onClick = { vm.resume(listOf(item)) }) {
+                                    PlayPauseMorphIcon(
+                                        playing = false,
+                                        contentDescription = stringResource(R.string.downloads_resume),
+                                    )
+                                }
+                            }
+                        }
                         DownloadStatus.RUNNING, DownloadStatus.QUEUED, DownloadStatus.PAUSED -> {
                             val paused = item.status == DownloadStatus.PAUSED
                             GlassIconButton(onClick = {

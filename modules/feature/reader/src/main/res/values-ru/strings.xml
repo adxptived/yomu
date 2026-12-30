@@ -626,4 +626,8 @@
     <string name="reader_end_of_book">Конец книги</string>
     <string name="reader_unlock_zoom">Снять фиксацию</string>
     <string name="reader_lock_zoom">Закрепить масштаб</string>
+    <string name="rs_pdf_export_epub">Конвертировать PDF в EPUB</string>
+    <string name="rs_pdf_export_epub_sum">Сохранить PDF как обычную книгу EPUB без фиксированных страниц</string>
+    <string name="rs_pdf_export_epub_done">Сохранено в EPUB</string>
+    <string name="rs_pdf_export_epub_scanned">В этом PDF нет текстового слоя (сканированные страницы)</string>
 </resources>

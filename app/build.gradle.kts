@@ -32,6 +32,7 @@ android {
         buildConfigField("String", "GITHUB_CLIENT_ID", "\"${trackerKey("YOMU_GITHUB_CLIENT_ID")}\"")
         buildConfigField("String", "DROPBOX_CLIENT_ID", "\"${trackerKey("YOMU_DROPBOX_CLIENT_ID")}\"")
         buildConfigField("String", "ONEDRIVE_CLIENT_ID", "\"${trackerKey("YOMU_ONEDRIVE_CLIENT_ID")}\"")
+        buildConfigField("String", "GDRIVE_CLIENT_ID", "\"${trackerKey("YOMU_GDRIVE_CLIENT_ID")}\"")
     }
     androidResources {
         generateLocaleConfig = true

@@ -100,4 +100,8 @@
     <string name="mr_volume_keys_sum">Кнопки громкости листают страницы</string>
     <string name="mr_volume_invert_sum">Громкость вверх — вперёд</string>
     <string name="mr_unlock">Снять блокировку</string>
+    <string name="mr_blank_chapter_page">Пустая страница между главами</string>
+    <string name="mr_blank_chapter_page_sum">Показывать пустую страницу-разделитель вместо карточки перехода</string>
+    <string name="mr_swipe_friction">Трение свайпа страниц</string>
+    <string name="mr_swipe_friction_sum">Настройте, насколько далеко нужно тянуть для перелистывания</string>
 </resources>

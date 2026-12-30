@@ -293,6 +293,35 @@ class TrackerManager(
         val fresh = remote.withLocal(track.toEntry()).toEntity(track.itemId, track.id, track.updatedAt, track.bookId)
             .copy(accountId = track.accountId)
         if (fresh != track) db.tracks().update(fresh.copy(updatedAt = System.currentTimeMillis()))
+        val linkedItemId = track.itemId
+        if (settings?.trackReverseSync?.get() == true && linkedItemId != null && remote.lastChapterRead > 0f) {
+            applyRemoteProgressLocked(linkedItemId, remote.lastChapterRead)
+        }
+    }
+
+    /**
+     * Reverse Tracking: pulls [remoteLastChapter] from a tracker into local chapters of [itemId],
+     * marking unread chapters with `0 < number <= remoteLastChapter` as read. Returns the count updated.
+     */
+    suspend fun pullRemoteProgress(itemId: Long, remoteLastChapter: Float): Int = mutex.withLock {
+        applyRemoteProgressLocked(itemId, remoteLastChapter)
+    }
+
+    /** Mass-links unlinked favorites to [service] using [BulkTrackLinker]. */
+    suspend fun bulkLink(service: TrackService, onProgress: (BulkLinkProgress) -> Unit = {}): BulkLinkReport =
+        BulkTrackLinker(db, this).linkUnlinked(service, onProgress)
+
+    /** Mass-unlinks all titles for [service], optionally removing them from the remote site. */
+    suspend fun bulkUnlink(service: TrackService, removeRemote: Boolean = false): Int =
+        BulkTrackLinker(db, this).unlinkAll(service, removeRemote)
+
+    private suspend fun applyRemoteProgressLocked(itemId: Long, remoteLastChapter: Float): Int {
+        if (remoteLastChapter <= 0f) return 0
+        val chapters = db.catalog().chapters(itemId)
+        val toMark = chapters.filter { !it.read && it.number > 0f && it.number <= remoteLastChapter }
+        if (toMark.isEmpty()) return 0
+        db.catalog().setRead(toMark.map { it.id }, read = true)
+        return toMark.size
     }
 
     private val chapterReadJobs = java.util.concurrent.ConcurrentHashMap<Long, kotlinx.coroutines.Job>()

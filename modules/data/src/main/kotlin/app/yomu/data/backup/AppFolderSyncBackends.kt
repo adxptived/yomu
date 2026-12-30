@@ -3,20 +3,26 @@ package app.yomu.data.backup
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.CookieJar
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.util.UUID
 
 private val JSON_TYPE = "application/json".toMediaType()
 private val BINARY = "application/octet-stream".toMediaType()
@@ -230,6 +236,183 @@ class OneDriveSyncBackend(
     private companion object {
         const val SIMPLE_LIMIT = 4 * 1024 * 1024
         const val CHUNK_BYTES = 10 * 320 * 1024
+    }
+}
+
+/**
+ * Google Drive hidden `appDataFolder` via pure REST API v3 (no Google Play Services required).
+ * Uses Drive's file `version` for optimistic concurrency detection before writes, and switches
+ * to a resumable upload session when the payload exceeds [simpleLimit].
+ */
+class GoogleDriveSyncBackend(
+    rawClient: OkHttpClient,
+    private val accessToken: suspend () -> String,
+    accountId: String,
+    private val api: String = "https://www.googleapis.com/drive/v3",
+    private val uploadApi: String = "https://www.googleapis.com/upload/drive/v3",
+    private val simpleLimit: Int = SIMPLE_LIMIT,
+    private val chunkBytes: Int = CHUNK_BYTES,
+    private val allowLocalhostTransfer: Boolean = false,
+) : SyncBackend {
+    override val id = "gdrive-app-folder:$accountId"
+    private val client: OkHttpClient = rawClient.newBuilder()
+        .cookieJar(CookieJar.NO_COOKIES)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
+
+    private data class DriveFileMeta(val fileId: String, val version: String) {
+        val tag: String get() = "$fileId|$version"
+    }
+
+    private fun findFile(token: String): DriveFileMeta? {
+        val url = "$api/files".toHttpUrl().newBuilder()
+            .addQueryParameter("spaces", "appDataFolder")
+            .addQueryParameter("q", "name='${SyncManager.FILE_NAME}' and trashed=false")
+            .addQueryParameter("fields", "files(id,version)")
+            .addQueryParameter("pageSize", "2")
+            .build()
+        client.newCall(request(url.toString(), token).get().build()).execute().use { response ->
+            response.requireOk("Google Drive list")
+            val body = objectOf(readSyncBytes(response.body.byteStream(), 64 * 1024).decodeToString())
+            val files = body["files"]?.jsonArray ?: JsonArray(emptyList())
+            if (files.isEmpty()) return null
+            if (files.size > 1) throw IOException("More than one ${SyncManager.FILE_NAME} exists in Google Drive App Folder")
+            val first = files[0].jsonObject
+            val fileId = first.string("id")?.takeIf(String::isNotBlank)
+                ?: throw IOException("Google Drive did not return a file id")
+            val version = first.string("version")?.takeIf(String::isNotBlank)
+                ?: throw IOException("Google Drive did not return a file version")
+            return DriveFileMeta(fileId, version)
+        }
+    }
+
+    override suspend fun read(): SyncFile? = withContext(Dispatchers.IO) {
+        val token = accessToken()
+        val meta = findFile(token) ?: return@withContext null
+        val url = "$api/files/${meta.fileId}".toHttpUrl().newBuilder()
+            .addQueryParameter("alt", "media")
+            .build()
+        client.newCall(request(url.toString(), token).get().build()).execute().use { response ->
+            if (response.code == 404) return@withContext null
+            response.requireOk("Google Drive download")
+            SyncFile(readSyncBytes(response.body.byteStream(), MAX_SYNC_FILE_BYTES), meta.tag)
+        }
+    }
+
+    override suspend fun write(bytes: ByteArray, previous: SyncFile?) = withContext(Dispatchers.IO) {
+        checkSize(bytes)
+        val token = accessToken()
+        val current = findFile(token)
+        if (previous == null) {
+            if (current != null) throw SyncConflictException()
+            if (bytes.size <= simpleLimit) {
+                createMultipart(token, bytes)
+            } else {
+                uploadResumable(token, fileId = null, bytes = bytes)
+            }
+        } else {
+            val expectedTag = previous.tag ?: throw SyncConflictException()
+            if (current == null || current.tag != expectedTag) throw SyncConflictException()
+            if (bytes.size <= simpleLimit) {
+                updateSimple(token, current.fileId, bytes)
+            } else {
+                uploadResumable(token, fileId = current.fileId, bytes = bytes)
+            }
+        }
+    }
+
+    private fun createMultipart(token: String, bytes: ByteArray) {
+        val boundary = "yomu_${UUID.randomUUID().toString().replace("-", "")}"
+        val metadata = buildJsonObject {
+            put("name", SyncManager.FILE_NAME)
+            put("parents", buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive("appDataFolder")) })
+        }.toString()
+        val payload = ByteArrayOutputStream().apply {
+            write("--$boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n".toByteArray())
+            write(metadata.toByteArray())
+            write("\r\n--$boundary\r\nContent-Type: application/json\r\n\r\n".toByteArray())
+            write(bytes)
+            write("\r\n--$boundary--".toByteArray())
+        }.toByteArray()
+        val url = "$uploadApi/files".toHttpUrl().newBuilder()
+            .addQueryParameter("uploadType", "multipart")
+            .addQueryParameter("fields", "id,version")
+            .build()
+        val mediaType = "multipart/related; boundary=$boundary".toMediaType()
+        client.newCall(request(url.toString(), token).post(payload.toRequestBody(mediaType)).build()).execute().use { response ->
+            response.requireOk("Google Drive create")
+        }
+    }
+
+    private fun updateSimple(token: String, fileId: String, bytes: ByteArray) {
+        val url = "$uploadApi/files/$fileId".toHttpUrl().newBuilder()
+            .addQueryParameter("uploadType", "media")
+            .addQueryParameter("fields", "id,version")
+            .build()
+        client.newCall(request(url.toString(), token).patch(bytes.toRequestBody(JSON_TYPE)).build()).execute().use { response ->
+            response.requireOk("Google Drive upload")
+        }
+    }
+
+    private fun uploadResumable(token: String, fileId: String?, bytes: ByteArray) {
+        require(bytes.isNotEmpty()) { "Cannot upload an empty sync document" }
+        require(chunkBytes > 0) { "Invalid Google Drive chunk size" }
+        val initUrl = (if (fileId == null) "$uploadApi/files" else "$uploadApi/files/$fileId").toHttpUrl().newBuilder()
+            .addQueryParameter("uploadType", "resumable")
+            .addQueryParameter("fields", "id,version")
+            .build()
+        val initBuilder = request(initUrl.toString(), token)
+            .header("X-Upload-Content-Type", "application/json")
+            .header("X-Upload-Content-Length", bytes.size.toString())
+        val initReq = if (fileId == null) {
+            val metadata = buildJsonObject {
+                put("name", SyncManager.FILE_NAME)
+                put("parents", buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive("appDataFolder")) })
+            }.toString()
+            initBuilder.post(metadata.toRequestBody(JSON_TYPE)).build()
+        } else {
+            initBuilder.patch("{}".toRequestBody(JSON_TYPE)).build()
+        }
+        val sessionUrl = client.newCall(initReq).execute().use { response ->
+            response.requireOk("Google Drive upload session")
+            trustedUploadLocation(response.header("Location"))
+        }
+        for (start in bytes.indices step chunkBytes) {
+            val end = minOf(start + chunkBytes, bytes.size)
+            val isFinal = end == bytes.size
+            val chunkReq = Request.Builder().url(sessionUrl)
+                .header("Content-Range", "bytes $start-${end - 1}/${bytes.size}")
+                .put(bytes.toRequestBody(JSON_TYPE, start, end - start))
+                .build()
+            client.newCall(chunkReq).execute().use { response ->
+                if (!isFinal && response.code == 308) return@use
+                response.requireOk("Google Drive upload chunk")
+                if (!isFinal) throw IOException("Google Drive returned an unexpected resumable upload state (HTTP ${response.code})")
+            }
+        }
+    }
+
+    override suspend fun check() = withContext(Dispatchers.IO) {
+        val url = "$api/files".toHttpUrl().newBuilder()
+            .addQueryParameter("spaces", "appDataFolder")
+            .addQueryParameter("pageSize", "1")
+            .addQueryParameter("fields", "files(id)")
+            .build()
+        client.newCall(request(url.toString(), accessToken()).get().build()).execute().use {
+            it.requireOk("Google Drive App Folder")
+        }
+    }
+
+    private fun trustedUploadLocation(value: String?) = value?.toHttpUrlOrNull()?.takeIf { url ->
+        val localAllowed = allowLocalhostTransfer && (url.host == "localhost" || url.host == "127.0.0.1")
+        val trustedHost = url.host == "googleapis.com" || url.host.endsWith(".googleapis.com")
+        url.username.isEmpty() && url.password.isEmpty() && (localAllowed || (url.isHttps && trustedHost))
+    } ?: throw IOException("Google Drive returned an invalid upload address")
+
+    private companion object {
+        const val SIMPLE_LIMIT = 4 * 1024 * 1024
+        const val CHUNK_BYTES = 4 * 1024 * 1024
     }
 }
 

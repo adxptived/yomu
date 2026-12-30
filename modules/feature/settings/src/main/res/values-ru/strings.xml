@@ -1145,4 +1145,25 @@
     <string name="set_badge_format">Формат файла текстом</string>
     <string name="set_badge_both">Значок типа и формат файла</string>
     <string name="set_badge_none">Без меток</string>
+    <string name="set_update_auto_wifi">Автозагрузка обновлений по Wi-Fi</string>
+    <string name="set_update_auto_wifi_sum">Скачивать проверенные релизы с GitHub в фоне при подключении к Wi-Fi</string>
+    <string name="set_ext_install_mode">Установщик расширений</string>
+    <string name="set_ext_install_private">Приватный (встроенный, тихий)</string>
+    <string name="set_ext_install_system">Системный PackageInstaller</string>
+    <string name="set_ext_install_shizuku">Shizuku (тихий системный)</string>
+    <string name="set_ext_auto_update">Автообновление расширений</string>
+    <string name="set_ext_auto_update_sum">Тихо обновлять доверенные расширения в фоне</string>
+    <string name="set_ext_auto_update_wifi">Обновлять расширения только по Wi-Fi</string>
+    <string name="set_track_reverse">Обратная синхронизация прогресса</string>
+    <string name="set_track_reverse_sum">Отмечать локальные главы прочитанными, если трекер впереди</string>
+    <string name="set_track_title_lang">Язык названий в трекерах</string>
+    <string name="set_track_lang_auto">Автоматически</string>
+    <string name="set_track_lang_native">Оригинал</string>
+    <string name="set_track_bulk_link">Массовая привязка библиотеки</string>
+    <string name="set_track_bulk_link_sum">Автоматически найти и привязать избранное к трекеру</string>
+    <string name="set_track_bulk_link_done">Привязано: %1$d (пропущено: %2$d)</string>
+    <string name="set_track_bulk_unlink">Массовая отвязка библиотеки</string>
+    <string name="set_track_bulk_unlink_sum">Удалить все привязки выбранного трекера</string>
+    <string name="set_track_bulk_unlink_remote">Также удалить записи с сайта трекера</string>
+    <string name="set_track_bulk_unlink_done">Отвязано: %1$d</string>
 </resources>

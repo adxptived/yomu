@@ -1615,6 +1615,32 @@ internal fun ColumnScope.CatalogSection(vm: SettingsViewModel, links: SettingsLi
     var unhide by remember { mutableStateOf(false) }
     SettingsCard {
         PreferenceItem(stringResource(R.string.set_extensions), stringResource(R.string.set_extensions_sum), onClick = links.onOpenExtensions, icon = settingIcon(R.string.set_extensions))
+        ChoicePref(
+            vm,
+            s.extensionInstallMode,
+            R.string.set_ext_install_mode,
+            listOf(
+                app.yomu.data.source.ExtensionInstallMode.PRIVATE.name to stringResource(R.string.set_ext_install_private),
+                app.yomu.data.source.ExtensionInstallMode.PACKAGE_INSTALLER.name to stringResource(R.string.set_ext_install_system),
+                app.yomu.data.source.ExtensionInstallMode.SHIZUKU.name to stringResource(R.string.set_ext_install_shizuku),
+            ),
+        )
+        SwitchPref(
+            vm,
+            s.autoUpdateExtensions,
+            R.string.set_ext_auto_update,
+            R.string.set_ext_auto_update_sum,
+            after = { vm.rescheduleExtensionUpdates() },
+        )
+        val extAuto by s.autoUpdateExtensions.state()
+        if (extAuto) {
+            SwitchPref(
+                vm,
+                s.autoUpdateExtensionsWifiOnly,
+                R.string.set_ext_auto_update_wifi,
+                after = { vm.rescheduleExtensionUpdates() },
+            )
+        }
         PreferenceItem(
             stringResource(R.string.set_hidden_sources),
             stringResource(R.string.set_hidden_sources_sum, hiddenExtensions.size, hiddenSources.size),

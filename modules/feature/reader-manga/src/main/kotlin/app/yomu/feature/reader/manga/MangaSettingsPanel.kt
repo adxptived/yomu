@@ -188,6 +188,21 @@ fun MangaPageSettings(s: MangaSettings, update: MangaSettingsUpdate, query: Stri
                 { v -> update { it.copy(rotateWidePages = v) } },
                 summary = stringResource(R.string.mr_rotate_wide_sum),
             )
+            PreferenceSwitch(
+                stringResource(R.string.mr_blank_chapter_page),
+                s.blankPageBetweenChapters,
+                { v -> update { it.copy(blankPageBetweenChapters = v) } },
+                summary = stringResource(R.string.mr_blank_chapter_page_sum),
+            )
+            PreferenceSlider(
+                stringResource(R.string.mr_swipe_friction),
+                s.swipeFriction,
+                0.5f..2f,
+                { v -> update { it.copy(swipeFriction = (v * 4).roundToInt() / 4f) } },
+                { "%.2f×".format(it) },
+                steps = 5,
+                summary = stringResource(R.string.mr_swipe_friction_sum),
+            )
         }
         PreferenceSwitch(
             stringResource(R.string.mr_smart_fit),

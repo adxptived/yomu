@@ -56,4 +56,6 @@
     <string name="downloads_save_cbz">Сохранить как CBZ</string>
     <string name="downloads_saved_cbz">Сохранено в CBZ</string>
     <string name="downloads_more_history">Показать более ранние загрузки</string>
+    <string name="downloads_needs_solve">Требуется проверка</string>
+    <string name="downloads_solve">Решить</string>
 </resources>

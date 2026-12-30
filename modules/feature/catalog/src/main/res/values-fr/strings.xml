@@ -1186,4 +1186,6 @@
     <string name="rec_avail_needs_check">Vérifier à l\'ouverture</string>
     <string name="rec_avail_auth_required">Connexion requise</string>
     <string name="rec_avail_description_only">Description uniquement</string>
+    <string name="title_export_epub">Exporter les chapitres téléchargés en EPUB</string>
+    <string name="title_export_epub_done">%1$s chapitres exportés en EPUB</string>
 </resources>

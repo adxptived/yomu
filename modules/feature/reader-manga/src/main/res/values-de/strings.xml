@@ -101,4 +101,8 @@
     <string name="mr_volume_keys_sum">Lautstärketasten blättern um</string>
     <string name="mr_volume_invert_sum">Lauter blättert vorwärts</string>
     <string name="mr_unlock">Zoom entsperren</string>
+    <string name="mr_blank_chapter_page">Leere Seite zwischen Kapiteln</string>
+    <string name="mr_blank_chapter_page_sum">Leere Trennseite statt Kapitelwechsel-Karte anzeigen</string>
+    <string name="mr_swipe_friction">Wischwiderstand</string>
+    <string name="mr_swipe_friction_sum">Anpassen, wie weit zum Umblättern gewischt werden muss</string>
 </resources>

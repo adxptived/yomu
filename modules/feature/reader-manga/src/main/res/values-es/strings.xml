@@ -101,4 +101,8 @@
     <string name="mr_volume_keys_sum">Los botones de volumen pasan páginas</string>
     <string name="mr_volume_invert_sum">Subir volumen avanza</string>
     <string name="mr_unlock">Desbloquear zoom</string>
+    <string name="mr_blank_chapter_page">Página en blanco entre capítulos</string>
+    <string name="mr_blank_chapter_page_sum">Mostrar un separador limpio en lugar de la tarjeta de transición</string>
+    <string name="mr_swipe_friction">Fricción de deslizamiento</string>
+    <string name="mr_swipe_friction_sum">Ajusta cuánto hay que arrastrar para pasar de página</string>
 </resources>

@@ -1135,4 +1135,25 @@
     <string name="set_badge_format">Formato de archivo en texto</string>
     <string name="set_badge_both">Icono de tipo y formato de archivo</string>
     <string name="set_badge_none">Desactivado</string>
+    <string name="set_update_auto_wifi">Descarga automática en Wi-Fi</string>
+    <string name="set_update_auto_wifi_sum">Descargar versiones verificadas de GitHub en segundo plano con Wi-Fi</string>
+    <string name="set_ext_install_mode">Instalador de extensiones</string>
+    <string name="set_ext_install_private">Privado (integrado, silencioso)</string>
+    <string name="set_ext_install_system">PackageInstaller del sistema</string>
+    <string name="set_ext_install_shizuku">Shizuku (sistema silencioso)</string>
+    <string name="set_ext_auto_update">Actualizar extensiones automáticamente</string>
+    <string name="set_ext_auto_update_sum">Actualizar extensiones de confianza en segundo plano</string>
+    <string name="set_ext_auto_update_wifi">Actualizar extensiones solo con Wi-Fi</string>
+    <string name="set_track_reverse">Sincronización inversa de progreso</string>
+    <string name="set_track_reverse_sum">Marcar capítulos locales como leídos cuando el rastreador va más adelantado</string>
+    <string name="set_track_title_lang">Idioma de títulos en rastreadores</string>
+    <string name="set_track_lang_auto">Automático</string>
+    <string name="set_track_lang_native">Original</string>
+    <string name="set_track_bulk_link">Vincular biblioteca en lote</string>
+    <string name="set_track_bulk_link_sum">Buscar y vincular automáticamente favoritos sin enlace</string>
+    <string name="set_track_bulk_link_done">%1$d títulos vinculados (%2$d omitidos)</string>
+    <string name="set_track_bulk_unlink">Desvincular biblioteca en lote</string>
+    <string name="set_track_bulk_unlink_sum">Eliminar todos los enlaces de un servicio de seguimiento</string>
+    <string name="set_track_bulk_unlink_remote">Eliminar también las entradas en el sitio del rastreador</string>
+    <string name="set_track_bulk_unlink_done">%1$d títulos desvinculados</string>
 </resources>

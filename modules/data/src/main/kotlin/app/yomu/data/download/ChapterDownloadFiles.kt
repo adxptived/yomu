@@ -19,9 +19,15 @@ object ChapterDownloadFiles {
         else -> false
     }
 
+    fun novelHtmlFile(file: File): File? = when {
+        file.isDirectory -> File(file, "index.html").takeIf { it.isFile }
+        file.isFile && file.extension.lowercase() in htmlExtensions -> file
+        else -> null
+    }
+
     fun readHtml(file: File): String? = runCatching {
-        if (!file.isFile || file.extension.lowercase() !in htmlExtensions) return null
-        file.readText().takeIf {
+        val target = novelHtmlFile(file) ?: return null
+        target.readText().takeIf {
             val text = it.trimStart('\uFEFF').trim()
             text.startsWith("<") && text.contains("<html", ignoreCase = true) && text.endsWith("</html>", ignoreCase = true)
         }

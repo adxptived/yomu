@@ -316,6 +316,17 @@ class AppSettings(
     val catalogLanguages = stringSet("catalog_languages")
     val incognito = bool("incognito", false)
     val trustedExtensions = stringSet("trusted_extensions")
+    /** Extension install backend: PRIVATE (default), PACKAGE_INSTALLER, or SHIZUKU. */
+    val extensionInstallMode = string("extension_install_mode", "PRIVATE")
+    /** Silently check and update trusted extensions in the background. */
+    val autoUpdateExtensions = bool("auto_update_extensions", false)
+    val autoUpdateExtensionsWifiOnly = bool("auto_update_extensions_wifi_only", true)
+    /** Automatically download verified GitHub app updates in the background over Wi-Fi. */
+    val autoDownloadAppUpdatesWifi = bool("auto_download_app_updates_wifi", false)
+    /** Pull higher remote tracker progress back into local chapter read state (Reverse Tracking). */
+    val trackReverseSync = bool("track_reverse_sync", false)
+    /** Preferred title language for tracker search & results (AUTO, ROMAJI, ENGLISH, NATIVE, RUSSIAN). */
+    val trackTitleLanguage = string("track_title_language", "AUTO")
 
     /**
      * The trust of the extensions that were already installed when this build first ran. Up to 2.15 an extension
@@ -489,12 +500,16 @@ class AppSettings(
     val githubToken = secret("github_token")
     val dropboxRefreshToken = secret("dropbox_refresh_token")
     val onedriveRefreshToken = secret("onedrive_refresh_token")
+    val gdriveRefreshToken = secret("gdrive_refresh_token")
     val dropboxPendingAuth = secret("dropbox_pending_auth")
     val onedrivePendingAuth = secret("onedrive_pending_auth")
+    val gdrivePendingAuth = secret("gdrive_pending_auth")
     val dropboxAccountJson = string("dropbox_account_json", "")
     val onedriveAccountJson = string("onedrive_account_json", "")
+    val gdriveAccountJson = string("gdrive_account_json", "")
     val dropboxRevoked = bool("dropbox_revoked", false)
     val onedriveRevoked = bool("onedrive_revoked", false)
+    val gdriveRevoked = bool("gdrive_revoked", false)
 
     /** owner/name of the (private) repository that holds the sync files. */
     val githubRepo = string("github_repo", "")
@@ -670,7 +685,8 @@ class AppSettings(
         setOf(
             "update_checked_at", "update_latest", "whats_new_seen", "crash_seen_at", "last_sync_error", "extension_trust_migrated",
             "update_dismissed_version", "update_last_success_at", "update_next_attempt_at",
-            "dropbox_account_json", "onedrive_account_json", "dropbox_revoked", "onedrive_revoked",
+            "dropbox_account_json", "onedrive_account_json", "gdrive_account_json",
+            "dropbox_revoked", "onedrive_revoked", "gdrive_revoked",
             "catalog_hero_recent_keys",
         )
 

@@ -2361,6 +2361,18 @@ class TitleViewModel(
         enqueue(ChapterOrder.slots(reading).filter { slot -> slot.none { it.downloaded } }.map { ChapterOrder.pick(it, scanlator).id })
     }
 
+    fun exportNovelEpub(context: android.content.Context, uri: android.net.Uri) = viewModelScope.launch(ScreenErrors) {
+        runCatchingApp {
+            withContext(Dispatchers.IO) {
+                val out = context.contentResolver.openOutputStream(uri)
+                    ?: throw java.io.IOException("Cannot open output file")
+                out.use { downloads.exportNovelToEpub(entryId, it) }
+            }
+        }
+            .onSuccess { count -> _events.send(CatalogEvent.Message(R.string.title_export_epub_done, count.toString())) }
+            .onFailure { _events.send(CatalogEvent.Failure(it)) }
+    }
+
     /** [notify] false: the caller already told the user (the swipe's own "Undo" snackbar). */
     fun deleteDownloads(ids: Collection<Long>, notify: Boolean = true) = viewModelScope.launch(ScreenErrors) {
         downloads.deleteChapterFiles(ids)

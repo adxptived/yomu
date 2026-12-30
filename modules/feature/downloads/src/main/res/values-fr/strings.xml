@@ -55,4 +55,6 @@
     <string name="downloads_save_cbz">Enregistrer en CBZ</string>
     <string name="downloads_saved_cbz">Enregistré en CBZ</string>
     <string name="downloads_more_history">Afficher les plus anciens</string>
+    <string name="downloads_needs_solve">Vérification requise</string>
+    <string name="downloads_solve">Résoudre</string>
 </resources>
