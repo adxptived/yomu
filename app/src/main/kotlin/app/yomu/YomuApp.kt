@@ -182,8 +182,13 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
         DataSaver.systemDataSaver = { monitor.isSystemDataSaverActive }
         CoverCache.allowWarming = { !DataSaver.active && !DataSaver.blockCovers && !monitor.isMetered }
         val clients = get<NetworkClients>()
+        val youtubeClient = get<app.yomu.data.audio.YouTubeClient>()
+        YouTubeAuth.onAuthChanged = { youtubeClient.clearCache() }
         monitor.onNetworkChanged = {
             clients.resolvingDns.clearCache()
+            clients.sharedPool.evictAll()
+            youtubeClient.onNetworkChanged()
+            app.yomu.feature.audio.AudioPlaybackService.onNetworkChanged()
             DataSaver.notifyNetworkChanged()
             if (monitor.isUnmetered) CoverCache.clearFailures()
         }

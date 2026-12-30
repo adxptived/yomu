@@ -174,8 +174,14 @@ class AudioPlaybackService : MediaSessionService() {
     private var boundVideoView: WeakReference<TextureView>? = null
 
     // Stream servers of YouTube expect the user agent of the client that asked for the address.
-    // Keyed by exact stream URL (with a bounded map) so resolving track N+1 never clobbers track N's headers.
-    private val streamHeaders = ConcurrentHashMap<String, Map<String, String>>()
+    // Bounded LRU map keyed by exact stream URL plus last-known YouTube headers fallback for HLS child manifests/segments.
+    private val streamHeadersLock = Any()
+    private val streamHeaders = object : LinkedHashMap<String, Map<String, String>>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Map<String, String>>?): Boolean = size > 64
+    }
+    @Volatile private var lastYouTubeHeaders: Map<String, String>? = null
+    @Volatile private var networkEpoch: Long = 0L
+    private val resolvedNetworkEpoch = mutableMapOf<Int, Long>()
     @Volatile private var protectedKeys: Set<String> = emptySet()
     @Volatile private var lastError: String? = null
     @Volatile private var lastAbsPushAt: Long = 0L
@@ -220,10 +226,14 @@ class AudioPlaybackService : MediaSessionService() {
             })
             .build()
         val http = OkHttpDataSource.Factory(audioOkHttp)
-        val upstream = androidx.media3.datasource.DefaultDataSource.Factory(this, http)
+        val chunkedHttp = androidx.media3.datasource.DataSource.Factory {
+            YouTubeChunkedDataSource(http.createDataSource())
+        }
+        val upstream = androidx.media3.datasource.DefaultDataSource.Factory(this, chunkedHttp)
         val resolvingSource = ResolvingDataSource.Factory(upstream) { spec ->
             val urlStr = spec.uri.toString()
-            val ytHeaders = streamHeaders[urlStr]
+            val ytHeaders = synchronized(streamHeadersLock) { streamHeaders[urlStr] }
+                ?: spec.uri.host?.takeIf(::isYouTubeMediaHost)?.let { lastYouTubeHeaders }
             val headers = ytHeaders ?: sourceManager.authHeadersForUrl(urlStr).takeIf { it.isNotEmpty() }
             headers?.let { spec.withAdditionalHeaders(it) } ?: spec
         }
@@ -711,9 +721,11 @@ class AudioPlaybackService : MediaSessionService() {
         val wantVideo = videoModeEnabled.value && !app.yomu.core.network.DataSaver.active
         val s = store.youtube.stream(id, progressive = false, fresh = fresh, preferVideo = wantVideo)
         s.headers.takeIf { it.isNotEmpty() }?.let { hdrs ->
-            if (streamHeaders.size > 64) streamHeaders.clear()
-            streamHeaders[s.url] = hdrs
-            s.videoUrl?.let { vUrl -> streamHeaders[vUrl] = hdrs }
+            synchronized(streamHeadersLock) {
+                streamHeaders[s.url] = hdrs
+                s.videoUrl?.let { vUrl -> streamHeaders[vUrl] = hdrs }
+            }
+            lastYouTubeHeaders = hdrs
         }
         return Resolved(
             url = s.url,
@@ -731,14 +743,51 @@ class AudioPlaybackService : MediaSessionService() {
         resolved += index
         resolvedStreams[index] = r
         expiresAt[index] = r.expiresAt
+        resolvedNetworkEpoch[index] = networkEpoch
     }
 
-    /** A YouTube track without an address yet, or whose address has expired or is about to. */
+    /** A YouTube track without an address yet, or whose address has expired, is about to, or predates a network switch. */
     private fun needsStream(i: Int): Boolean {
         if (!isYouTube(i)) return false
         if (i !in resolved) return true
+        if (resolvedNetworkEpoch[i] != networkEpoch) return true
         val expires = expiresAt[i] ?: 0
         return expires > 0 && expires < System.currentTimeMillis() + EXPIRY_MARGIN_MS
+    }
+
+    private fun handleNetworkChanged() {
+        networkEpoch++
+        // IP-bound YouTube stream URLs become 403 on a new IP/VPN; mark non-current tracks stale immediately
+        // and let active playback re-resolve seamlessly if the current connection drops.
+        val current = if (::player.isInitialized) player.currentMediaItemIndex else -1
+        resolved.removeAll { it != current }
+        resolvedStreams.keys.removeAll { it != current }
+        expiresAt.keys.removeAll { it != current }
+        if (current >= 0 && isYouTube(current) && ::player.isInitialized &&
+            (player.playbackState == Player.STATE_IDLE || player.playerError != null)
+        ) {
+            retriedAt.remove(current)
+            resolveAhead(fresh = true)
+        }
+    }
+
+    private fun retryCurrent() {
+        if (!::player.isInitialized || book == null || tracks.isEmpty()) return
+        val index = player.currentMediaItemIndex.coerceIn(0, tracks.lastIndex)
+        retryJob?.cancel()
+        networkRetries = 0
+        retriedAt.remove(index)
+        publish(error = null)
+        if (isYouTube(index) && (needsStream(index) || player.playbackState == Player.STATE_IDLE || player.playerError != null)) {
+            resolved.remove(index)
+            resolvedStreams.remove(index)
+            resolvingVersion.remove(index)
+            player.playWhenReady = true
+            resolveTrack(index = index, fresh = true)
+            return
+        }
+        player.prepare()
+        player.play()
     }
 
     private var cachedCoverPath: String? = null
@@ -800,10 +849,19 @@ class AudioPlaybackService : MediaSessionService() {
     }
 
     private fun item(b: Book, index: Int, t: AudioTrack, stream: Resolved?): MediaItem {
+        val streamVariant = stream?.let { s ->
+            val itag = Uri.parse(s.url).getQueryParameter("itag")
+            val subtype = s.mimeType?.substringAfter('/')?.substringBefore(';')
+            listOfNotNull(itag?.takeIf { it.isNotBlank() }, subtype?.takeIf { it.isNotBlank() })
+                .joinToString(":")
+                .ifEmpty { "default" }
+        }
         val extras = stream?.let { s ->
             Bundle().apply {
                 s.videoUrl?.let { putString(EXTRA_VIDEO_URL, it) }
-                AudiobookManifest.youtubeId(t.uri)?.let { putString(EXTRA_AUDIO_CACHE_KEY, "yt-audio:$it") }
+                AudiobookManifest.youtubeId(t.uri)?.let {
+                    putString(EXTRA_AUDIO_CACHE_KEY, "yt-audio:$it:${streamVariant ?: "default"}")
+                }
                 putBoolean(EXTRA_IS_HLS, s.isHls)
                 putBoolean(EXTRA_IS_VIDEO, s.isVideo)
                 s.videoHeight?.let { putInt(EXTRA_VIDEO_HEIGHT, it) }
@@ -817,7 +875,7 @@ class AudioPlaybackService : MediaSessionService() {
                 s.videoUrl != null -> "video:${s.videoUrl}"
                 s.isHls -> "hls:${s.url}"
                 s.isVideo -> "video:${s.url}"
-                AudiobookManifest.youtubeId(t.uri) != null -> "yt:${t.uri}"
+                AudiobookManifest.youtubeId(t.uri) != null -> "yt:${t.uri}:${streamVariant ?: "default"}"
                 else -> null
             }
         }
@@ -1124,9 +1182,9 @@ class AudioPlaybackService : MediaSessionService() {
             if (state == Player.STATE_READY) {
                 val d = player.duration
                 if (d > 0) durations[player.currentMediaItemIndex] = d
-                if (networkRetries > 0) {
+                if (networkRetries > 0 || lastError != null) {
                     networkRetries = 0
-                    publish()
+                    publish(error = null)
                 }
             }
             if (state == Player.STATE_ENDED) {
@@ -1151,14 +1209,32 @@ class AudioPlaybackService : MediaSessionService() {
         override fun onPlayerError(error: PlaybackException) {
             val index = player.currentMediaItemIndex
             if (index in resolvingVersion) return
-            // No connection (a tunnel, a lift): prepare again from the same position once the network may be back.
-            if (error.errorCode in NETWORK_ERRORS && book != null) {
+            val httpStatus = (error.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode
+            val now = System.currentTimeMillis()
+            // Expired, IP-bound, or range-mismatched YouTube URLs (403/404/410/416) need a fresh InnerTube resolve.
+            if (isYouTube(index) && (httpStatus in setOf(403, 404, 410, 416) ||
+                    error.errorCode == PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE ||
+                    needsStream(index))
+            ) {
+                if (now - (retriedAt[index] ?: 0) > RETRY_WINDOW_MS) {
+                    retriedAt[index] = now
+                    resolveAhead(fresh = true)
+                    return
+                }
+            }
+            // Transient network/server hiccups (tunnel, socket reset, 429/5xx): retry with backoff.
+            if ((error.errorCode in NETWORK_ERRORS || httpStatus in setOf(429, 500, 502, 503, 504)) && book != null) {
                 Timber.d(error, "Audiobook network error, retrying")
-                retryLater { player.prepare() }
+                retryLater {
+                    if (isYouTube(index) && needsStream(index)) {
+                        resolveAhead(fresh = true)
+                    } else {
+                        player.prepare()
+                    }
+                }
                 return
             }
-            // Expired or refused YouTube addresses: ask for a fresh one (at most once a minute per track), then report.
-            val now = System.currentTimeMillis()
+            // Any other YouTube playback error: ask for a fresh stream once per retry window before surfacing error.
             if (isYouTube(index) && now - (retriedAt[index] ?: 0) > RETRY_WINDOW_MS) {
                 retriedAt[index] = now
                 resolveAhead(fresh = true)
@@ -1494,6 +1570,7 @@ class AudioPlaybackService : MediaSessionService() {
                     .add(SessionCommand(CMD_BOOKMARKS, Bundle.EMPTY))
                     .add(SessionCommand(CMD_HISTORY_CLEAR, Bundle.EMPTY))
                     .add(SessionCommand(CMD_VIDEO_MODE, Bundle.EMPTY))
+                    .add(SessionCommand(CMD_RETRY, Bundle.EMPTY))
             }
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(builder.build()).build()
         }
@@ -1606,6 +1683,7 @@ class AudioPlaybackService : MediaSessionService() {
                     enabled = args.getBoolean(KEY_VIDEO_ENABLED, videoModeEnabled.value),
                     maxHeight = args.getInt(KEY_VIDEO_MAX_HEIGHT, videoMaxHeight.value),
                 )
+                CMD_RETRY -> retryCurrent()
                 else -> return Futures.immediateFuture(SessionResult(androidx.media3.session.SessionError.ERROR_NOT_SUPPORTED))
             }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
@@ -1624,6 +1702,7 @@ class AudioPlaybackService : MediaSessionService() {
         const val CMD_BOOKMARKS = "app.yomu.audio.BOOKMARKS"
         const val CMD_HISTORY_CLEAR = "app.yomu.audio.HISTORY_CLEAR"
         const val CMD_VIDEO_MODE = "app.yomu.audio.VIDEO_MODE"
+        const val CMD_RETRY = "app.yomu.audio.RETRY"
         const val KEY_HISTORY = "history"
         const val KEY_SKIP_BACK = "skipBack"
         const val KEY_SKIP_FORWARD = "skipForward"
@@ -1678,6 +1757,10 @@ class AudioPlaybackService : MediaSessionService() {
                 if (pendingVideoView?.get() === view) pendingVideoView = null
                 activeService?.get()?.unbindVideoView(view)
             }
+        }
+
+        fun onNetworkChanged() {
+            runOnMain { activeService?.get()?.handleNetworkChanged() }
         }
 
         private val pendingPositions = mutableMapOf<Long, Job>()
@@ -1826,6 +1909,7 @@ class AudioPlaybackService : MediaSessionService() {
         private val NETWORK_ERRORS = setOf(
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+            PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
             PlaybackException.ERROR_CODE_TIMEOUT,
         )
 
@@ -1889,4 +1973,107 @@ private class PrivateMediaNotificationProvider(
 
     override fun getNotificationChannelInfo(): MediaNotification.Provider.NotificationChannelInfo =
         delegate.getNotificationChannelInfo()
+}
+
+/**
+ * Splits unbounded progressive `googlevideo.com` requests into ~9 MB HTTP Range chunks, matching YouTube's
+ * own mobile clients and avoiding YouTube's bandwidth throttling / mid-stream connection resets on long reads.
+ */
+@OptIn(UnstableApi::class)
+private class YouTubeChunkedDataSource(
+    private val upstream: androidx.media3.datasource.DataSource,
+) : androidx.media3.datasource.DataSource {
+    private var baseSpec: androidx.media3.datasource.DataSpec? = null
+    private var chunked = false
+    private var nextOffset = 0L
+    private var remainingTotal = C.LENGTH_UNSET.toLong()
+    private var opened = false
+
+    override fun addTransferListener(transferListener: androidx.media3.datasource.TransferListener) {
+        upstream.addTransferListener(transferListener)
+    }
+
+    override fun open(dataSpec: androidx.media3.datasource.DataSpec): Long {
+        baseSpec = dataSpec
+        val uri = dataSpec.uri
+        val host = uri.host.orEmpty()
+        val path = uri.path.orEmpty()
+        val isProgressiveYt = (host == "googlevideo.com" || host.endsWith(".googlevideo.com")) &&
+            !path.contains(".m3u8") && !path.contains("/hls_playlist/") &&
+            dataSpec.length == C.LENGTH_UNSET.toLong()
+        chunked = isProgressiveYt
+        if (!chunked) {
+            val len = upstream.open(dataSpec)
+            opened = true
+            return len
+        }
+        nextOffset = dataSpec.position
+        val chunkSpec = dataSpec.buildUpon()
+            .setPosition(nextOffset)
+            .setLength(YOUTUBE_CHUNK_SIZE)
+            .build()
+        val len = upstream.open(chunkSpec)
+        opened = true
+        val contentRangeTotal = parseContentRangeTotal(upstream.responseHeaders)
+        if (contentRangeTotal != null && contentRangeTotal > nextOffset) {
+            remainingTotal = contentRangeTotal - nextOffset
+            return remainingTotal
+        }
+        chunked = false
+        return len
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        if (length == 0) return 0
+        val read = upstream.read(buffer, offset, length)
+        if (read != C.RESULT_END_OF_INPUT) {
+            if (chunked) {
+                nextOffset += read
+                if (remainingTotal != C.LENGTH_UNSET.toLong()) remainingTotal = (remainingTotal - read).coerceAtLeast(0L)
+            }
+            return read
+        }
+        if (!chunked || remainingTotal <= 0L) return C.RESULT_END_OF_INPUT
+        val spec = baseSpec ?: return C.RESULT_END_OF_INPUT
+        upstream.close()
+        opened = false
+        val nextLen = minOf(YOUTUBE_CHUNK_SIZE, remainingTotal)
+        val nextSpec = spec.buildUpon()
+            .setPosition(nextOffset)
+            .setLength(nextLen)
+            .build()
+        upstream.open(nextSpec)
+        opened = true
+        val nextRead = upstream.read(buffer, offset, length)
+        if (nextRead > 0) {
+            nextOffset += nextRead
+            remainingTotal = (remainingTotal - nextRead).coerceAtLeast(0L)
+        }
+        return nextRead
+    }
+
+    override fun getUri(): Uri? = upstream.uri
+
+    override fun getResponseHeaders(): Map<String, List<String>> = upstream.responseHeaders
+
+    override fun close() {
+        if (opened) {
+            opened = false
+            upstream.close()
+        }
+        baseSpec = null
+        chunked = false
+    }
+
+    private fun parseContentRangeTotal(headers: Map<String, List<String>>): Long? {
+        val header = headers.entries.firstOrNull { it.key.equals("Content-Range", ignoreCase = true) }
+            ?.value?.firstOrNull() ?: return null
+        val slash = header.lastIndexOf('/')
+        if (slash < 0) return null
+        return header.substring(slash + 1).trim().toLongOrNull()
+    }
+
+    private companion object {
+        const val YOUTUBE_CHUNK_SIZE = 9L * 1024L * 1024L
+    }
 }

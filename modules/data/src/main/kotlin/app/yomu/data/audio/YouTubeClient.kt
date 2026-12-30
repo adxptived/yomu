@@ -6,7 +6,14 @@ import app.yomu.domain.model.AudioOrigin
 import app.yomu.domain.model.AudioTrack
 import app.yomu.domain.model.AudiobookManifest
 import app.yomu.domain.model.ChapterMarks
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -22,16 +29,22 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.CookieJar
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import timber.log.Timber
 import java.io.IOException
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /** A YouTube address: a video, a playlist, a video inside a playlist, or a channel ([channelUrl]). */
 data class YouTubeRef(val videoId: String?, val playlistId: String?, val channelUrl: String? = null)
@@ -86,45 +99,124 @@ class YouTubeException(val reason: Reason, message: String? = null) : IOExceptio
  */
 class YouTubeClient(private val client: () -> OkHttpClient) {
 
-    private data class Client(val name: String, val id: Int, val version: String, val userAgent: String, val extra: Map<String, Any> = emptyMap())
+    private data class Client(
+        val name: String,
+        val id: Int,
+        val version: String,
+        val userAgent: String,
+        val extra: Map<String, Any> = emptyMap(),
+        val sendOriginHeaders: Boolean = true,
+        val thirdPartyEmbedUrl: String? = null,
+        val apiHost: String = "https://www.youtube.com",
+    )
+
+    private sealed class ProbeResult {
+        data object Ok : ProbeResult()
+        data class Refused(val code: Int) : ProbeResult()
+        data class TransportError(val error: IOException) : ProbeResult()
+    }
+
+    private data class ClientHealth(val failedUntilMs: Long = 0L)
+
+    private val streamHealth = ConcurrentHashMap<String, ClientHealth>()
+    private val metaHealth = ConcurrentHashMap<String, ClientHealth>()
+    @Volatile private var lastGoodStreamClient: String? = null
+    @Volatile private var lastGoodMetaClient: String? = null
+
+    private val streams = ConcurrentHashMap<Triple<String, Boolean, Boolean>, YouTubeStream>()
+    private val inFlightStreams = ConcurrentHashMap<Triple<String, Boolean, Boolean>, CompletableDeferred<YouTubeStream>>()
+
+    /** Clears cached IP/session-bound stream addresses and client health state (e.g. sign-out). */
+    fun clearCache() {
+        streams.clear()
+        streamHealth.clear()
+        metaHealth.clear()
+        lastGoodStreamClient = null
+        lastGoodMetaClient = null
+    }
+
+    /** Called on Wi-Fi / cellular / VPN switch: IP-bound googlevideo URLs and anonymous visitor IDs become stale. */
+    fun onNetworkChanged() {
+        streams.clear()
+        streamHealth.clear()
+        metaHealth.clear()
+        if (!YouTubeAuth.isSignedIn()) {
+            YouTubeAuth.resetVisitor()
+        }
+    }
 
     suspend fun video(videoId: String): AudiobookManifest = withContext(Dispatchers.IO) {
-        val playerPair = runCatchingApp { player(videoId) }.getOrNull()
-        val player = playerPair?.second
-        // Reuse streamingData from the initial /player response so playback start avoids a duplicate /player call.
-        if (playerPair != null && player != null) {
-            val (c, resp) = playerPair
-            val headers = mapOf(
-                "User-Agent" to c.userAgent,
-                "Referer" to "https://www.youtube.com/",
-                "Origin" to "https://www.youtube.com",
+        coroutineScope {
+            var playerNetworkErr: IOException? = null
+            var nextNetworkErr: IOException? = null
+            val playerDef = async {
+                try {
+                    player(videoId)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: IOException) {
+                    if (e !is YouTubeException) playerNetworkErr = e
+                    null
+                } catch (e: Exception) {
+                    Timber.d(e, "YouTube player")
+                    null
+                }
+            }
+            val nextDef = async {
+                try {
+                    postMeta("next", buildJsonObject { put("videoId", videoId) }, validate = {
+                        parseNextDetails(it).first != null || parseChapters(it).isNotEmpty()
+                    })
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: IOException) {
+                    if (e !is YouTubeException) nextNetworkErr = e
+                    Timber.d(e, "YouTube next")
+                    null
+                } catch (e: Exception) {
+                    Timber.d(e, "YouTube next")
+                    null
+                }
+            }
+            val playerPair = playerDef.await()
+            val next = nextDef.await()
+            val player = playerPair?.second
+            // Reuse streamingData ONLY when playability is OK AND the stream actually probes reachable,
+            // so a 403/broken URL is never poisoned into the cache before playback starts.
+            if (playerPair != null && player != null && player.obj("playabilityStatus")?.str("status") == "OK") {
+                val (c, resp) = playerPair
+                val headers = mediaHeadersFor(c)
+                val saveData = app.yomu.core.network.DataSaver.active
+                val cand = candidates(resp, headers, preferVideo = false, dataSaver = saveData)
+                    .firstOrNull { it.audioOnly }
+                if (cand != null && probeStream(cand) is ProbeResult.Ok) {
+                    cacheStream(Triple(videoId, false, false), cand)
+                }
+            }
+            val nextDetails = next?.let(::parseNextDetails)
+            val details = player?.obj("videoDetails")
+            val fallback = if (details?.str("title") == null && nextDetails?.first == null) oembed(videoId) else null
+            val title = details?.str("title") ?: nextDetails?.first ?: fallback?.first
+            if (title == null) {
+                (playerNetworkErr ?: nextNetworkErr)?.let { throw it }
+                throw YouTubeException(YouTubeException.Reason.NOT_FOUND)
+            }
+            val author = details?.str("author")
+                ?: next?.let { n -> findAll(n, "videoOwnerRenderer").firstNotNullOfOrNull { text(it["title"]) } }
+                ?: fallback?.second
+            val durationMs = (details?.str("lengthSeconds")?.toLongOrNull() ?: 0) * 1000
+            val description = details?.str("shortDescription") ?: nextDetails?.second
+            val chapters = next?.let(::parseChapters).orEmpty().ifEmpty { ChapterMarks.parse(description, durationMs) }
+            AudiobookManifest(
+                title = title,
+                authors = listOfNotNull(author),
+                description = description,
+                coverUrl = thumbnail(videoId),
+                origin = AudioOrigin.YOUTUBE,
+                sourceUrl = "https://www.youtube.com/watch?v=$videoId",
+                tracks = listOf(AudioTrack(title, AudiobookManifest.youtubeUri(videoId), durationMs, chapters)),
             )
-            val saveData = app.yomu.core.network.DataSaver.active
-            candidates(resp, headers, preferVideo = false, dataSaver = saveData)
-                .firstOrNull { it.audioOnly }
-                ?.let { cacheStream(Triple(videoId, false, false), it) }
         }
-        // The watch page's data: official chapters, and the title when the player asks for a sign-in.
-        val next = runCatchingApp { postMeta("next", buildJsonObject { put("videoId", videoId) }) }.onFailure { Timber.d(it, "YouTube next") }.getOrNull()
-        val nextDetails = next?.let(::parseNextDetails)
-        val details = player?.obj("videoDetails")
-        val fallback by lazy { oembed(videoId) }
-        val title = details?.str("title") ?: nextDetails?.first ?: fallback?.first ?: throw YouTubeException(YouTubeException.Reason.NOT_FOUND)
-        val author = details?.str("author")
-            ?: next?.let { n -> findAll(n, "videoOwnerRenderer").firstNotNullOfOrNull { text(it["title"]) } }
-            ?: fallback?.second
-        val durationMs = (details?.str("lengthSeconds")?.toLongOrNull() ?: 0) * 1000
-        val description = details?.str("shortDescription") ?: nextDetails?.second
-        val chapters = next?.let(::parseChapters).orEmpty().ifEmpty { ChapterMarks.parse(description, durationMs) }
-        AudiobookManifest(
-            title = title,
-            authors = listOfNotNull(author),
-            description = description,
-            coverUrl = thumbnail(videoId),
-            origin = AudioOrigin.YOUTUBE,
-            sourceUrl = "https://www.youtube.com/watch?v=$videoId",
-            tracks = listOf(AudioTrack(title, AudiobookManifest.youtubeUri(videoId), durationMs, chapters)),
-        )
     }
 
     /** Name of the signed-in Google account (best effort; null when signed out or the answer has no name). */
@@ -138,21 +230,21 @@ class YouTubeClient(private val client: () -> OkHttpClient) {
     /** Videos (long ones first in relevance, as YouTube ranks them) and playlists for [query]. */
     suspend fun search(query: String): List<YouTubeResult> = withContext(Dispatchers.IO) {
         val locale = Locale.getDefault()
-        parseSearch(postMeta("search", buildJsonObject { put("query", query) }, locale))
+        val (_, response) = postMetaWithClient(
+            endpoint = "search",
+            body = buildJsonObject { put("query", query) },
+            locale = locale,
+            validate = { parseSearch(it).isNotEmpty() },
+        )
+        parseSearch(response)
     }
 
     /**
-     * The videos of a playlist (at most [limit]); a playlist's videos are its chapters. The visionOS client pages
-     * through the whole list; the web client's continuations stop after the first page (2026-11).
+     * The videos of a playlist (at most [limit]); a playlist's videos are its chapters. Pins continuations to the
+     * same InnerTube client that issued the token so page 2+ never breaks across mismatched clients.
      */
     suspend fun playlist(playlistId: String, limit: Int = MAX_PLAYLIST, reverse: Boolean = false): AudiobookManifest = withContext(Dispatchers.IO) {
-        val list = try {
-            readPlaylist(playlistId, limit)
-        } catch (e: YouTubeException) {
-            throw e
-        } catch (e: IOException) {
-            throw YouTubeException(YouTubeException.Reason.NOT_FOUND, e.message)
-        }
+        val list = readPlaylist(playlistId, limit)
         if (list.videos.isEmpty()) throw YouTubeException(YouTubeException.Reason.NOT_FOUND)
         val tracks = if (reverse) list.videos.reversed() else list.videos
         AudiobookManifest(
@@ -168,16 +260,35 @@ class YouTubeClient(private val client: () -> OkHttpClient) {
 
     private class PlaylistPage(val title: String, val author: String?, val description: String?, val videos: List<AudioTrack>)
 
-    private fun readPlaylist(playlistId: String, limit: Int): PlaylistPage {
-        val first = postMeta("browse", buildJsonObject { put("browseId", "VL$playlistId") })
+    private suspend fun readPlaylist(playlistId: String, limit: Int): PlaylistPage {
+        val (firstClient, first) = postMetaWithClient(
+            endpoint = "browse",
+            body = buildJsonObject { put("browseId", "VL$playlistId") },
+            validate = { playlistTitle(it) != null && parsePlaylistVideos(it).isNotEmpty() },
+        )
         val title = playlistTitle(first) ?: throw YouTubeException(YouTubeException.Reason.NOT_FOUND)
         val videos = LinkedHashMap<String, AudioTrack>()
         var page: JsonElement = first
+        var activeClient = firstClient
         for (n in 0 until MAX_PAGES) {
             parsePlaylistVideos(page).forEach { videos.putIfAbsent(AudiobookManifest.youtubeId(it.uri)!!, it) }
             if (videos.size >= limit) break
             val token = continuation(page) ?: break
-            page = postMeta("browse", buildJsonObject { put("continuation", token) })
+            val next = try {
+                postMetaWithClient(
+                    endpoint = "browse",
+                    body = buildJsonObject { put("continuation", token) },
+                    preferredClient = activeClient,
+                    validate = { parsePlaylistVideos(it).isNotEmpty() },
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.d(e, "YouTube playlist continuation stopped at page %d", n + 1)
+                break
+            }
+            activeClient = next.first
+            page = next.second
         }
         val description = findAll(first, "playlistMetadataRenderer").firstNotNullOfOrNull { it.str("description") }?.takeIf { it.isNotBlank() }
         return PlaylistPage(title, playlistAuthor(first), description, videos.values.take(limit))
@@ -188,8 +299,12 @@ class YouTubeClient(private val client: () -> OkHttpClient) {
      * like a podcast.
      */
     suspend fun channel(url: String, limit: Int = MAX_PLAYLIST): AudiobookManifest = withContext(Dispatchers.IO) {
-        val resolved = runCatching { postMeta("navigation/resolve_url", buildJsonObject { put("url", url) }) }.getOrNull()
-        val channelId = resolved?.let { findAll(it, "browseEndpoint").firstNotNullOfOrNull { e -> e.str("browseId") } }
+        val resolved = postMeta(
+            endpoint = "navigation/resolve_url",
+            body = buildJsonObject { put("url", url) },
+            validate = { findAll(it, "browseEndpoint").any { e -> e.str("browseId")?.startsWith("UC") == true } },
+        )
+        val channelId = findAll(resolved, "browseEndpoint").firstNotNullOfOrNull { e -> e.str("browseId") }
             ?.takeIf { it.startsWith("UC") && it.length > 2 }
             ?: throw YouTubeException(YouTubeException.Reason.NOT_FOUND)
         val uploads = playlist("UU" + channelId.drop(2), limit, reverse = true)
@@ -200,21 +315,29 @@ class YouTubeClient(private val client: () -> OkHttpClient) {
         )
     }
 
-    /** One page of search results; [continuation] comes from the previous page. */
+    /** One page of search results; [continuation] comes from the previous page (pinned to the issuing client). */
     suspend fun search(query: String, filter: YouTubeSearchFilter, continuation: String? = null): YouTubeSearchPage = withContext(Dispatchers.IO) {
+        val (pinnedClientName, rawToken) = decodePinnedContinuation(continuation)
+        val pinnedClient = pinnedClientName?.let { name -> (META_CLIENTS).firstOrNull { it.name == name } }
         val body = buildJsonObject {
-            if (continuation != null) {
-                put("continuation", continuation)
+            if (rawToken != null) {
+                put("continuation", rawToken)
             } else {
                 put("query", query)
                 put("params", filter.params)
             }
         }
-        val page = postMeta("search", body)
-        YouTubeSearchPage(parseSearch(page), continuation(page))
+        val (usedClient, page) = postMetaWithClient(
+            endpoint = "search",
+            body = body,
+            locale = Locale.getDefault(),
+            preferredClient = pinnedClient,
+            validate = { parseSearch(it).isNotEmpty() },
+        )
+        val nextRaw = continuation(page)
+        val encodedNext = nextRaw?.let { encodePinnedContinuation(usedClient.name, it) }
+        YouTubeSearchPage(parseSearch(page), encodedNext)
     }
-
-    private val streams = ConcurrentHashMap<Triple<String, Boolean, Boolean>, YouTubeStream>()
 
     private fun cacheStream(key: Triple<String, Boolean, Boolean>, value: YouTubeStream) {
         val now = System.currentTimeMillis()
@@ -232,25 +355,101 @@ class YouTubeClient(private val client: () -> OkHttpClient) {
         streams[key] = value
     }
 
+    /** Fast InnerTube API client without the 64 MB HTTP cache so stale responses/probes never poison playback. */
+    private val apiClient: OkHttpClient by lazy {
+        client().newBuilder()
+            .cache(null)
+            .connectTimeout(API_CONNECT_TIMEOUT_SEC, TimeUnit.SECONDS)
+            .readTimeout(API_READ_TIMEOUT_SEC, TimeUnit.SECONDS)
+            .writeTimeout(API_WRITE_TIMEOUT_SEC, TimeUnit.SECONDS)
+            .callTimeout(API_CALL_TIMEOUT_SEC, TimeUnit.SECONDS)
+            .build()
+    }
+
     /**
-     * The shared client without its cookie jar: the metadata fallback when YouTube refuses the account session, and
+     * InnerTube client without its cookie jar: the metadata fallback when YouTube refuses the account session, and
      * the player requests of every client that is not the web player.
      */
-    private val anonymous: OkHttpClient by lazy { client().newBuilder().cookieJar(CookieJar.NO_COOKIES).build() }
+    private val anonymous: OkHttpClient by lazy {
+        apiClient.newBuilder()
+            .cookieJar(CookieJar.NO_COOKIES)
+            .build()
+    }
+
+    /** Dedicated short-timeout, cache-free client for stream reachability probes on googlevideo.com. */
+    private val probeClient: OkHttpClient by lazy {
+        anonymous.newBuilder()
+            .connectTimeout(PROBE_CONNECT_TIMEOUT_SEC, TimeUnit.SECONDS)
+            .readTimeout(PROBE_READ_TIMEOUT_SEC, TimeUnit.SECONDS)
+            .callTimeout(PROBE_CALL_TIMEOUT_SEC, TimeUnit.SECONDS)
+            .build()
+    }
 
     /**
      * Only the web player accepts a Google session. The JS-less clients answer a request that carries the account
      * cookies and the `SAPISIDHASH` with a bot check or "the page needs to be reloaded" — even for a signed-in user —
      * while the very same request anonymous plays. So the session follows the client, not the app.
      */
-    private fun httpFor(c: Client): OkHttpClient = if (c === WEB && YouTubeAuth.isSignedIn()) client() else anonymous
+    private fun httpFor(c: Client): OkHttpClient = if (c === WEB && YouTubeAuth.isSignedIn()) apiClient else anonymous
 
     private fun withSession(c: Client): Boolean = c === WEB && YouTubeAuth.isSignedIn()
+
+    private fun mediaHeadersFor(c: Client): Map<String, String> = buildMap {
+        put("User-Agent", c.userAgent)
+        if (c.sendOriginHeaders) {
+            put("Referer", "https://www.youtube.com/")
+            put("Origin", "https://www.youtube.com")
+        }
+    }
+
+    private fun orderedStreamClients(): List<Client> = orderClients(clients(), streamHealth, lastGoodStreamClient)
+
+    private fun orderedMetaClients(preferred: Client? = null): List<Client> {
+        val base = orderClients(META_CLIENTS, metaHealth, lastGoodMetaClient)
+        return if (preferred != null) listOf(preferred) + base.filterNot { it.name == preferred.name } else base
+    }
+
+    private fun orderClients(all: List<Client>, health: ConcurrentHashMap<String, ClientHealth>, lastGood: String?): List<Client> {
+        val now = System.currentTimeMillis()
+        val healthy = mutableListOf<Client>()
+        val cooledDown = mutableListOf<Client>()
+        for (c in all) {
+            val h = health[c.name]
+            if (h != null && h.failedUntilMs > now) cooledDown += c else healthy += c
+        }
+        val orderedHealthy = if (lastGood != null) {
+            val preferred = healthy.firstOrNull { it.name == lastGood }
+            if (preferred != null) listOf(preferred) + healthy.filterNot { it.name == lastGood } else healthy
+        } else {
+            healthy
+        }
+        return orderedHealthy + cooledDown
+    }
+
+    private fun recordStreamSuccess(c: Client) {
+        streamHealth.remove(c.name)
+        lastGoodStreamClient = c.name
+    }
+
+    private fun recordStreamFailure(c: Client) {
+        streamHealth[c.name] = ClientHealth(System.currentTimeMillis() + CLIENT_COOLDOWN_MS)
+        if (lastGoodStreamClient == c.name) lastGoodStreamClient = null
+    }
+
+    private fun recordMetaSuccess(c: Client) {
+        metaHealth.remove(c.name)
+        lastGoodMetaClient = c.name
+    }
+
+    private fun recordMetaFailure(c: Client) {
+        metaHealth[c.name] = ClientHealth(System.currentTimeMillis() + CLIENT_COOLDOWN_MS)
+        if (lastGoodMetaClient == c.name) lastGoodMetaClient = null
+    }
 
     /**
      * A stream address of [videoId] (valid for a few hours); [progressive] skips HLS, for downloading a single file.
      * An address that still has a while to live is reused, so reopening a book does not ask YouTube again; [fresh]
-     * skips it (an address the server refused).
+     * skips it (an address the server refused). Concurrent non-fresh calls for the same key coalesce into one resolve.
      */
     suspend fun stream(
         videoId: String,
@@ -267,28 +466,123 @@ class YouTubeClient(private val client: () -> OkHttpClient) {
                 expiresAt(it.url) > now + CACHE_MARGIN_MS &&
                     (it.videoUrl == null || expiresAt(it.videoUrl) > now + CACHE_MARGIN_MS)
             }?.let { return@withContext it }
+            val pending = CompletableDeferred<YouTubeStream>()
+            val existing = inFlightStreams.putIfAbsent(key, pending)
+            if (existing != null) {
+                try {
+                    return@withContext existing.await()
+                } catch (e: CancellationException) {
+                    if (!currentCoroutineContext().isActive) throw e
+                    // Coalesced owner was cancelled while we are still active: fall through to resolve ourselves.
+                }
+            } else {
+                return@withContext try {
+                    resolveStream(videoId, progressive, effectivePreferVideo, saveData, key).also { pending.complete(it) }
+                } catch (t: Throwable) {
+                    pending.completeExceptionally(t)
+                    throw t
+                } finally {
+                    inFlightStreams.remove(key, pending)
+                }
+            }
         }
+        resolveStream(videoId, progressive, effectivePreferVideo, saveData, key)
+    }
+
+    private suspend fun resolveStream(
+        videoId: String,
+        progressive: Boolean,
+        effectivePreferVideo: Boolean,
+        saveData: Boolean,
+        key: Triple<String, Boolean, Boolean>,
+    ): YouTubeStream {
+        val now = System.currentTimeMillis()
         streams.entries.removeIf {
             expiresAt(it.value.url) <= now ||
                 (it.value.videoUrl != null && expiresAt(it.value.videoUrl!!) <= now)
         }
+        val firstPass = tryResolveStreamWithClients(
+            clients = orderedStreamClients(),
+            videoId = videoId,
+            progressive = progressive,
+            effectivePreferVideo = effectivePreferVideo,
+            saveData = saveData,
+            key = key,
+        )
+        if (firstPass.stream != null) return firstPass.stream
+
+        // If every client hit a bot-check / LOGIN_REQUIRED while carrying a stored visitorData, reset the
+        // tainted visitorData once and retry the top anonymous clients with a clean session.
+        if (firstPass.sawLoginRequired && !YouTubeAuth.visitorData.isNullOrBlank()) {
+            Timber.d("YouTube LOGIN_REQUIRED across clients; resetting visitorData and retrying")
+            YouTubeAuth.resetVisitor()
+            val retryClients = CLIENTS.take(2)
+            val secondPass = tryResolveStreamWithClients(
+                clients = retryClients,
+                videoId = videoId,
+                progressive = progressive,
+                effectivePreferVideo = effectivePreferVideo,
+                saveData = saveData,
+                key = key,
+            )
+            if (secondPass.stream != null) return secondPass.stream
+        }
+
+        // Pure network/transport errors (either /player failed to connect OR every googlevideo.com probe timed out
+        // without any HTTP 403 refusal) must remain IOException so AudioPlaybackService retries automatically.
+        if (!firstPass.answered && firstPass.networkError != null) throw firstPass.networkError
+        if (!firstPass.sawHardRefusal && firstPass.probeNetworkError != null) throw firstPass.probeNetworkError
+        val detail = firstPass.failures.joinToString(" · ").take(240).ifBlank { null }
+        throw YouTubeException(firstPass.lastError?.reason ?: YouTubeException.Reason.BLOCKED, detail ?: firstPass.lastError?.message)
+    }
+
+    private data class StreamAttemptOutcome(
+        val stream: YouTubeStream? = null,
+        val answered: Boolean = false,
+        val sawHardRefusal: Boolean = false,
+        val sawLoginRequired: Boolean = false,
+        val networkError: IOException? = null,
+        val probeNetworkError: IOException? = null,
+        val lastError: YouTubeException? = null,
+        val failures: List<String> = emptyList(),
+    )
+
+    private suspend fun tryResolveStreamWithClients(
+        clients: List<Client>,
+        videoId: String,
+        progressive: Boolean,
+        effectivePreferVideo: Boolean,
+        saveData: Boolean,
+        key: Triple<String, Boolean, Boolean>,
+    ): StreamAttemptOutcome {
         var lastError: YouTubeException? = null
         var networkError: IOException? = null
+        var probeNetworkError: IOException? = null
         var answered = false
+        var sawHardRefusal = false
+        var sawLoginRequired = false
         val failures = mutableListOf<String>()
-        // Everything every client offered, so the second pass can fall back only when no client has a primary stream.
-        val offered = mutableListOf<YouTubeStream>()
-        for (c in clients()) {
+        val offered = mutableListOf<Pair<Client, YouTubeStream>>()
+        val failedHosts = HashSet<String>()
+
+        for (c in clients) {
+            if (c.apiHost in failedHosts) continue
             val response = try {
                 postPlayer(c, videoId)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: IOException) {
                 networkError = e
+                recordStreamFailure(c)
+                if (isTransportFailure(e)) failedHosts.add(c.apiHost)
                 failures += "${c.name}: ${e.message ?: "network error"}"
                 continue
             } catch (e: kotlinx.serialization.SerializationException) {
+                recordStreamFailure(c)
                 failures += "${c.name}: unexpected answer"
                 continue
             } catch (e: IllegalArgumentException) {
+                recordStreamFailure(c)
                 failures += "${c.name}: unexpected answer"
                 continue
             }
@@ -296,62 +590,89 @@ class YouTubeClient(private val client: () -> OkHttpClient) {
             answered = true
             if (status != "OK") {
                 val reason = response.obj("playabilityStatus")?.str("reason")
+                val isLogin = status == "LOGIN_REQUIRED"
+                if (isLogin) sawLoginRequired = true
+                sawHardRefusal = true
+                recordStreamFailure(c)
                 lastError = YouTubeException(
-                    if (status == "LOGIN_REQUIRED") YouTubeException.Reason.BLOCKED else YouTubeException.Reason.UNPLAYABLE,
+                    if (isLogin) YouTubeException.Reason.BLOCKED else YouTubeException.Reason.UNPLAYABLE,
                     reason,
                 )
                 failures += "${c.name}: ${reason ?: status}"
                 continue
             }
-            // A Referer and Origin make the media server treat the request as coming from a player page.
-            val headers = mapOf(
-                "User-Agent" to c.userAgent,
-                "Referer" to "https://www.youtube.com/",
-                "Origin" to "https://www.youtube.com",
-            )
+            val headers = mediaHeadersFor(c)
             val formats = candidates(response, headers, effectivePreferVideo, dataSaver = saveData).filter {
                 !progressive || (!it.isHls && it.videoUrl == null)
             }
             if (formats.isEmpty()) {
-                // Every format needs a signature that this client does not hand out (the iOS one often does).
+                sawHardRefusal = true
+                recordStreamFailure(c)
                 failures += "${c.name}: no direct stream"
                 continue
             }
-            offered += formats
-            val primary = if (effectivePreferVideo) {
-                formats.filter { it.hasVideo }.take(MAX_PROBES_PER_CLIENT).firstOrNull { reachable(it) }
+            formats.forEach { offered += c to it }
+            val primaryCandidates = if (effectivePreferVideo) {
+                formats.filter { it.hasVideo }.take(MAX_PROBES_PER_CLIENT)
             } else {
-                formats.filter { it.audioOnly }.take(MAX_PROBES_PER_CLIENT).firstOrNull { reachable(it) }
+                formats.filter { it.audioOnly }.take(MAX_PROBES_PER_CLIENT)
             }
-            if (primary != null) {
-                return@withContext primary.also { cacheStream(key, it) }
+            var clientFailedHard = false
+            for (cand in primaryCandidates) {
+                when (val probe = probeStream(cand)) {
+                    is ProbeResult.Ok -> {
+                        recordStreamSuccess(c)
+                        cacheStream(key, cand)
+                        return StreamAttemptOutcome(stream = cand, answered = true)
+                    }
+                    is ProbeResult.Refused -> {
+                        sawHardRefusal = true
+                        clientFailedHard = true
+                    }
+                    is ProbeResult.TransportError -> {
+                        probeNetworkError = probe.error
+                    }
+                }
             }
-            val hadPrimary = if (effectivePreferVideo) formats.any { it.hasVideo } else formats.any { it.audioOnly }
-            if (hadPrimary) {
+            if (clientFailedHard) recordStreamFailure(c)
+            if (primaryCandidates.isNotEmpty()) {
                 failures += if (effectivePreferVideo) "${c.name}: video not reachable" else "${c.name}: audio not reachable"
             }
         }
-        val fallback = if (effectivePreferVideo) {
-            offered.filterNot { it.hasVideo }.take(MAX_PROBES_PER_CLIENT).firstOrNull { reachable(it) }
+
+        val fallbackCandidates = if (effectivePreferVideo) {
+            offered.filterNot { it.second.hasVideo }.take(MAX_PROBES_PER_CLIENT)
         } else if (!saveData) {
-            offered.filterNot { it.audioOnly }.take(MAX_PROBES_PER_CLIENT).firstOrNull { reachable(it) }
+            offered.filterNot { it.second.audioOnly }.take(MAX_PROBES_PER_CLIENT)
         } else {
-            null
+            emptyList()
         }
-        if (fallback != null) {
-            Timber.d(
-                if (preferVideo) "No video YouTube stream for %s: using %s" else "No audio-only YouTube stream for %s: using %s",
-                videoId,
-                fallback.mimeType,
-            )
-            return@withContext fallback.also { cacheStream(key, it) }
+        for ((c, cand) in fallbackCandidates) {
+            when (val probe = probeStream(cand)) {
+                is ProbeResult.Ok -> {
+                    Timber.d(
+                        if (effectivePreferVideo) "No video YouTube stream for %s: using %s" else "No audio-only YouTube stream for %s: using %s",
+                        videoId,
+                        cand.mimeType,
+                    )
+                    recordStreamSuccess(c)
+                    cacheStream(key, cand)
+                    return StreamAttemptOutcome(stream = cand, answered = true)
+                }
+                is ProbeResult.Refused -> sawHardRefusal = true
+                is ProbeResult.TransportError -> probeNetworkError = probe.error
+            }
         }
-        // Without any answer the network is the problem, not YouTube: callers retry those later.
-        if (!answered && networkError != null) throw networkError
-        // Which client said what: a single reason from the wrong client ("sign in" while already signed in) sent
-        // readers hunting for a session they had; the whole list shows what really happened.
-        val detail = failures.joinToString(" · ").take(240).ifBlank { null }
-        throw YouTubeException(lastError?.reason ?: YouTubeException.Reason.BLOCKED, detail ?: lastError?.message)
+        return StreamAttemptOutcome(
+            stream = null,
+            answered = answered,
+            sawHardRefusal = sawHardRefusal,
+            sawLoginRequired = sawLoginRequired,
+            networkError = networkError,
+            probeNetworkError = probeNetworkError,
+            lastError = lastError,
+            failures = failures,
+        )
     }
 
     /**
@@ -360,16 +681,36 @@ class YouTubeClient(private val client: () -> OkHttpClient) {
      */
     private fun clients(): List<Client> = if (YouTubeAuth.isSignedIn()) CLIENTS + WEB else CLIENTS
 
-    private fun player(videoId: String): Pair<Client, JsonObject> {
+    private suspend fun player(videoId: String): Pair<Client, JsonObject> {
         var last: Throwable? = null
-        for (c in clients()) {
-            val r = runCatching { postPlayer(c, videoId) }.onFailure { last = it }.getOrNull() ?: continue
-            if (r.obj("videoDetails") != null) return c to r
+        var metadataFallback: Pair<Client, JsonObject>? = null
+        val failedHosts = HashSet<String>()
+        for (c in orderedStreamClients()) {
+            if (c.apiHost in failedHosts) continue
+            val r = try {
+                postPlayer(c, videoId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IOException) {
+                last = e
+                if (isTransportFailure(e)) failedHosts.add(c.apiHost)
+                continue
+            } catch (e: Throwable) {
+                last = e
+                continue
+            }
+            if (r.obj("videoDetails") != null) {
+                if (r.obj("playabilityStatus")?.str("status") == "OK") {
+                    return c to r
+                }
+                if (metadataFallback == null) metadataFallback = c to r
+            }
         }
+        metadataFallback?.let { return it }
         throw last ?: YouTubeException(YouTubeException.Reason.NOT_FOUND)
     }
 
-    private fun postPlayer(c: Client, videoId: String): JsonObject = post(
+    private suspend fun postPlayer(c: Client, videoId: String): JsonObject = post(
         "player", c,
         buildJsonObject {
             put("videoId", videoId)
@@ -380,41 +721,105 @@ class YouTubeClient(private val client: () -> OkHttpClient) {
         auth = withSession(c),
     ).jsonObject
 
+    private suspend fun postMeta(
+        endpoint: String,
+        body: JsonObject,
+        locale: Locale? = null,
+        preferredClient: Client? = null,
+        validate: (JsonElement) -> Boolean = { true },
+    ): JsonElement = postMetaWithClient(endpoint, body, locale, preferredClient, validate).second
+
     /**
-     * A metadata call (search, browse, next): every client in turn, first with the account session, then without it.
-     * YouTube often answers one client or one session with 400 (a changed client, an account it will not take for that
-     * client), and losing the catalog to that is not acceptable while another client answers fine.
+     * A metadata call (search, browse, next): tries clients in health-prioritized order.
+     * Session cookies are sent ONLY to [WEB] (JS-less clients reject Google sessions with bot checks),
+     * falling back to anonymous [WEB] if the signed-in session fails. Also validates HTTP 200 payloads
+     * via [validate] so empty/consent/unrecognized responses automatically try the next client.
      */
-    private fun postMeta(endpoint: String, body: JsonObject, locale: Locale? = null): JsonElement {
-        val jars = if (YouTubeAuth.isSignedIn()) listOf(client(), anonymous) else listOf(client())
+    private suspend fun postMetaWithClient(
+        endpoint: String,
+        body: JsonObject,
+        locale: Locale? = null,
+        preferredClient: Client? = null,
+        validate: (JsonElement) -> Boolean = { true },
+    ): Pair<Client, JsonElement> {
         var last: Throwable? = null
-        for (c in CLIENTS + WEB) {
-            for (http in jars) {
+        var fallbackCandidate: Pair<Client, JsonElement>? = null
+        val failedHosts = HashSet<String>()
+        for (c in orderedMetaClients(preferredClient)) {
+            // Skip repeated calls to a host that already hit a transport/timeout error during this call
+            // so we fail over immediately to the alternate API host (youtubei.googleapis.com <-> www.youtube.com).
+            if (c.apiHost in failedHosts) continue
+            val attempts = if (c === WEB && YouTubeAuth.isSignedIn()) {
+                listOf(apiClient to true, anonymous to false)
+            } else {
+                listOf(anonymous to false)
+            }
+            var clientSucceeded = false
+            for ((http, auth) in attempts) {
                 try {
-                    return post(endpoint, c, body, locale, http, auth = http !== anonymous)
+                    val resp = post(endpoint, c, body, locale, http, auth = auth)
+                    if (validate(resp)) {
+                        recordMetaSuccess(c)
+                        return c to resp
+                    }
+                    if (fallbackCandidate == null) fallbackCandidate = c to resp
+                    clientSucceeded = true
+                    break
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: IOException) {
                     last = e
+                    if (isTransportFailure(e)) {
+                        failedHosts.add(c.apiHost)
+                        break
+                    }
                 } catch (e: kotlinx.serialization.SerializationException) {
                     last = e
                 }
             }
+            if (!clientSucceeded) recordMetaFailure(c)
         }
+        fallbackCandidate?.let { return it }
         throw last as? IOException ?: IOException("YouTube $endpoint failed", last)
     }
+
+    private fun isTransportFailure(e: IOException): Boolean =
+        e !is YouTubeException && e.message?.startsWith("YouTube ") != true
 
     /** The server's own sentence from a failed answer ("Precondition check failed"), for the error screen. */
     private fun serverReason(body: String): String =
         Regex("\"(?:reason|message|status)\"\\s*:\\s*\"([^\"]{1,160})\"")
             .find(body)?.groupValues?.getOrNull(1)?.let { ": $it" }.orEmpty()
 
-    private fun post(
+    private suspend fun <T> executeCancellable(http: OkHttpClient, request: Request, block: (Response) -> T): T =
+        suspendCancellableCoroutine { cont ->
+            val call = http.newCall(request)
+            cont.invokeOnCancellation { runCatching { call.cancel() } }
+            call.enqueue(object : Callback {
+                override fun onResponse(call: Call, response: Response) {
+                    try {
+                        val value = response.use(block)
+                        if (cont.isActive) cont.resume(value)
+                    } catch (t: Throwable) {
+                        if (cont.isActive) cont.resumeWithException(t)
+                    }
+                }
+
+                override fun onFailure(call: Call, e: IOException) {
+                    if (cont.isActive) cont.resumeWithException(e)
+                }
+            })
+        }
+
+    private suspend fun post(
         endpoint: String,
         c: Client,
         body: JsonObject,
         locale: Locale? = null,
-        http: OkHttpClient = client(),
+        http: OkHttpClient = apiClient,
         auth: Boolean = true,
     ): JsonElement {
+        val visitor = YouTubeAuth.visitorData
         val payload = buildJsonObject {
             putJsonObject("context") {
                 putJsonObject("client") {
@@ -422,24 +827,30 @@ class YouTubeClient(private val client: () -> OkHttpClient) {
                     put("clientVersion", c.version)
                     put("hl", locale?.language?.ifBlank { null } ?: "en")
                     put("gl", locale?.country?.ifBlank { null } ?: "US")
+                    if (!visitor.isNullOrBlank()) put("visitorData", visitor)
                     c.extra.forEach { (k, v) -> if (v is Int) put(k, v) else put(k, v.toString()) }
+                }
+                c.thirdPartyEmbedUrl?.let { embedUrl ->
+                    putJsonObject("thirdParty") { put("embedUrl", embedUrl) }
                 }
             }
             body.forEach { (k, v) -> put(k, v) }
         }
         val builder = Request.Builder()
-            .url("https://www.youtube.com/youtubei/v1/$endpoint?prettyPrint=false")
+            .url("${c.apiHost}/youtubei/v1/$endpoint?prettyPrint=false")
             .header("User-Agent", c.userAgent)
             .header("X-YouTube-Client-Name", c.id.toString())
             .header("X-YouTube-Client-Version", c.version)
-            .header("Origin", "https://www.youtube.com")
             .post(Json.encodeToString(JsonObject.serializer(), payload).toRequestBody(JSON))
+        if (c.sendOriginHeaders) {
+            builder.header("Origin", "https://www.youtube.com")
+        }
         // A Google session from the in-app WebView (Settings → YouTube): the cookies come from the shared cookie
         // jar, the signature from here. Without a session, and for the anonymous fallback, the call stays anonymous;
         // the visitor id is still sent, it keeps the bot check away without pretending to be an account.
         if (auth) YouTubeAuth.headers().forEach { (k, v) -> builder.header(k, v) }
         else YouTubeAuth.visitorHeaders().forEach { (k, v) -> builder.header(k, v) }
-        return http.newCall(builder.build()).execute().use { r ->
+        return executeCancellable(http, builder.build()) { r ->
             val text = r.body.string()
             if (!r.isSuccessful) throw IOException("YouTube $endpoint: HTTP ${r.code}${serverReason(text)}")
             val element = json.parseToJsonElement(text)
@@ -454,39 +865,51 @@ class YouTubeClient(private val client: () -> OkHttpClient) {
         YouTubeAuth.rememberVisitor(context.str("visitorData"))
     }
 
-    private fun isUrlReachable(url: String, headers: Map<String, String>, range: Boolean): Boolean = runCatching {
+    private suspend fun probeUrl(url: String, headers: Map<String, String>, range: Boolean): ProbeResult {
         val request = Request.Builder().url(url).apply {
             headers.forEach { (k, v) -> header(k, v) }
             if (range) header("Range", "bytes=0-1") else head()
         }.build()
-        // Anonymous on purpose: a media address needs no account, and the cookie jar must not be sent there.
-        anonymous.newCall(request).execute().use { r ->
-            if (r.isSuccessful) return@runCatching true
-            if (!range && (r.code == 405 || r.code == 400)) {
+        return try {
+            val statusCode = executeCancellable(probeClient, request) { r -> r.code }
+            if (statusCode in 200..299) return ProbeResult.Ok
+            if (!range && (statusCode == 405 || statusCode == 400)) {
                 val getReq = Request.Builder().url(url).apply {
                     headers.forEach { (k, v) -> header(k, v) }
                 }.build()
-                anonymous.newCall(getReq).execute().use { it.isSuccessful }
+                val getCode = executeCancellable(probeClient, getReq) { it.code }
+                if (getCode in 200..299) ProbeResult.Ok else ProbeResult.Refused(getCode)
             } else {
-                false
+                ProbeResult.Refused(statusCode)
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            ProbeResult.TransportError(e)
+        } catch (e: Exception) {
+            ProbeResult.TransportError(IOException(e.message ?: "probe failed", e))
         }
-    }.getOrDefault(false)
-
-    private fun reachable(s: YouTubeStream): Boolean {
-        if (!isUrlReachable(s.url, s.headers, range = !s.isHls)) return false
-        val video = s.videoUrl ?: return true
-        return isUrlReachable(video, s.headers, range = true)
     }
 
-    private fun oembed(videoId: String): Pair<String, String?>? = runCatching {
+    private suspend fun probeStream(s: YouTubeStream): ProbeResult {
+        val audioProbe = probeUrl(s.url, s.headers, range = !s.isHls)
+        if (audioProbe !is ProbeResult.Ok) return audioProbe
+        val video = s.videoUrl ?: return ProbeResult.Ok
+        return probeUrl(video, s.headers, range = true)
+    }
+
+    private suspend fun oembed(videoId: String): Pair<String, String?>? = try {
         val url = "https://www.youtube.com/oembed?format=json&url=https://www.youtube.com/watch?v=$videoId"
-        client().newCall(Request.Builder().url(url).build()).execute().use { r ->
-            if (!r.isSuccessful) return null
+        executeCancellable(anonymous, Request.Builder().url(url).build()) { r ->
+            if (!r.isSuccessful) return@executeCancellable null
             val o = json.parseToJsonElement(r.body.string()).jsonObject
-            (o.str("title") ?: return null) to o.str("author_name")
+            (o.str("title") ?: return@executeCancellable null) to o.str("author_name")
         }
-    }.getOrNull()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
 
     companion object {
         private val JSON = "application/json".toMediaType()
@@ -497,39 +920,91 @@ class YouTubeClient(private val client: () -> OkHttpClient) {
         private const val MAX_PAGES = 30
         private const val CACHE_MARGIN_MS = 30 * 60_000L
         private const val MAX_STREAM_CACHE = 128
+        private const val CLIENT_COOLDOWN_MS = 3 * 60_000L
+        private const val API_CONNECT_TIMEOUT_SEC = 6L
+        private const val API_READ_TIMEOUT_SEC = 9L
+        private const val API_WRITE_TIMEOUT_SEC = 8L
+        private const val API_CALL_TIMEOUT_SEC = 13L
+        private const val PROBE_CONNECT_TIMEOUT_SEC = 5L
+        private const val PROBE_READ_TIMEOUT_SEC = 7L
+        private const val PROBE_CALL_TIMEOUT_SEC = 9L
+        private const val PINNED_CONTINUATION_PREFIX = "ytc:"
+
+        internal fun encodePinnedContinuation(clientName: String, token: String): String =
+            "$PINNED_CONTINUATION_PREFIX$clientName|$token"
+
+        internal fun decodePinnedContinuation(continuation: String?): Pair<String?, String?> {
+            if (continuation == null) return null to null
+            if (!continuation.startsWith(PINNED_CONTINUATION_PREFIX)) return null to continuation
+            val rest = continuation.removePrefix(PINNED_CONTINUATION_PREFIX)
+            val sep = rest.indexOf('|')
+            if (sep <= 0) return null to continuation
+            return rest.substring(0, sep) to rest.substring(sep + 1)
+        }
 
         private val WEB = Client(
             "WEB", 1, "2.20260708.01.00",
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36",
+            sendOriginHeaders = true,
+        )
+
+        private val MWEB = Client(
+            "MWEB", 2, "2.20260708.01.00",
+            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Mobile Safari/537.36",
+            sendOriginHeaders = true,
         )
 
         private val VISIONOS = Client(
             "VISIONOS", 101, "1.02",
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
             mapOf("deviceMake" to "Apple", "deviceModel" to "RealityDevice17,1", "osName" to "visionOS", "osVersion" to "26.5.23O471"),
+            sendOriginHeaders = true,
         )
 
-        // Clients without a JavaScript player, newest working first (yt-dlp's table, checked against the live API
-        // 2026-11: visionOS, Android VR and Android hand out direct audio addresses without a PO token).
-        // Metadata calls try them in this order and then the web client.
-        private val CLIENTS = listOf(
-            VISIONOS,
-            Client(
-                "ANDROID_VR", 28, "1.61.48",
-                "com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
-                mapOf("deviceMake" to "Oculus", "deviceModel" to "Quest 3", "androidSdkVersion" to 32, "osName" to "Android", "osVersion" to "12L"),
-            ),
-            Client(
-                "ANDROID", 3, "20.10.38",
-                "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip",
-                mapOf("androidSdkVersion" to 34, "osName" to "Android", "osVersion" to "14"),
-            ),
-            Client(
-                "IOS", 5, "21.26.4",
-                "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
-                mapOf("deviceMake" to "Apple", "deviceModel" to "iPhone16,2", "osName" to "iPhone", "osVersion" to "18.3.2.22D82"),
-            ),
+        private val TV_EMBEDDED = Client(
+            "TVHTML5_SIMPLY_EMBEDDED_PLAYER", 85, "2.0",
+            "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version",
+            mapOf("clientScreen" to "EMBED"),
+            sendOriginHeaders = true,
+            thirdPartyEmbedUrl = "https://www.youtube.com/",
         )
+
+        private val ANDROID_VR = Client(
+            "ANDROID_VR", 28, "1.61.48",
+            "com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+            mapOf("deviceMake" to "Oculus", "deviceModel" to "Quest 3", "androidSdkVersion" to 32, "osName" to "Android", "osVersion" to "12L"),
+            sendOriginHeaders = false,
+            apiHost = "https://youtubei.googleapis.com",
+        )
+
+        private val ANDROID = Client(
+            "ANDROID", 3, "20.10.38",
+            "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip",
+            mapOf("androidSdkVersion" to 34, "osName" to "Android", "osVersion" to "14"),
+            sendOriginHeaders = false,
+            apiHost = "https://youtubei.googleapis.com",
+        )
+
+        private val IOS = Client(
+            "IOS", 5, "21.26.4",
+            "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+            mapOf("deviceMake" to "Apple", "deviceModel" to "iPhone16,2", "osName" to "iPhone", "osVersion" to "18.3.2.22D82"),
+            sendOriginHeaders = false,
+            apiHost = "https://youtubei.googleapis.com",
+        )
+
+        // Clients without a JavaScript player, newest working first (interleaving youtubei.googleapis.com and
+        // www.youtube.com so a throttled/flaky host immediately fails over to the alternate host).
+        private val CLIENTS = listOf(
+            ANDROID_VR,
+            VISIONOS,
+            ANDROID,
+            IOS,
+            TV_EMBEDDED,
+        )
+
+        // Metadata endpoints interleave www.youtube.com (VISIONOS/WEB) with youtubei.googleapis.com (ANDROID_VR/ANDROID).
+        private val META_CLIENTS = listOf(VISIONOS, ANDROID_VR, WEB, ANDROID, MWEB, IOS)
 
         fun thumbnail(videoId: String) = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
 

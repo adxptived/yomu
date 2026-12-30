@@ -262,6 +262,11 @@ class AudioController(
         controller?.sendCustomCommand(SessionCommand(AudioPlaybackService.CMD_HISTORY_CLEAR, Bundle.EMPTY), Bundle.EMPTY)
     }
 
+    /** Retries the current track, forcing a fresh YouTube stream resolve when idle or failed. */
+    fun retryNow() {
+        controller?.sendCustomCommand(SessionCommand(AudioPlaybackService.CMD_RETRY, Bundle.EMPTY), Bundle.EMPTY)
+    }
+
     /** Ends playback; the position is saved by the service before the playlist is cleared. */
     fun stop() {
         stopping = true

@@ -303,10 +303,16 @@ class AudiobookDownloader(
         } else {
             Source(track.uri, authHeadersForUrl(track.uri), null, null)
         }
+        // Strip cookies for YouTube media hosts (googlevideo.com) to avoid bot-check failures and cookie leakage.
+        val requestClient = if (youtubeId != null) {
+            client().newBuilder().cookieJar(okhttp3.CookieJar.NO_COOKIES).build()
+        } else {
+            client()
+        }
         val base = episodeFileBase(track)
         val part = File(dir, "$base.part")
         val meta = File(dir, "$base.part.meta")
-        val itag = itagOf(source.url)
+        var itag = itagOf(source.url)
         var state = readPartial(meta)
         // Another representation of the same video (a different itag or container) is a different file: the bytes
         // already on disk cannot be continued with it.
@@ -319,7 +325,7 @@ class AudiobookDownloader(
         var mime = source.mimeType ?: state.mime
         // YouTube slows down long single requests: it is fetched in 10 MB ranges, like its own players do.
         val chunk = if (youtubeId != null) YOUTUBE_CHUNK else Long.MAX_VALUE
-        var refreshedYouTube = false
+        var youtubeRefreshes = 0
         try {
             RandomAccessFile(part, "rw").use { out ->
                 var pos = out.length()
@@ -342,16 +348,30 @@ class AudiobookDownloader(
                             if (sentRange) header("Range", "bytes=$pos-$end")
                             if (pos > 0) state.validator?.let { header("If-Range", it) }
                         }.build()
-                        val call = client().newCall(request)
+                        val call = requestClient.newCall(request)
                         val handle = coroutineContext[kotlinx.coroutines.Job]?.invokeOnCompletion { call.cancel() }
                         try {
                             call.execute().use { r ->
-                                if (r.code == 403 && youtubeId != null && !refreshedYouTube) {
-                                    // Refresh expired signed YouTube URL once during long downloads.
-                                    refreshedYouTube = true
+                                if ((r.code == 403 || r.code == 410) && youtubeId != null && youtubeRefreshes < MAX_YOUTUBE_REFRESHES) {
+                                    // Refresh expired/IP-bound signed YouTube URL during long downloads.
+                                    youtubeRefreshes++
                                     val freshStream = store.youtube.stream(youtubeId, progressive = true, fresh = true)
+                                    val newItag = itagOf(freshStream.url)
+                                    val formatChanged = (itag != null && newItag != null && newItag != itag) ||
+                                        (mime != null && freshStream.mimeType != null && freshStream.mimeType != mime)
                                     source = Source(freshStream.url, freshStream.headers, freshStream.mimeType, freshStream.contentLength)
-                                    throw IOException("YouTube stream URL refreshed after HTTP 403")
+                                    itag = newItag
+                                    if (formatChanged) {
+                                        // Format changed on refresh: restart the partial file cleanly instead of mixing containers.
+                                        out.setLength(0)
+                                        pos = 0
+                                        state = Partial()
+                                        meta.delete()
+                                        mime = freshStream.mimeType
+                                        length = freshStream.contentLength
+                                        return@use true
+                                    }
+                                    throw IOException("YouTube stream URL refreshed after HTTP ${r.code}")
                                 }
                                 if (r.code == 416) {
                                     // Everything is already here, or the partial file belongs to another version of the file.
@@ -615,6 +635,7 @@ class AudiobookDownloader(
                 }
         }
         private const val REQUEST_ATTEMPTS = 4
+        private const val MAX_YOUTUBE_REFRESHES = 3
         private const val RETRY_BASE_MS = 2_000L
         private const val WORK_BACKOFF_MS = 30_000L
 

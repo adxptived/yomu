@@ -3187,7 +3187,14 @@ private fun rememberSleepTimer(s: PlayerSnapshot?): SleepTimer? {
 }
 
 private fun needsSignIn(message: String): Boolean =
-    message.contains("sign in", ignoreCase = true) || message.contains("login", ignoreCase = true)
+    message.contains("sign in", ignoreCase = true) ||
+        message.contains("login", ignoreCase = true) ||
+        message.contains("войти", ignoreCase = true) ||
+        message.contains("войдите", ignoreCase = true) ||
+        message.contains("confirm you", ignoreCase = true) ||
+        message.contains("подтвердите", ignoreCase = true) ||
+        message.contains("not a bot", ignoreCase = true) ||
+        message.contains("не бот", ignoreCase = true)
 
 private fun speedLabel(speed: Float): String {
     val rounded = Math.round(speed * 100) / 100f

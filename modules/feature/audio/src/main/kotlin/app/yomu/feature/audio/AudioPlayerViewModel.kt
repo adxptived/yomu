@@ -189,15 +189,14 @@ class AudioPlayerViewModel(
         audio.open(bookId, play = true)
     }
 
-    /** A failed mid-playback stream: prepare again from the same position instead of reopening the whole book. */
+    /** A failed mid-playback stream: re-resolve/prepare from the same position instead of reopening the whole book. */
     fun retryNow() {
-        val p = audio.player()
-        if (p == null) {
+        if (audio.state.value?.bookId != bookId || audio.player() == null) {
             retryPlayback()
             return
         }
-        p.prepare()
-        p.play()
+        _loadError.value = null
+        audio.retryNow()
     }
 
     fun seekTo(positionMs: Long) { activePlayer()?.seekTo(positionMs) }

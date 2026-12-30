@@ -32,6 +32,10 @@ object YouTubeAuth {
     @Volatile
     private var prefs: SharedPreferences? = null
 
+    /** Invoked on sign-out so stream caches do not keep session-bound URLs. */
+    @Volatile
+    var onAuthChanged: (() -> Unit)? = null
+
     /** Remembers YouTube's visitor id across restarts: the bot check is less likely to come back. */
     fun init(context: Context) {
         if (prefs != null) return
@@ -44,6 +48,12 @@ object YouTubeAuth {
         if (value.isNullOrBlank() || value == visitorData) return
         visitorData = value
         prefs?.edit()?.putString(VISITOR, value)?.apply()
+    }
+
+    /** Clears a possibly tainted visitor id (e.g. after bot-check / LOGIN_REQUIRED or a network/VPN change). */
+    fun resetVisitor() {
+        visitorData = null
+        prefs?.edit()?.remove(VISITOR)?.apply()
     }
 
     /** The cookies of the WebView session, `name=value; …`, or an empty string. */
@@ -77,8 +87,18 @@ object YouTubeAuth {
         ?.substringAfter('=')?.takeIf { it.isNotBlank() && it != "deleted" }
 
     fun authorization(raw: String, timestamp: Long = System.currentTimeMillis() / 1000): String? {
-        val sapisid = cookie(raw, "SAPISID") ?: cookie(raw, "__Secure-3PAPISID") ?: return null
-        return "SAPISIDHASH ${timestamp}_${sha1Hex("$timestamp $sapisid $ORIGIN")}"
+        val sapisid = cookie(raw, "SAPISID")
+        val sapisid1p = cookie(raw, "__Secure-1PAPISID")
+        val sapisid3p = cookie(raw, "__Secure-3PAPISID")
+        val primary = sapisid ?: sapisid3p ?: sapisid1p ?: return null
+        val parts = mutableListOf("SAPISIDHASH ${timestamp}_${sha1Hex("$timestamp $primary $ORIGIN")}")
+        if (sapisid != null && sapisid1p != null) {
+            parts += "SAPISID1PHASH ${timestamp}_${sha1Hex("$timestamp $sapisid1p $ORIGIN")}"
+        }
+        if (sapisid != null && sapisid3p != null) {
+            parts += "SAPISID3PHASH ${timestamp}_${sha1Hex("$timestamp $sapisid3p $ORIGIN")}"
+        }
+        return parts.joinToString(" ")
     }
 
     fun headers(authorization: String?, visitorData: String?): Map<String, String> = buildMap {
@@ -111,6 +131,7 @@ object YouTubeAuth {
         visitorData = null
         prefs?.edit()?.remove(VISITOR)?.apply()
         runCatching { manager.flush() }.onFailure { Timber.w(it, "YouTube cookies not flushed") }
+        onAuthChanged?.invoke()
     }
 
     private fun sha1Hex(text: String): String =

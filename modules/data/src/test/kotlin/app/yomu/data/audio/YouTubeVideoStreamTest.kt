@@ -179,4 +179,16 @@ class YouTubeVideoStreamTest {
         assertEquals(listOf(720, 360), muxed.mapNotNull { it.videoHeight })
         assertNotNull(candidates.lastOrNull { it.audioOnly })
     }
+
+    @Test
+    fun pinnedContinuationRoundTripsClientNameAndToken() {
+        val encoded = YouTubeClient.encodePinnedContinuation("VISIONOS", "4qmFsgI2Egd2aWRlb3Ma")
+        val (client, token) = YouTubeClient.decodePinnedContinuation(encoded)
+        assertEquals("VISIONOS", client)
+        assertEquals("4qmFsgI2Egd2aWRlb3Ma", token)
+
+        val (legacyClient, legacyToken) = YouTubeClient.decodePinnedContinuation("rawTokenWithoutPrefix")
+        assertNull(legacyClient)
+        assertEquals("rawTokenWithoutPrefix", legacyToken)
+    }
 }
