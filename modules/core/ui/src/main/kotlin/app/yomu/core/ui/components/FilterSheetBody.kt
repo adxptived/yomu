@@ -42,7 +42,7 @@ fun FilterActionOverlay(
             Modifier.align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .onSizeChanged { height = with(density) { it.height.toDp() } }
-                .padding(horizontal = Dimens.l, vertical = Dimens.s),
+                .padding(start = Dimens.l, end = Dimens.l, top = Dimens.s),
         ) { action(backdrop) }
     }
 }

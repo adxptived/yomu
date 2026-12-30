@@ -168,24 +168,17 @@ class ShikimoriTracker(
         val popularity = m["rates_statuses_stats"].list().sumOf { it["value"].int() ?: 0 }.takeIf { it > 0 }
 
         val (rolesJson, similarJson, relatedJson) = coroutineScope {
-            val rolesDef = async {
-                runCatching {
-                    get("$baseUrl/api/$kind/$id/roles", allowNotFound = true, authorized = false)
-                        ?.let(json::parseToJsonElement)
-                }.getOrNull()
+            suspend fun fetchOptional(path: String): JsonElement? = try {
+                get("$baseUrl/api/$kind/$id/$path", allowNotFound = true, authorized = false)
+                    ?.let(json::parseToJsonElement)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                null
             }
-            val similarDef = async {
-                runCatching {
-                    get("$baseUrl/api/$kind/$id/similar", allowNotFound = true, authorized = false)
-                        ?.let(json::parseToJsonElement)
-                }.getOrNull()
-            }
-            val relatedDef = async {
-                runCatching {
-                    get("$baseUrl/api/$kind/$id/related", allowNotFound = true, authorized = false)
-                        ?.let(json::parseToJsonElement)
-                }.getOrNull()
-            }
+            val rolesDef = async { fetchOptional("roles") }
+            val similarDef = async { fetchOptional("similar") }
+            val relatedDef = async { fetchOptional("related") }
             Triple(rolesDef.await(), similarDef.await(), relatedDef.await())
         }
 

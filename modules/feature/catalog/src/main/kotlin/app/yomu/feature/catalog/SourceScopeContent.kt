@@ -730,9 +730,7 @@ private fun SourceScopeFeedList(
                     onOpenBrowser = browserUrl?.let { url -> { onOpenWebView(url) } },
                     onOpenSourcesManager = onOpenSourcesManager,
                     onSearchOtherSources = if (hasQuery) onSearchOtherSources else null,
-                    errorLog = remember(refresh.error, context) {
-                        app.yomu.core.ui.components.formatErrorLog(context, refresh.error)
-                    },
+                    error = refresh.error,
                 )
             }
         }
@@ -1238,7 +1236,6 @@ private fun SourceFallbackColumn(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SourceUnavailableCard(
     title: String,
@@ -1249,11 +1246,14 @@ private fun SourceUnavailableCard(
     onOpenSourcesManager: () -> Unit,
     onSearchOtherSources: (() -> Unit)?,
     isError: Boolean = true,
-    errorLog: String? = null,
+    error: Throwable? = null,
 ) {
-    var showLog by rememberSaveable(errorLog) { mutableStateOf(false) }
+    val context = LocalContext.current
+    var showLog by rememberSaveable(error?.message) { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
-    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val errorLog = remember(error, showLog, context) {
+        if (showLog && error != null) app.yomu.core.ui.components.formatErrorLog(context, error) else null
+    }
     LaunchedEffect(copied) {
         if (copied) {
             kotlinx.coroutines.delay(1500)
@@ -1347,7 +1347,7 @@ private fun SourceUnavailableCard(
                         modifier = Modifier.weight(1f),
                     )
                 }
-                if (!errorLog.isNullOrBlank()) {
+                if (error != null) {
                     SourceErrorSecondaryAction(
                         icon = Icons.Outlined.Info,
                         label = stringResource(if (showLog) CoreR.string.error_hide_details else CoreR.string.error_details),
@@ -1357,8 +1357,9 @@ private fun SourceUnavailableCard(
                     )
                 }
             }
-            if (!errorLog.isNullOrBlank()) {
+            if (error != null) {
                 androidx.compose.animation.AnimatedVisibility(visible = showLog) {
+                    val logText = errorLog.orEmpty()
                     Surface(
                         shape = MaterialTheme.shapes.medium,
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -1384,7 +1385,8 @@ private fun SourceUnavailableCard(
                                 )
                                 YomuTextButton(
                                     onClick = {
-                                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(errorLog))
+                                        val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                        cm?.setPrimaryClip(android.content.ClipData.newPlainText("Error details", logText))
                                         copied = true
                                     },
                                 ) {
@@ -1393,7 +1395,7 @@ private fun SourceUnavailableCard(
                             }
                             androidx.compose.foundation.text.selection.SelectionContainer {
                                 Text(
-                                    text = errorLog,
+                                    text = logText,
                                     style = MaterialTheme.typography.bodySmall,
                                     fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,

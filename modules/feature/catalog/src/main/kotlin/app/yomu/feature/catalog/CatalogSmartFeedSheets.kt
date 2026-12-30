@@ -1013,8 +1013,7 @@ internal fun SourceScopeFilterSheet(
     var savingTemplate by rememberSaveable { mutableStateOf(false) }
 
     YomuSheet(onDismiss = onDismiss) {
-        val heightLimit = LocalConfiguration.current.screenHeightDp.dp * 0.85f
-        Column(Modifier.fillMaxWidth().heightIn(max = heightLimit)) {
+        Column(Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(end = Dimens.l),
                 verticalAlignment = Alignment.CenterVertically,

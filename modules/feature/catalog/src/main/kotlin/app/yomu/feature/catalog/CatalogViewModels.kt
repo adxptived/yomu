@@ -1336,9 +1336,11 @@ private fun ChapterDisplay.allows(c: ChapterInfo): Boolean = c.scanlator.isNullO
  */
 data class ChapterStats(val positions: Map<Long, Int> = emptyMap(), val total: Int = 0, val read: Int = 0, val downloaded: Int = 0) {
     companion object {
-        fun of(chapters: List<ChapterInfo>): ChapterStats {
-            val slots = ChapterOrder.slots(ChapterOrder.reading(chapters))
-            val positions = HashMap<Long, Int>(chapters.size * 2)
+        fun of(chapters: List<ChapterInfo>): ChapterStats = ofOrdered(ChapterOrder.reading(chapters))
+
+        fun ofOrdered(ordered: List<ChapterInfo>): ChapterStats {
+            val slots = ChapterOrder.slots(ordered)
+            val positions = HashMap<Long, Int>(ordered.size * 2)
             slots.forEachIndexed { i, slot -> slot.forEach { positions[it.id] = i + 1 } }
             return ChapterStats(
                 positions = positions,
@@ -1677,11 +1679,12 @@ class TitleViewModel(
     )
 
     private val initialSummary: ChapterSummary = initialChapters?.let { list ->
-        val stats = ChapterStats.of(list)
+        val ordered = ChapterOrder.reading(list)
+        val stats = ChapterStats.ofOrdered(ordered)
         ChapterSummary(
             stats = stats,
             total = stats.total,
-            missing = ChapterNavigation.missingNumbers(ChapterOrder.reading(list)),
+            missing = ChapterNavigation.missingNumbers(ordered),
             scanlators = ChapterDisplay().scanlatorsOf(list),
         )
     } ?: ChapterSummary()
@@ -1690,11 +1693,12 @@ class TitleViewModel(
         .map { list ->
             if (list == null) ChapterSummary()
             else {
-                val stats = ChapterStats.of(list)
+                val ordered = ChapterOrder.reading(list)
+                val stats = ChapterStats.ofOrdered(ordered)
                 ChapterSummary(
                     stats = stats,
                     total = stats.total,
-                    missing = ChapterNavigation.missingNumbers(ChapterOrder.reading(list)),
+                    missing = ChapterNavigation.missingNumbers(ordered),
                     scanlators = ChapterDisplay().scanlatorsOf(list),
                 )
             }

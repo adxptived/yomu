@@ -924,8 +924,12 @@ private fun TitleContent(
         }
         val renderChaptersHeader: @Composable (Modifier) -> Unit = { headerModifier ->
             val list = displayedChapters
-            val shownCount = remember(list, stats.positions) {
-                list?.mapTo(HashSet(list.size)) { stats.positions[it.id]?.toLong() ?: -it.id }?.size
+            val shownCount = remember(list, stats) {
+                when {
+                    list == null -> null
+                    list.size == stats.positions.size && stats.total > 0 -> stats.total
+                    else -> list.mapTo(HashSet(list.size)) { stats.positions[it.id]?.toLong() ?: -it.id }.size
+                }
             }
             TitleActionRow(
                 modifier = headerModifier.fillMaxWidth().padding(start = Dimens.l, end = Dimens.s, top = Dimens.s),

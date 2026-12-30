@@ -40,11 +40,21 @@ internal fun SourcePaneHeader(
     onEdit: () -> Unit,
     onInstalled: () -> Unit,
 ) {
+    val mineLabel = stringResource(SourcePane.MINE.label)
+    val addLabel = stringResource(SourcePane.ADD.label)
+    val updateLabel = stringResource(SourcePane.UPDATES.label)
+    val manageLabel = stringResource(SourcePane.MANAGE.label)
+    val tabs = remember(mineLabel, addLabel, updateLabel, manageLabel, updates) {
+        listOf(
+            YomuSegmentedTab(SourcePane.MINE.name, mineLabel),
+            YomuSegmentedTab(SourcePane.ADD.name, addLabel),
+            YomuSegmentedTab(SourcePane.UPDATES.name, updateLabel, updates.takeIf { it > 0 }),
+            YomuSegmentedTab(SourcePane.MANAGE.name, manageLabel),
+        )
+    }
     Column(Modifier.fillMaxWidth().padding(end = Dimens.l)) {
         YomuSegmentedTabs(
-            tabs = SourcePane.entries.map {
-                YomuSegmentedTab(it.name, stringResource(it.label), updates.takeIf { n -> n > 0 && it == SourcePane.UPDATES })
-            },
+            tabs = tabs,
             selectedKey = pane.name,
             onSelect = { if (it != pane.name) onPane(SourcePane.valueOf(it)) },
             contentPadding = PaddingValues(0.dp),
@@ -113,7 +123,7 @@ internal fun SourceUpdatesPane(
 ) {
     val pending by viewModel.pendingExtensions.collectAsStateWithLifecycle()
     val refreshing by viewModel.refreshingSources.collectAsStateWithLifecycle()
-    val updates = pending.distinctBy { it.installed.pkg }
+    val updates = remember(pending) { pending.distinctBy { it.installed.pkg } }
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = inset, bottom = navBarBottomPadding(Dimens.l)),
