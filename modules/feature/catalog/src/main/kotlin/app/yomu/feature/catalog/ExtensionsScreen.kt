@@ -840,7 +840,12 @@ fun ExtensionsScreen(
                     Text(stringResource(R.string.ext_repo_key, it.take(16)), style = MaterialTheme.typography.bodySmall)
                 }
                 if (choices.size > 1) {
-                    SheetTitle(stringResource(R.string.workspace_enable))
+                    Text(
+                        stringResource(R.string.workspace_enable),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = Dimens.m, bottom = Dimens.xs),
+                    )
                     SettingsGroup {
                         choices.forEach { lang ->
                             CheckRow(langLabel(lang), lang in selected) { enabled ->

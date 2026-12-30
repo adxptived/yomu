@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.FilterAltOff
 import androidx.compose.material.icons.outlined.Info
@@ -1369,12 +1370,11 @@ private fun SourceUnavailableCard(
                         ),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Column(
-                            Modifier.padding(start = Dimens.m, end = Dimens.xs, top = Dimens.xs, bottom = Dimens.m),
-                            verticalArrangement = Arrangement.spacedBy(Dimens.xs),
-                        ) {
+                        Column(Modifier.fillMaxWidth()) {
                             Row(
-                                Modifier.fillMaxWidth(),
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = Dimens.m, end = Dimens.s, top = Dimens.xs, bottom = Dimens.xs),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
@@ -1383,16 +1383,34 @@ private fun SourceUnavailableCard(
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                                YomuTextButton(
-                                    onClick = {
-                                        val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                                        cm?.setPrimaryClip(android.content.ClipData.newPlainText("Error details", logText))
-                                        copied = true
-                                    },
+                                Row(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable(role = Role.Button) {
+                                            val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                            cm?.setPrimaryClip(android.content.ClipData.newPlainText("Error details", logText))
+                                            copied = true
+                                        }
+                                        .padding(horizontal = Dimens.s, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
-                                    Text(stringResource(if (copied) CoreR.string.copied else CoreR.string.copy))
+                                    Icon(
+                                        if (copied) ActionIcons.Check else Icons.Outlined.ContentCopy,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(14.dp),
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                    Text(
+                                        stringResource(if (copied) CoreR.string.copied else CoreR.string.copy),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
                                 }
                             }
+                            androidx.compose.material3.HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+                            )
                             androidx.compose.foundation.text.selection.SelectionContainer {
                                 Text(
                                     text = logText,
@@ -1401,7 +1419,7 @@ private fun SourceUnavailableCard(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 12,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(end = Dimens.s),
+                                    modifier = Modifier.padding(horizontal = Dimens.m, vertical = Dimens.s),
                                 )
                             }
                         }

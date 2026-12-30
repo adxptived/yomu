@@ -270,66 +270,71 @@ fun UpdateDialog(release: ReleaseInfo, updates: AppUpdates) {
     val mustAllow = remember {
         Build.VERSION.SDK_INT >= 26 && runCatching { !context.packageManager.canRequestPackageInstalls() }.getOrDefault(false)
     }
-    val density = LocalDensity.current
     val scrollState = rememberScrollState()
-    var headerHeightPx by remember { mutableIntStateOf(0) }
-    val headerPadding = with(density) { headerHeightPx.toDp() }.coerceAtLeast(48.dp)
 
     YomuSheet(onDismiss = updates::dismissDialog) {
         Column(
             Modifier.fillMaxWidth().imePadding(),
         ) {
-            Box(
+            Row(
                 Modifier
                     .fillMaxWidth()
-                    .weight(1f, fill = false),
+                    .padding(start = 20.dp, end = 20.dp, top = Dimens.s, bottom = Dimens.s),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 460.dp)
-                        .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                        .drawWithContent {
-                            drawContent()
-                            val h = size.height
-                            if (h > 0f) {
-                                val fadePx = 22.dp.toPx()
-                                if (scrollState.canScrollBackward && headerHeightPx > 0) {
-                                    val headerH = headerHeightPx.toFloat().coerceAtMost(h)
-                                    val fadeEnd = (headerH + fadePx).coerceAtMost(h)
-                                    drawRect(
-                                        brush = Brush.verticalGradient(
-                                            colorStops = arrayOf(
-                                                0f to Color.Transparent,
-                                                ((headerH * 0.72f) / fadeEnd).coerceIn(0f, 0.95f) to Color.Transparent,
-                                                1f to Color.Black,
-                                            ),
-                                            startY = 0f,
-                                            endY = fadeEnd,
-                                        ),
-                                        size = size.copy(height = fadeEnd),
-                                        blendMode = BlendMode.DstIn,
-                                    )
-                                }
-                                if (scrollState.canScrollForward) {
-                                    val startY = (h - fadePx).coerceAtLeast(0f)
-                                    drawRect(
-                                        brush = Brush.verticalGradient(
-                                            colors = listOf(Color.Black, Color.Transparent),
-                                            startY = startY,
-                                            endY = h,
-                                        ),
-                                        topLeft = androidx.compose.ui.geometry.Offset(0f, startY),
-                                        size = size.copy(height = h - startY),
-                                        blendMode = BlendMode.DstIn,
-                                    )
-                                }
-                            }
-                        }
-                        .verticalScroll(scrollState)
-                        .padding(start = 20.dp, end = 20.dp, top = headerPadding + Dimens.s, bottom = Dimens.l),
-                    verticalArrangement = Arrangement.spacedBy(Dimens.s),
-                ) {
+                Icon(Icons.Outlined.SystemUpdate, null, tint = MaterialTheme.colorScheme.primary)
+                Text(
+                    stringResource(R.string.set_update_dialog_title, release.version),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                if (release.apkSize > 0) {
+                    Box(
+                        Modifier.glassFinish(GlassFinishRole.Tool, CircleShape, GlassBackdrop.AlreadyBlurred),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            Formatter.formatShortFileSize(context, release.apkSize),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = Dimens.s, vertical = Dimens.xxs),
+                        )
+                    }
+                }
+                if (release.apkUrl != null) {
+                    GlassIconButton(
+                        onClick = { updates.dismissDialog(); runCatching { uri.openUri(release.pageUrl) } },
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Outlined.OpenInNew,
+                            contentDescription = stringResource(R.string.set_update_page),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                } else if (updateState is UpdateState.Checking) {
+                    ExpressiveLoadingIndicator(Modifier.size(20.dp))
+                } else {
+                    GlassIconButton(
+                        onClick = updates::refreshMetadata,
+                    ) {
+                        Icon(
+                            Icons.Outlined.RestartAlt,
+                            contentDescription = stringResource(CoreR.string.retry),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(scrollState)
+                    .padding(start = 20.dp, end = 20.dp, top = Dimens.xs, bottom = Dimens.l),
+                verticalArrangement = Arrangement.spacedBy(Dimens.s),
+            ) {
                     if (notes.isEmpty() && !release.metadataUnavailable) {
                         Text(stringResource(R.string.set_update_no_notes), style = MaterialTheme.typography.bodyMedium)
                     }
@@ -418,67 +423,6 @@ fun UpdateDialog(release: ReleaseInfo, updates: AppUpdates) {
                             Text(stringResource(R.string.set_update_open_install_settings))
                         }
                     }
-                }
-                // Transparent header overlaid on the already-blurred YomuSheet without adding an opaque Haze strip
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .onSizeChanged { if (it.height > 0) headerHeightPx = it.height }
-                        .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } },
-                ) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(start = 20.dp, end = 20.dp, top = Dimens.s, bottom = Dimens.m),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Icon(Icons.Outlined.SystemUpdate, null, tint = MaterialTheme.colorScheme.primary)
-                        Text(
-                            stringResource(R.string.set_update_dialog_title, release.version),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (release.apkSize > 0) {
-                            Box(
-                                Modifier.glassFinish(GlassFinishRole.Tool, CircleShape, GlassBackdrop.AlreadyBlurred),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    Formatter.formatShortFileSize(context, release.apkSize),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = Dimens.s, vertical = Dimens.xxs),
-                                )
-                            }
-                        }
-                        if (release.apkUrl != null) {
-                            GlassIconButton(
-                                onClick = { updates.dismissDialog(); runCatching { uri.openUri(release.pageUrl) } },
-                            ) {
-                                Icon(
-                                    Icons.AutoMirrored.Outlined.OpenInNew,
-                                    contentDescription = stringResource(R.string.set_update_page),
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        } else if (updateState is UpdateState.Checking) {
-                            ExpressiveLoadingIndicator(Modifier.size(20.dp))
-                        } else {
-                            GlassIconButton(
-                                onClick = updates::refreshMetadata,
-                            ) {
-                                Icon(
-                                    Icons.Outlined.RestartAlt,
-                                    contentDescription = stringResource(CoreR.string.retry),
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-                    }
-                }
             }
             Spacer(Modifier.height(Dimens.xs))
             val hide = LocalSheetDismiss.current ?: updates::dismissDialog

@@ -1014,24 +1014,22 @@ internal fun SourceScopeFilterSheet(
 
     YomuSheet(onDismiss = onDismiss) {
         Column(Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(end = Dimens.l),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
-            ) {
-                Box(Modifier.weight(1f)) { SheetTitle(stringResource(R.string.filters)) }
-                YomuTextButton(onClick = {
-                    library = SearchRule.OFF
-                    covers = SearchRule.OFF
-                    if (draftFilters.isNotEmpty()) onResetDraft()
-                }) {
-                    Icon(Icons.Outlined.RestartAlt, null, Modifier.size(18.dp))
-                    Text(stringResource(R.string.filters_reset), Modifier.padding(start = Dimens.xs))
-                }
-                if (draftFilters.isNotEmpty()) GlassIconButton(onClick = { savingTemplate = true }) {
-                    Icon(ActionIcons.Add, stringResource(R.string.filter_template_save))
-                }
-            }
+            SheetTitle(
+                text = stringResource(R.string.filters),
+                trailing = {
+                    YomuTextButton(onClick = {
+                        library = SearchRule.OFF
+                        covers = SearchRule.OFF
+                        if (draftFilters.isNotEmpty()) onResetDraft()
+                    }) {
+                        Icon(Icons.Outlined.RestartAlt, null, Modifier.size(18.dp))
+                        Text(stringResource(R.string.filters_reset), Modifier.padding(start = Dimens.xs))
+                    }
+                    if (draftFilters.isNotEmpty()) GlassIconButton(onClick = { savingTemplate = true }) {
+                        Icon(ActionIcons.Add, stringResource(R.string.filter_template_save))
+                    }
+                },
+            )
 
             if (searchable) {
                 SearchField(
