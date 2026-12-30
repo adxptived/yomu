@@ -282,7 +282,6 @@ class AppSmokeTest {
         runBlocking {
             val settings = GlobalContext.get().get<AppSettings>()
             settings.commonReader.set(settings.commonReader.get().copy(autoHideMenuSeconds = 0))
-            settings.readerHintsShown.set(true)
         }
         compose.onAllNodes(hasContentDescription("Smoke Test Book", substring = true))[0].performClick()
         awaitText("Read")
@@ -616,7 +615,6 @@ class AppSmokeTest {
             settings.contentPreference.set(app.yomu.domain.catalog.ContentPreference.SAFE)
             settings.hideNsfwInCatalogFeed.set(true)
             settings.commonReader.set(settings.commonReader.get().copy(autoHideMenuSeconds = 0))
-            settings.readerHintsShown.set(true)
         }
         val tab = hasText("Catalog") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
         compose.awaitNode(hasText("Welcome to Yomu", substring = true) or tab)

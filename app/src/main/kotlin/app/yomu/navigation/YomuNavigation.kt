@@ -218,7 +218,6 @@ fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolea
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val shown = remember(tabs) { tabs.ifEmpty { defaultNavTabs }.map(TopLevel::of) }
-    val tabSlide by main.settings.tabSlideTransition.flow.collectAsStateWithLifecycle(initialValue = false)
     // The tab the app opens with is fixed for the lifetime of the screen: a new order applies from the next start.
     val tabsState = rememberSaveable(saver = TabsState.Saver) { TabsState(shown.first()) }
     val onHome = entry?.destination?.hasRoute(HomeRoute::class) == true
@@ -399,7 +398,7 @@ fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolea
         val playerRoom = if (miniVisible) miniHeight else 0.dp
         var indicatorHeight by remember(density) { mutableStateOf(52.dp) }
         val indicatorRoom = if (showIncognito || showDataSaver) indicatorHeight else 0.dp
-        Shell(adaptive, onHome, barVisible, barHidden, items, shown, navLabels, tabsState, barInset + playerRoom + indicatorRoom, nav, reduceMotion, main, tabSlide, resume, navBackdrop, captureBackdrop, tierNavRequest)
+        Shell(adaptive, onHome, barVisible, barHidden, items, shown, navLabels, tabsState, barInset + playerRoom + indicatorRoom, nav, reduceMotion, main, resume, navBackdrop, captureBackdrop, tierNavRequest)
         androidx.compose.animation.AnimatedVisibility(
             visible = miniVisible,
             modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = 520.dp).padding(
@@ -555,7 +554,6 @@ private fun Shell(
     nav: NavHostController,
     reduceMotion: Boolean,
     main: MainViewModel,
-    tabSlide: Boolean,
     resume: NavResumeAction?,
     backdrop: HazeState,
     captureContent: Boolean,
@@ -589,13 +587,13 @@ private fun Shell(
             // Every screen draws under the floating bar and leaves room for it in its lists, FABs and snackbars.
             LocalNavBarInset provides if (barVisible) barInset else 0.dp,
         ) {
-            YomuNavHost(nav, reduceMotion, tabsState, main, shown, tabSlide, tierNavRequest)
+            YomuNavHost(nav, reduceMotion, tabsState, main, shown, tierNavRequest)
         }
     }
 }
 
 @Composable
-private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: TabsState, main: MainViewModel, shown: List<TopLevel>, tabSlide: Boolean, tierNavRequest: TierListNavRequest) {
+private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: TabsState, main: MainViewModel, shown: List<TopLevel>, tierNavRequest: TierListNavRequest) {
     val back: () -> Unit = { nav.popBackStack() }
     val openUpdates by main.openUpdates.collectAsStateWithLifecycle()
     val reduceState = rememberUpdatedState(reduceMotion)
@@ -636,7 +634,7 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
             PrepareHomeTabs(tabs, shown)
             val wide = windowWidthDp() >= TWO_PANE_MIN_WIDTH_DP.dp
             var settingsPane by rememberSaveable { mutableStateOf(SettingsSection.APPEARANCE.name) }
-            TabsHost(tabs, reduceMotion, slideTransition = tabSlide, tabOrder = shown) { tab ->
+            TabsHost(tabs, reduceMotion, tabOrder = shown) { tab ->
                 CompositionLocalProvider(LocalNavBarInset provides LocalTabBarInset.current) {
                     when (tab) {
                         TopLevel.LIBRARY -> LibraryTab(nav, tabs)

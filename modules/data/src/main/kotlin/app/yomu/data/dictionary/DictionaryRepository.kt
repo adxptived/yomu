@@ -263,11 +263,12 @@ class DictionaryRepository(
         if (q.isEmpty()) return@withContext LookupResult(query, null, emptyList())
         // Incognito: a looked-up word must not become a permanent search history entry.
         if (record && !settings.incognito.get()) dao.addHistory(q, System.currentTimeMillis())
+        val effectiveLang = lang?.takeIf { it.isNotBlank() } ?: settings.dictionaryLang.get().takeIf { it.isNotBlank() }
         val japanese = q.any { TextTools.isCjk(it) }
-        val offline = if (japanese) lookupJapanese(q) else lookupWord(q, lang)
+        val offline = if (japanese) lookupJapanese(q) else lookupWord(q, effectiveLang)
         if (offline != null) return@withContext offline
         if (allowOnline && !settings.incognito.get() && settings.onlineDictionary.get() && monitor.isOnline) {
-            runCatching { online(q, lang ?: Lemmatizer.guessLang(q)) }.getOrNull()?.let { return@withContext it }
+            runCatching { online(q, effectiveLang ?: Lemmatizer.guessLang(q)) }.getOrNull()?.let { return@withContext it }
         }
         LookupResult(q, null, emptyList())
     }

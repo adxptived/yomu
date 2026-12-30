@@ -77,7 +77,7 @@ val dataModule = module {
     single { WordRepositoryImpl(get()) } bind WordRepository::class
     single { GlossaryRepository(get()) }
     single { FulltextIndexRepository(get()) }
-    single { StatsRepositoryImpl(get()) } bind StatsRepository::class
+    single { StatsRepositoryImpl(get(), get()) } bind StatsRepository::class
     single { ReadingHistoryRepository(get(), get()) }
     single {
         app.yomu.data.catalog.BookInfoLookup(

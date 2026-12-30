@@ -36,14 +36,10 @@ import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
 import app.yomu.core.ui.components.YomuCircularProgress
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,7 +49,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
@@ -75,7 +70,6 @@ import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
-import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.RadialAction
 import app.yomu.core.ui.components.RadialMenu
 import app.yomu.core.ui.components.SearchableBarTitle
@@ -84,28 +78,22 @@ import app.yomu.core.ui.components.StateContent
 import app.yomu.core.ui.components.SwipeAction
 import app.yomu.core.ui.components.SwipeActionsBox
 import app.yomu.core.ui.components.TopBarTitle
-import app.yomu.core.ui.components.TopLevelBody
 import app.yomu.core.ui.components.YomuCard
 import app.yomu.core.ui.components.YomuDropdownMenu
 import app.yomu.core.ui.components.YomuFilterChip
 import app.yomu.core.ui.components.YomuMenuItem
-import app.yomu.core.ui.components.YomuSnackbarHost
 import app.yomu.core.ui.components.glassFinish
-import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.motionItem
 import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.components.radialHost
 import app.yomu.core.ui.components.rememberHaptic
 import app.yomu.core.ui.components.rememberRadialWheelController
-import app.yomu.core.ui.components.topLevelContentInsets
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.data.repository.ReadingHistoryItem
 import app.yomu.data.repository.ReadingHistoryRepository
 import app.yomu.domain.repository.StatsRepository
 import app.yomu.domain.stats.StatsCalculator
 import app.yomu.domain.stats.StatsPeriod
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
 import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
@@ -162,51 +150,6 @@ class HistoryViewModel(
 
     /** Chapter to open for an online title (next unread when the last one was finished). */
     suspend fun resumeChapter(item: ReadingHistoryItem): Long? = item.catalogItemId?.let { history.resumeChapter(it, item.chapterId) }
-}
-
-/** Reading history of books and online titles, grouped by day (a screen of its own; the profile shows [HistoryPane]). */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun HistoryScreen(
-    viewModel: HistoryViewModel,
-    onOpenBook: (Long) -> Unit,
-    onBookDetails: (Long) -> Unit,
-    onReadChapter: (Long) -> Unit,
-    onOpenTitle: (Long) -> Unit,
-    onOpenStats: () -> Unit,
-) {
-    var searching by rememberSaveable { mutableStateOf(false) }
-    val snackbar = remember { SnackbarHostState() }
-    val scroll = TopAppBarDefaults.pinnedScrollBehavior()
-    val topBarBackdrop = rememberHazeState()
-    Scaffold(
-        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
-        contentWindowInsets = topLevelContentInsets(),
-        snackbarHost = { YomuSnackbarHost(snackbar, backdrop = topBarBackdrop) },
-        topBar = {
-            GlassTopBarBackground(topBarBackdrop) { TopAppBar(
-                colors = glassTopBarColors(),
-                scrollBehavior = scroll,
-                title = {
-                    HistoryHeader(viewModel, searching, { searching = it }, onOpenStats)
-                },
-            ) }
-        },
-    ) { padding ->
-        TopLevelBody(padding, Modifier.fillMaxSize().hazeSource(topBarBackdrop), drawBehindTopBar = true) {
-            HistoryPane(
-                viewModel = viewModel,
-                snackbar = snackbar,
-                onOpenBook = onOpenBook,
-                onBookDetails = onBookDetails,
-                onReadChapter = onReadChapter,
-                onOpenTitle = onOpenTitle,
-                onOpenStats = onOpenStats,
-                modifier = Modifier.fillMaxSize(),
-                topInset = padding.calculateTopPadding(),
-            )
-        }
-    }
 }
 
 /** Keep the filter strip and the visible session anchored while the title turns into the editor. */

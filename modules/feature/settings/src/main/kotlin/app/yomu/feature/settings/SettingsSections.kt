@@ -2633,7 +2633,6 @@ internal fun ColumnScope.AdvancedSection(vm: SettingsViewModel, onOpenLogs: () -
         PreferenceItem(stringResource(R.string.set_reset_onboarding), stringResource(R.string.set_reset_onboarding_sum), onClick = { vm.set(s.onboardingDone, false) }, icon = settingIcon(R.string.set_reset_onboarding))
         PreferenceItem(stringResource(R.string.set_reset_hints), onClick = {
             vm.set(s.shownHints, emptySet())
-            vm.set(s.readerHintsShown, false)
         }, icon = settingIcon(R.string.set_reset_hints))
     }
 }

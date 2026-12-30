@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 
 import app.yomu.core.database.ReadingSessionEntity
 import app.yomu.core.database.YomuDatabase
+import app.yomu.core.datastore.AppSettings
 import app.yomu.domain.model.BookAnnotations
 import app.yomu.domain.model.Bookmark
 import app.yomu.domain.model.Highlight
@@ -170,9 +171,13 @@ class WordRepositoryImpl(private val db: YomuDatabase) : WordRepository {
     suspend fun all(): List<Word> = dao.all().map { it.toDomain() }
 }
 
-class StatsRepositoryImpl(private val db: YomuDatabase) : StatsRepository {
+class StatsRepositoryImpl(
+    private val db: YomuDatabase,
+    private val settings: AppSettings? = null,
+) : StatsRepository {
     override suspend fun recordSession(bookId: Long?, startedAt: Long, durationMs: Long, pages: Int, chars: Long, catalogItemId: Long?) {
         if (durationMs < MIN_SESSION_MS) return
+        if (settings != null && !settings.showReadingStats.get()) return
         db.sessions().insert(
             ReadingSessionEntity(bookId = bookId, startedAt = startedAt, durationMs = durationMs, pages = pages, chars = chars, catalogItemId = catalogItemId),
         )
