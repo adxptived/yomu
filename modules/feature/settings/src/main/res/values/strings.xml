@@ -62,6 +62,10 @@
     <string name="set_widget_shelf">Shelf on the home screen</string>
     <string name="set_widget_shelf_all">All library</string>
     <string name="set_widgets">Home-screen widgets</string>
+    <string name="set_audio_widget_background">Tint player background with cover colors</string>
+    <string name="set_audio_widget_layout">Audiobook player layout</string>
+    <string name="set_audio_widget_transport">B · Playback speed</string>
+    <string name="set_audio_widget_cover">A · Large cover</string>
     <string name="set_widget_style">Widget style</string>
     <string name="set_widget_style_glass">Yomu Glass</string>
     <string name="set_widget_style_clear">Clear glass</string>

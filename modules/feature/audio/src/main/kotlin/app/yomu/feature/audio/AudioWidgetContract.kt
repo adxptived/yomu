@@ -13,6 +13,9 @@ data class AudioWidgetState(
     val durationMs: Long,
     val coverPath: String? = null,
     val speed: Float = 1f,
+    val trackIndex: Int = -1,
+    val backSeconds: Int = 10,
+    val forwardSeconds: Int = 30,
 )
 
 /**
@@ -28,8 +31,33 @@ object AudioWidgetContract {
     @Volatile
     var canExposePlayback: () -> Boolean = { false }
 
+    @Volatile
+    var awaitReady: suspend () -> Unit = {}
+
+    @Volatile
+    private var cachedControlId: String? = null
+
+    // MediaSessionService is exported. Only commands issued by our widget may restore a queue.
+    private fun controlId(context: Context): String {
+        cachedControlId?.let { return it }
+        return synchronized(this) {
+            cachedControlId?.let { return it }
+            val prefs = context.getSharedPreferences("audio_widget_controls", Context.MODE_PRIVATE)
+            (prefs.getString("id", null) ?: java.util.UUID.randomUUID().toString().also {
+                prefs.edit().putString("id", it).apply()
+            }).also { cachedControlId = it }
+        }
+    }
+
+    fun command(context: Context, action: String): Intent =
+        Intent(context, AudioPlaybackService::class.java).setAction(action).putExtra("widgetControl", controlId(context))
+
+    internal fun isWidgetCommand(context: Context, intent: Intent): Boolean =
+        intent.getStringExtra("widgetControl") == controlId(context)
+
     const val ACTION_UPDATE = "app.yomu.audio.WIDGET_UPDATE"
     const val ACTION_TOGGLE = "app.yomu.audio.WIDGET_TOGGLE"
+    const val ACTION_SPEED = "app.yomu.audio.WIDGET_SPEED"
     const val ACTION_BACK = "app.yomu.audio.WIDGET_BACK"
     const val ACTION_FORWARD = "app.yomu.audio.WIDGET_FORWARD"
 
@@ -41,6 +69,9 @@ object AudioWidgetContract {
     private const val KEY_POSITION = "position"
     private const val KEY_DURATION = "duration"
     private const val KEY_COVER = "cover"
+    private const val KEY_BACK = "skipBack"
+    private const val KEY_FORWARD = "skipForward"
+    private const val KEY_TRACK_INDEX = "trackIndex"
     private const val KEY_SPEED = "speed"
 
     fun save(context: Context, state: AudioWidgetState) {
@@ -52,6 +83,9 @@ object AudioWidgetContract {
             .putLong(KEY_POSITION, state.positionMs)
             .putLong(KEY_DURATION, state.durationMs)
             .putString(KEY_COVER, state.coverPath)
+            .putInt(KEY_BACK, state.backSeconds)
+            .putInt(KEY_FORWARD, state.forwardSeconds)
+            .putInt(KEY_TRACK_INDEX, state.trackIndex)
             .putFloat(KEY_SPEED, state.speed)
             .apply()
     }
@@ -69,6 +103,9 @@ object AudioWidgetContract {
             durationMs = prefs.getLong(KEY_DURATION, 0),
             coverPath = prefs.getString(KEY_COVER, null),
             speed = prefs.getFloat(KEY_SPEED, 1f),
+            backSeconds = prefs.getInt(KEY_BACK, 10),
+            forwardSeconds = prefs.getInt(KEY_FORWARD, 30),
+            trackIndex = prefs.getInt(KEY_TRACK_INDEX, -1),
         )
     }
 

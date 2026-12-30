@@ -51,7 +51,6 @@ import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.Icon
@@ -60,7 +59,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,7 +68,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -108,7 +105,10 @@ import app.yomu.core.ui.components.YomuMotion
 import app.yomu.core.ui.components.YomuProgressBar
 import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.YomuSheet
-import app.yomu.core.ui.components.YomuSwitch
+import app.yomu.core.ui.components.YomuSegmentedTab
+import app.yomu.core.ui.components.YomuSegmentedTabs
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material.icons.outlined.DarkMode
 import app.yomu.core.ui.components.YomuTextButton
 import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.motionSpec
@@ -131,7 +131,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
@@ -170,7 +169,7 @@ fun OnboardingScreen(settings: AppSettings, onDone: (openCatalog: Boolean) -> Un
     var language by rememberSaveable { mutableStateOf(Locale.getDefault().language.takeIf { it in LANGUAGES } ?: "en") }
     val recommendations: RecommendationsRepository = koinInject()
     var genres by rememberSaveable { mutableStateOf(emptyList<String>()) }
-    val pages = if (goal == StartGoal.LANGUAGE) 4 else 3
+    val pages = if (goal == StartGoal.LANGUAGE) 5 else 4
     val pager = rememberPagerState { pages }
     val reduceMotion = LocalReduceMotion.current
 
@@ -182,7 +181,6 @@ fun OnboardingScreen(settings: AppSettings, onDone: (openCatalog: Boolean) -> Un
     var importing by remember { mutableStateOf(false) }
     var restoring by remember { mutableStateOf(false) }
     var finishing by remember { mutableStateOf(false) }
-    var appearance by rememberSaveable { mutableStateOf(false) }
     val busy = importing || restoring || finishing
 
     fun importSelection(action: suspend () -> Unit) {
@@ -233,7 +231,7 @@ fun OnboardingScreen(settings: AppSettings, onDone: (openCatalog: Boolean) -> Un
                 }
                 settings.preferredContentTypes.set(preferred)
                 // Only add explicit likes. A restored library may already have other likes and exclusions.
-                if (pager.currentPage > 1) {
+                if (pager.currentPage > 2) {
                     for (key in genres) recommendations.setTagPreference(key, TagPreferenceState.LIKED)
                     recommendations.markOnboardingCompleted()
                 }
@@ -249,27 +247,12 @@ fun OnboardingScreen(settings: AppSettings, onDone: (openCatalog: Boolean) -> Un
         scope.launch { moveToPage(previous) }
     }
     BackHandler(enabled = busy || pager.currentPage > 0) { if (!busy) goBack() }
-    if (appearance) {
-        YomuSheet(onDismiss = { appearance = false }) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
-                OnboardingAppearance(settings)
-            }
-        }
-    }
     Column(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         app.yomu.core.ui.components.HazeShaderWarmup()
         Box(Modifier.widthIn(max = 520.dp).fillMaxWidth().padding(horizontal = 12.dp).heightIn(min = 48.dp)) {
-            if (pager.currentPage == 0) {
-                val label = stringResource(SettingsR.string.set_appearance)
-                YomuTextButton(onClick = { appearance = true }, modifier = Modifier.align(Alignment.CenterEnd)) {
-                    Icon(Icons.Outlined.Palette, null, Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(label)
-                }
-            }
             androidx.compose.animation.AnimatedVisibility(
                 visible = pager.currentPage > 0,
                 enter = if (reduceMotion) {
@@ -288,16 +271,10 @@ fun OnboardingScreen(settings: AppSettings, onDone: (openCatalog: Boolean) -> Un
                 }
             }
         }
-        // Keep one neighbouring page ready after the launch reveal. Never delay a tap or swipe.
-        var prepareNeighbour by remember { mutableStateOf(false) }
-        LaunchedEffect(pager) {
-            delay(500)
-            if (!pager.isScrollInProgress) prepareNeighbour = true
-        }
         HorizontalPager(
             state = pager,
             userScrollEnabled = !busy,
-            beyondViewportPageCount = if (prepareNeighbour) 1 else 0,
+            beyondViewportPageCount = 1,
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) { page ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -310,8 +287,8 @@ fun OnboardingScreen(settings: AppSettings, onDone: (openCatalog: Boolean) -> Un
                         0 -> {
                             Image(painterResource(R.drawable.yomu_welcome), null, Modifier.size(64.dp))
                             HeaderText(stringResource(R.string.onboarding_welcome_title), stringResource(R.string.onboarding_goal_title))
-                            GoalOption(Icons.AutoMirrored.Outlined.MenuBook, R.string.onboarding_goal_read, goal == StartGoal.READ) { goal = StartGoal.READ }
-                            GoalOption(Icons.Outlined.PhotoLibrary, R.string.onboarding_goal_manga, goal == StartGoal.MANGA) { goal = StartGoal.MANGA }
+                            GoalOption(ActionIcons.Book, R.string.onboarding_goal_read, goal == StartGoal.READ) { goal = StartGoal.READ }
+                            GoalOption(ActionIcons.Manga, R.string.onboarding_goal_manga, goal == StartGoal.MANGA) { goal = StartGoal.MANGA }
                             GoalOption(Icons.Outlined.Headphones, R.string.onboarding_goal_audio, goal == StartGoal.AUDIO) { goal = StartGoal.AUDIO }
                             GoalOption(Icons.Outlined.Translate, R.string.onboarding_goal_language, goal == StartGoal.LANGUAGE) { goal = StartGoal.LANGUAGE }
                             Text(
@@ -322,6 +299,11 @@ fun OnboardingScreen(settings: AppSettings, onDone: (openCatalog: Boolean) -> Un
                             )
                         }
                         1 -> {
+                            Icon(Icons.Outlined.Palette, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
+                            Text(stringResource(SettingsR.string.set_appearance), style = MaterialTheme.typography.headlineSmall)
+                            OnboardingAppearance(settings)
+                        }
+                        2 -> {
                             PageHeader(
                                 Icons.Outlined.FavoriteBorder,
                                 stringResource(R.string.onboarding_genres_title),
@@ -342,7 +324,7 @@ fun OnboardingScreen(settings: AppSettings, onDone: (openCatalog: Boolean) -> Un
                                 }
                             }
                         }
-                        2 -> {
+                        3 -> {
                             PageHeader(
                                 Icons.Outlined.Folder,
                                 stringResource(
@@ -425,45 +407,31 @@ fun OnboardingScreen(settings: AppSettings, onDone: (openCatalog: Boolean) -> Un
             diameter = 7.dp,
             modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp),
         )
-        val last = pager.currentPage == pages - 1
+        val last = pager.settledPage == pages - 1
         val stacked = LocalDensity.current.fontScale > StackActionsFontScale
-        val skipFraction by animateFloatAsState(
-            targetValue = if (last) 0f else 1f,
-            animationSpec = motionSpec(tween(280, easing = GlassEase)),
-            label = "onboarding-skip",
-        )
         FlowRow(
             Modifier.widthIn(max = 520.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             maxItemsInEachRow = if (stacked) 1 else 3,
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            if (skipFraction > 0.005f) {
-                Box(
-                    Modifier
-                        .weight(skipFraction)
-                        .clipToBounds()
-                        .graphicsLayer { alpha = ((skipFraction - 0.25f) / 0.75f).coerceIn(0f, 1f) },
-                ) {
-                    GlassButton(
-                        onClick = {
-                            if (pager.currentPage == 1) {
-                                genres = emptyList()
-                                scope.launch { moveToPage(2) }
-                            } else {
-                                finish()
+            if (!last) {
+                GlassButton(
+                    onClick = {
+                        when (pager.settledPage) {
+                            0 -> finish()
+                            else -> {
+                                if (pager.settledPage == 2) genres = emptyList()
+                                scope.launch { moveToPage(pager.settledPage + 1) }
                             }
-                        },
-                        enabled = !busy && !last && !pager.isScrollInProgress,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    ) {
-                        Text(
-                            stringResource(R.string.onboarding_skip),
-                            style = MaterialTheme.typography.labelLarge,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
+                        }
+                    },
+                    enabled = !busy && !pager.isScrollInProgress,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.onboarding_skip),
+                        style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
                 }
-                if (!stacked) Spacer(Modifier.width(8.dp * skipFraction))
+                if (!stacked) Spacer(Modifier.width(8.dp))
             }
             GlassButton(
                 accent = true,
@@ -769,40 +737,54 @@ private fun OnboardingAppearance(settings: AppSettings) {
     val mode by settings.themeMode.flow.collectAsStateWithLifecycle(initialValue = settings.themeMode.default)
     val accent by settings.accent.flow.collectAsStateWithLifecycle(initialValue = settings.accent.default)
     val amoled by settings.amoled.flow.collectAsStateWithLifecycle(initialValue = settings.amoled.default)
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(stringResource(SettingsR.string.set_appearance), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ThemeMode.entries.forEach { choice ->
-                val label = when (choice) {
-                    ThemeMode.SYSTEM -> SettingsR.string.set_theme_system
-                    ThemeMode.LIGHT -> SettingsR.string.set_theme_light
-                    ThemeMode.DARK -> SettingsR.string.set_theme_dark
+    val custom by settings.accentCustom.flow.collectAsStateWithLifecycle(initialValue = settings.accentCustom.default)
+    val dark = mode == ThemeMode.DARK.name ||
+        (mode == ThemeMode.SYSTEM.name && androidx.compose.foundation.isSystemInDarkTheme())
+    val pureBlack = dark && amoled
+    Column(
+        Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        YomuSegmentedTabs(
+            tabs = listOf(
+                YomuSegmentedTab(ThemeMode.SYSTEM.name, stringResource(SettingsR.string.set_theme_system)),
+                YomuSegmentedTab(ThemeMode.LIGHT.name, stringResource(SettingsR.string.set_theme_light)),
+                YomuSegmentedTab(ThemeMode.DARK.name, stringResource(SettingsR.string.set_theme_dark)),
+            ),
+            selectedKey = mode,
+            onSelect = { next -> scope.launch(ScreenErrors) { settings.themeMode.set(next) } },
+            contentPadding = PaddingValues(0.dp),
+            glass = true,
+            // This page is precomposed. A reveal request would also scroll its parent pager.
+            revealSelection = false,
+        )
+        app.yomu.feature.settings.AccentPicker(
+            selected = Accent.entries.firstOrNull { it.name == accent } ?: Accent.YOMU,
+            custom = custom,
+            amoled = amoled,
+            dimmed = false,
+            onSelect = { choice ->
+                scope.launch(ScreenErrors) {
+                    settings.dynamicColor.set(false)
+                    settings.accent.set(choice.name)
                 }
-                YomuFilterChip(
-                    selected = mode == choice.name,
-                    onClick = { scope.launch(ScreenErrors) { settings.themeMode.set(choice.name) } },
-                    label = { Text(stringResource(label)) },
-                )
-            }
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(Accent.YOMU to R.string.onboarding_yomu_accent, Accent.CLASSIC to R.string.onboarding_classic_accent)
-                .forEach { (choice, label) ->
-                    YomuFilterChip(
-                        selected = accent == choice.name,
-                        onClick = { scope.launch(ScreenErrors) { settings.accent.set(choice.name) } },
-                        label = { Text(stringResource(label)) },
-                    )
+            },
+            onCustom = { color -> scope.launch(ScreenErrors) { settings.accentCustom.set(color) } },
+        )
+        GlassButton(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { selected = pureBlack },
+            accent = pureBlack,
+            onClick = {
+                scope.launch(ScreenErrors) {
+                    settings.amoled.set(!pureBlack)
+                    if (!dark) settings.themeMode.set(ThemeMode.DARK.name)
                 }
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            val label = stringResource(SettingsR.string.set_amoled)
-            Text(label, modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface)
-            YomuSwitch(
-                checked = amoled,
-                onCheckedChange = { checked -> scope.launch(ScreenErrors) { settings.amoled.set(checked) } },
-                modifier = Modifier.semantics { contentDescription = label },
-            )
+            },
+        ) {
+            Icon(if (pureBlack) Icons.Outlined.CheckCircle else Icons.Outlined.DarkMode, null, Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(SettingsR.string.set_amoled), textAlign = TextAlign.Center)
         }
     }
 }

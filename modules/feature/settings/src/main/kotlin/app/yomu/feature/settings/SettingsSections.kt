@@ -374,6 +374,14 @@ internal fun ColumnScope.AppearanceSection(vm: SettingsViewModel) {
                 "CLEAR" to stringResource(R.string.set_widget_style_clear),
             ),
         )
+        ChoicePref(
+            vm, s.widgetAudioLayout, R.string.set_audio_widget_layout,
+            listOf(
+                "TRANSPORT" to stringResource(R.string.set_audio_widget_transport),
+                "COVER" to stringResource(R.string.set_audio_widget_cover),
+            ),
+        )
+        SwitchPref(vm, s.widgetAudioCoverBackground, R.string.set_audio_widget_background)
         SwitchPref(vm, s.widgetShowCovers, R.string.set_widget_show_covers, R.string.set_widget_show_covers_sum)
         SwitchPref(vm, s.widgetShowPercent, R.string.set_widget_show_percent, R.string.set_widget_show_percent_sum)
         SwitchPref(vm, s.widgetShowBadges, R.string.set_widget_show_badges, R.string.set_widget_show_badges_sum)
@@ -696,7 +704,7 @@ private fun PreviewPill(text: String, selected: Boolean) {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AccentPicker(selected: Accent, custom: Long, amoled: Boolean, dimmed: Boolean, onSelect: (Accent) -> Unit, onCustom: (Long) -> Unit) {
+fun AccentPicker(selected: Accent, custom: Long, amoled: Boolean, dimmed: Boolean, onSelect: (Accent) -> Unit, onCustom: (Long) -> Unit) {
     val dark = isDarkScheme()
     val (h0, s0) = remember(custom) { hueSaturation(custom) }
     var hue by remember(custom) { mutableFloatStateOf(h0) }

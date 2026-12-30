@@ -563,6 +563,8 @@ class AppSettings(
     val widgetShelfId = long("widget_shelf_id", 0)
     /** Home-screen widget visual style: MATERIAL (default solid), GLASS (Yomu Glass), CLEAR (light transparent). */
     val widgetStyle = string("widget_style", "MATERIAL")
+    val widgetAudioLayout = string("widget_audio_layout", "TRANSPORT")
+    val widgetAudioCoverBackground = bool("widget_audio_cover_background", false)
     val widgetShowCovers = bool("widget_show_covers", true)
     val widgetShowPercent = bool("widget_show_percent", true)
     val widgetShowBadges = bool("widget_show_badges", true)

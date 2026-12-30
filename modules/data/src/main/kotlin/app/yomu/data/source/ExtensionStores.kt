@@ -5,7 +5,14 @@ import app.yomu.data.importing.readBounded
 import app.yomu.source.SourceContent
 import app.yomu.source.await
 import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.protobuf.ProtoBuf
@@ -16,6 +23,21 @@ import java.io.IOException
 import java.io.InputStream
 import java.net.URLDecoder
 import java.util.zip.GZIPInputStream
+
+// Protobuf JSON encodes enum names, while binary indexes and older JSON use numbers.
+internal object WarningCode : KSerializer<Int> {
+    override val descriptor = PrimitiveSerialDescriptor("ContentWarningCode", PrimitiveKind.INT)
+    override fun serialize(encoder: Encoder, value: Int) = encoder.encodeInt(value)
+    override fun deserialize(decoder: Decoder): Int {
+        if (decoder !is JsonDecoder) return decoder.decodeInt()
+        return when (val value = decoder.decodeJsonElement().jsonPrimitive.content) {
+            "CONTENT_WARNING_SAFE" -> 1
+            "CONTENT_WARNING_MIXED" -> 2
+            "CONTENT_WARNING_NSFW" -> 3
+            else -> value.toIntOrNull() ?: 3
+        }
+    }
+}
 
 enum class ContentWarning { SAFE, MIXED, NSFW }
 
@@ -114,7 +136,12 @@ class ExtensionStores(private val client: () -> OkHttpClient) {
 
     private suspend fun resolve(original: String, indexUrl: String, depth: Int): Pair<StoreInfo, List<AvailableExtension>> {
         if (depth > 3) throw IOException("Too many redirects in store index")
-        val bytes = get(indexUrl)
+        val bytes = try {
+            get(indexUrl)
+        } catch (missing: MissingIndex) {
+            if (!indexUrl.endsWith("/index.min.json")) throw missing
+            return resolve(original, indexUrl.removeSuffix("index.min.json") + "index.json", depth + 1)
+        }
         val first = bytes.firstOrNull { !it.toInt().toChar().isWhitespace() }?.toInt()?.toChar()
         return when (first) {
             '[' -> {
@@ -166,9 +193,12 @@ class ExtensionStores(private val client: () -> OkHttpClient) {
         return store to list?.extensions.orEmpty().map { it.toAvailable(store) }
     }
 
+    private class MissingIndex(url: String) : IOException("HTTP 404 for $url")
+
     private suspend fun get(url: String): ByteArray {
         val response = client().newCall(Request.Builder().url(url).header("Accept", "*/*").build()).await()
         return response.use { r ->
+            if (r.code == 404) throw MissingIndex(url)
             if (!r.isSuccessful) throw IOException("HTTP ${r.code} for $url")
             r.body.byteStream().use(::readStoreBytes)
         }
@@ -256,7 +286,7 @@ class ExtensionStores(private val client: () -> OkHttpClient) {
             @ProtoNumber(4) val extensionLib: String = "",
             @ProtoNumber(5) val versionCode: Long = 0,
             @ProtoNumber(6) val versionName: String = "",
-            @ProtoNumber(7) val contentWarning: Int = 0,
+            @ProtoNumber(7) @Serializable(with = WarningCode::class) val contentWarning: Int = 0,
             @ProtoNumber(8) val sources: List<Source> = emptyList(),
         ) {
             fun toAvailable(store: StoreInfo): AvailableExtension {

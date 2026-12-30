@@ -58,7 +58,7 @@ class NewChaptersWidgetTest {
     }
 
     @Test
-    fun audioWidgetHidesCachedMetadataAndControlsUntilUnlocked() {
+    fun audioWidgetHidesCachedMetadataAndControlsUntilUnlocked() = runBlocking {
         val lock = GlobalContext.get().get<AppLockController>()
         val previous = AudioWidgetContract.canExposePlayback
         AudioWidgetContract.canExposePlayback = { lock.locked.value == false }
@@ -79,6 +79,54 @@ class NewChaptersWidgetTest {
             val visible = shadowOf(manager).getViewFor(widget)
             assertEquals("Private book", visible.findViewById<TextView>(R.id.widget_audio_title).text.toString())
             assertEquals(View.VISIBLE, visible.findViewById<View>(R.id.widget_audio_toggle).visibility)
+            assertEquals(View.VISIBLE, visible.findViewById<View>(R.id.widget_audio_progress).visibility)
+            assertEquals(500, visible.findViewById<android.widget.ProgressBar>(R.id.widget_audio_progress).progress)
+            manager.updateAppWidgetOptions(widget, android.os.Bundle().apply {
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 220)
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 64)
+            })
+            AudioWidgetContract.save(context, AudioWidgetState(2, "Next book", "Next book", true, 3_000, 4_000))
+            AudioWidgetProvider().render(context)
+            shadowOf(Looper.getMainLooper()).idle()
+            val playing = shadowOf(manager).getViewFor(widget)
+            assertEquals("Next book", playing.findViewById<TextView>(R.id.widget_audio_title).text.toString())
+            assertEquals("0:03 / 0:04", playing.findViewById<TextView>(R.id.widget_audio_subtitle).text.toString())
+            assertEquals(750, playing.findViewById<android.widget.ProgressBar>(R.id.widget_audio_progress).progress)
+            assertEquals(View.GONE, playing.findViewById<View>(R.id.widget_audio_cover).visibility)
+            assertEquals(View.GONE, playing.findViewById<View>(R.id.widget_audio_forward).visibility)
+            assertEquals(View.VISIBLE, playing.findViewById<View>(R.id.widget_audio_toggle).visibility)
+            assertEquals(context.getString(R.string.widget_audio_pause),
+                playing.findViewById<View>(R.id.widget_audio_toggle).contentDescription)
+
+            manager.updateAppWidgetOptions(widget, android.os.Bundle().apply {
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 276)
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 128)
+            })
+            AudioWidgetProvider().render(context)
+            shadowOf(Looper.getMainLooper()).idle()
+            val stacked = shadowOf(manager).getViewFor(widget)
+            assertEquals(View.VISIBLE, stacked.findViewById<View>(R.id.widget_audio_cover).visibility)
+            assertEquals(View.VISIBLE, stacked.findViewById<View>(R.id.widget_audio_controls).visibility)
+            assertEquals(View.VISIBLE, stacked.findViewById<View>(R.id.widget_audio_forward).visibility)
+            assertEquals(750, stacked.findViewById<android.widget.ProgressBar>(R.id.widget_audio_progress).progress)
+            val theme = app.yomu.widget.WidgetThemes.current(context, settings)
+            assertEquals(View.VISIBLE, stacked.findViewById<View>(R.id.widget_audio_speed).visibility)
+            assertEquals(theme.accentSurface, stacked.findViewById<View>(R.id.widget_audio_toggle).backgroundTintList?.defaultColor)
+            assertEquals(View.GONE, stacked.findViewById<View>(R.id.widget_audio_wash).visibility)
+            org.junit.Assert.assertNull(stacked.findViewById<android.widget.ImageView>(R.id.widget_audio_wash).drawable)
+            try {
+                settings.widgetAudioLayout.set("COVER")
+                AudioWidgetProvider().render(context)
+                shadowOf(Looper.getMainLooper()).idle()
+                val withCover = shadowOf(manager).getViewFor(widget)
+                assertEquals(View.VISIBLE, withCover.findViewById<View>(R.id.widget_audio_time_row).visibility)
+                assertEquals("0:03", withCover.findViewById<TextView>(R.id.widget_audio_time_start).text.toString())
+                assertEquals(theme.accentSurface, withCover.findViewById<View>(R.id.widget_audio_toggle).backgroundTintList?.defaultColor)
+                assertEquals(View.GONE, withCover.findViewById<View>(R.id.widget_audio_wash).visibility)
+                org.junit.Assert.assertNull(withCover.findViewById<android.widget.ImageView>(R.id.widget_audio_wash).drawable)
+            } finally {
+                settings.widgetAudioLayout.set("TRANSPORT")
+            }
         } finally {
             AudioWidgetContract.clear(context)
             AudioWidgetContract.canExposePlayback = previous

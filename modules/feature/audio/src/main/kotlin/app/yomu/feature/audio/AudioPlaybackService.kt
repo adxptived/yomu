@@ -160,7 +160,8 @@ class AudioPlaybackService : MediaSessionService() {
 
     /** Why the next recorded seek happened; set around the skip commands. */
     private var seekReason = AudioHistory.SEEK
-    private var lastWidgetPublish = 0L
+    private var lastWidgetState: AudioWidgetState? = null
+    private var widgetPublished = false
     private val retriedAt = mutableMapOf<Int, Long>()
     private val expiresAt = mutableMapOf<Int, Long>()
     private val resolvingVersion = mutableMapOf<Int, Int>()
@@ -186,7 +187,6 @@ class AudioPlaybackService : MediaSessionService() {
     @Volatile private var lastError: String? = null
     @Volatile private var lastAbsPushAt: Long = 0L
     private val settingsWriteLock = kotlinx.coroutines.sync.Mutex()
-    private val widgetGen = java.util.concurrent.atomic.AtomicLong(0L)
 
     private fun refreshProtectedKeys() {
         if (!::player.isInitialized) {
@@ -337,7 +337,8 @@ class AudioPlaybackService : MediaSessionService() {
             override fun seekForward() {
                 val target = currentPosition + seekForwardIncrement
                 seekReason = AudioHistory.FORWARD
-                seekTo(if (duration != C.TIME_UNSET) target.coerceAtMost(duration) else target)
+                val limit = duration.takeIf { it > 0 } ?: durations[currentMediaItemIndex]
+                seekTo(if (limit != null) target.coerceAtMost(limit) else target)
                 seekReason = AudioHistory.SEEK
             }
         }
@@ -419,6 +420,8 @@ class AudioPlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         savePosition(blocking = false, pushRemoteNow = true)
+        // A paused session may be reclaimed at any time. Keep a resumable snapshot.
+        if (book != null) publishWidget(stopping = true)
         endListening()
         scope.cancel()
         protectedKeys = emptySet()
@@ -435,16 +438,6 @@ class AudioPlaybackService : MediaSessionService() {
         session?.release()
         session = null
         if (::player.isInitialized) player.release()
-        val appCtx = applicationContext
-        val gen = widgetGen.incrementAndGet()
-        persistScope.launch {
-            widgetLock.withLock {
-                if (widgetGen.get() == gen) {
-                    AudioWidgetContract.clear(appCtx)
-                    appCtx.sendBroadcast(AudioWidgetContract.updateIntent(appCtx))
-                }
-            }
-        }
         super.onDestroy()
     }
 
@@ -539,18 +532,53 @@ class AudioPlaybackService : MediaSessionService() {
         player.trackSelectionParameters = builder.build()
     }
 
-    /**
-     * Widget buttons arrive as explicit service intents. They act on the loaded player only: a tap after a reboot
-     * starts the service, finds no book and plays nothing.
-     */
+    private fun cyclePlaybackSpeed() {
+        val steps = floatArrayOf(1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
+        val cur = settings.speed
+        val next = steps.firstOrNull { it > cur + 0.05f } ?: steps.first()
+        settings = settings.copy(speed = next)
+        player.setPlaybackSpeed(next)
+        saveSettings()
+        session?.setMediaButtonPreferences(skipButtons())
+        publish()
+    }
+
     override fun onStartCommand(intent: android.content.Intent?, flags: Int, startId: Int): Int {
-        if (::player.isInitialized && AudioWidgetContract.canExposePlayback()) {
-            when (intent?.action) {
-                AudioWidgetContract.ACTION_TOGGLE -> if (player.mediaItemCount > 0) {
-                    if (player.playWhenReady) player.pause() else player.play()
+        val action = intent?.action
+        if (::player.isInitialized && intent != null && (action == AudioWidgetContract.ACTION_TOGGLE ||
+                action == AudioWidgetContract.ACTION_SPEED || action == AudioWidgetContract.ACTION_BACK || action == AudioWidgetContract.ACTION_FORWARD)
+        ) {
+            val gen = generation
+            scope.launch {
+                AudioWidgetContract.awaitReady()
+                if (gen != generation || !AudioWidgetContract.canExposePlayback()) return@launch
+                val saved = withContext(Dispatchers.IO) {
+                    if (AudioWidgetContract.isWidgetCommand(applicationContext, intent)) {
+                        AudioWidgetContract.read(applicationContext)
+                    } else null
+                } ?: return@launch
+                if (gen != generation || !AudioWidgetContract.canExposePlayback()) return@launch
+                if (player.mediaItemCount == 0) {
+                    if (loadJob?.isActive == true) return@launch
+                    load(saved.bookId, play = action == AudioWidgetContract.ACTION_TOGGLE, widgetAction = action)
+                } else if (book?.id == saved.bookId) {
+                    when (action) {
+                        AudioWidgetContract.ACTION_TOGGLE -> if (player.playWhenReady) player.pause() else {
+                            if (player.playbackState == Player.STATE_IDLE) player.prepare()
+                            if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition()
+                            player.play()
+                        }
+                        AudioWidgetContract.ACTION_SPEED -> cyclePlaybackSpeed()
+                        AudioWidgetContract.ACTION_BACK -> {
+                            seeking.seekBack()
+                            if (!player.isPlaying) savePosition(blocking = false)
+                        }
+                        AudioWidgetContract.ACTION_FORWARD -> {
+                            seeking.seekForward()
+                            if (!player.isPlaying) savePosition(blocking = false)
+                        }
+                    }
                 }
-                AudioWidgetContract.ACTION_BACK -> if (::seeking.isInitialized) seeking.seekBack()
-                AudioWidgetContract.ACTION_FORWARD -> if (::seeking.isInitialized) seeking.seekForward()
             }
         }
         return super.onStartCommand(intent, flags, startId)
@@ -558,7 +586,7 @@ class AudioPlaybackService : MediaSessionService() {
 
     // ---------------------------------------------------------------- loading
 
-    private fun load(bookId: Long, play: Boolean) {
+    private fun load(bookId: Long, play: Boolean, widgetAction: String? = null) {
         if (book?.id == bookId && player.mediaItemCount > 0) {
             val currentBook = book
             val currentTracks = tracks
@@ -604,8 +632,10 @@ class AudioPlaybackService : MediaSessionService() {
                 val start = saved?.chapter?.coerceIn(0, list.lastIndex) ?: 0
                 // Coming back after a while: repeat the last seconds heard, like after a pause.
                 val pausedMs = b.lastReadAt?.let { System.currentTimeMillis() - it } ?: 0
-                val localPos = ((saved?.let(AudioPositions::positionMs) ?: 0L) -
-                    rewindAfter(pausedMs, settings.rewindMode, settings.rewindSeconds)).coerceAtLeast(0)
+                // A widget skip is relative to the paused position, not a resume.
+                val rewind = if (widgetAction != null && !play) 0L else
+                    rewindAfter(pausedMs, settings.rewindMode, settings.rewindSeconds)
+                val localPos = ((saved?.let(AudioPositions::positionMs) ?: 0L) - rewind).coerceAtLeast(0)
                 val (startIndex, position) = resolveAbsStartPosition(b, list, start, localPos)
                 book = b
                 tracks = list
@@ -618,6 +648,13 @@ class AudioPlaybackService : MediaSessionService() {
                 recent = withContext(Dispatchers.IO) { historyStore.read(b.id) }
                 durations.clear()
                 list.forEachIndexed { i, t -> if (t.durationMs > 0) durations[i] = t.durationMs }
+                // A paused player has no timeline yet. Reuse only the matching track's measured length.
+                if (!incognito && startIndex !in durations) {
+                    val cached = withContext(Dispatchers.IO) { AudioWidgetContract.read(applicationContext) }
+                    if (cached?.bookId == b.id && cached.trackIndex == startIndex &&
+                        cached.trackTitle == list[startIndex].title && cached.durationMs > 0
+                    ) durations[startIndex] = cached.durationMs
+                }
                 resolved.clear()
                 resolvedStreams.clear()
                 resolvingVersion.clear()
@@ -640,6 +677,10 @@ class AudioPlaybackService : MediaSessionService() {
                     val scheme = Uri.parse(AudiobookStore.playableUri(t)).scheme
                     scheme != "file" && scheme != "content"
                 }
+                if (widgetAction != null && (incognito || !AudioWidgetContract.canExposePlayback())) {
+                    publish()
+                    return@launch
+                }
                 player.setWakeMode(if (needsNetwork) C.WAKE_MODE_NETWORK else C.WAKE_MODE_LOCAL)
                 player.setMediaItems(items, startIndex, position)
                 refreshProtectedKeys()
@@ -660,6 +701,17 @@ class AudioPlaybackService : MediaSessionService() {
                     player.playWhenReady = true
                 } else {
                     player.playWhenReady = false
+                    when (widgetAction) {
+                        AudioWidgetContract.ACTION_SPEED -> cyclePlaybackSpeed()
+                        AudioWidgetContract.ACTION_BACK -> {
+                            seeking.seekBack()
+                            savePosition(blocking = false)
+                        }
+                        AudioWidgetContract.ACTION_FORWARD -> {
+                            seeking.seekForward()
+                            savePosition(blocking = false)
+                        }
+                    }
                 }
                 if (b.status == ReadingStatus.NEW && !incognito) {
                     val stamp = privacyGeneration
@@ -1076,6 +1128,15 @@ class AudioPlaybackService : MediaSessionService() {
     // ---------------------------------------------------------------- state
 
     private val listener = object : Player.Listener {
+        override fun onEvents(player: Player, events: Player.Events) {
+            if (events.containsAny(
+                    Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_POSITION_DISCONTINUITY,
+                    Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_PLAYBACK_STATE_CHANGED,
+                    Player.EVENT_PLAYBACK_PARAMETERS_CHANGED, Player.EVENT_TIMELINE_CHANGED,
+                )
+            ) publishWidget()
+        }
+
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (isPlaying) {
                 listeningSince = if (incognito) 0L else System.currentTimeMillis()
@@ -1250,6 +1311,7 @@ class AudioPlaybackService : MediaSessionService() {
         saveJob = scope.launch {
             while (isActive && player.isPlaying) {
                 delay(SAVE_EVERY_MS)
+                publishWidget()
                 savePosition(blocking = false)
             }
         }
@@ -1447,7 +1509,7 @@ class AudioPlaybackService : MediaSessionService() {
                 error?.let { putString(KEY_ERROR, it) }
             },
         )
-        publishWidget()
+        if (loading == null || incognito) publishWidget()
     }
 
     @Volatile private var lastCachedSourceKey: String? = null
@@ -1513,27 +1575,32 @@ class AudioPlaybackService : MediaSessionService() {
     }
 
     /** Keeps the transport widget current without redrawing it on every position tick. */
-    private fun publishWidget() {
-        val now = System.currentTimeMillis()
-        if (!incognito && now - lastWidgetPublish < WIDGET_EVERY_MS) return
-        lastWidgetPublish = now
+    private fun publishWidget(stopping: Boolean = false) {
         val b = book
         val isIncognito = incognito
-        val snapshot = if (!isIncognito && b != null && tracks.isNotEmpty() && ::player.isInitialized) {
+        val snapshot = if (!isIncognito && b != null && tracks.isNotEmpty() && ::player.isInitialized && player.mediaItemCount > 0) {
             val index = player.currentMediaItemIndex
             AudioWidgetState(
                 bookId = b.id,
                 bookTitle = b.title,
                 trackTitle = tracks.getOrNull(index)?.title.orEmpty(),
-                playing = player.playWhenReady,
+                trackIndex = index,
+                backSeconds = settings.skipBackSec,
+                forwardSeconds = settings.skipForwardSec,
+                playing = !stopping && player.playWhenReady && player.playbackState != Player.STATE_ENDED,
                 positionMs = player.currentPosition.coerceAtLeast(0),
-                durationMs = player.duration.takeIf { it > 0 } ?: 0,
+                durationMs = player.duration.takeIf { it > 0 } ?: durations[index] ?: 0,
                 coverPath = b.coverPath,
                 speed = player.playbackParameters.speed,
             )
         } else {
             null
         }
+        // A loading event can precede a ready player by milliseconds. Never throttle
+        // the first usable snapshot, paused seeks, or changes to transport controls.
+        if (widgetPublished && snapshot == lastWidgetState) return
+        widgetPublished = true
+        lastWidgetState = snapshot
         val appCtx = applicationContext
         val gen = widgetGen.incrementAndGet()
         persistScope.launch {
@@ -1583,14 +1650,7 @@ class AudioPlaybackService : MediaSessionService() {
                 return Futures.immediateFuture(SessionResult(androidx.media3.session.SessionError.ERROR_NOT_SUPPORTED))
             when (customCommand.customAction) {
                 CMD_CYCLE_SPEED -> {
-                    val steps = floatArrayOf(1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
-                    val cur = settings.speed
-                    val next = steps.firstOrNull { it > cur + 0.05f } ?: steps.first()
-                    settings = settings.copy(speed = next)
-                    player.setPlaybackSpeed(next)
-                    saveSettings()
-                    session.setMediaButtonPreferences(skipButtons())
-                    publish()
+                    cyclePlaybackSpeed()
                 }
                 CMD_QUICK_BOOKMARK -> {
                     val b = book
@@ -1767,6 +1827,7 @@ class AudioPlaybackService : MediaSessionService() {
         private val pendingAbsPushes = ConcurrentHashMap<Long, PendingAbsPush>()
         private val absPushJobs = ConcurrentHashMap<Long, Job>()
         private val historyWrites = Mutex()
+        private val widgetGen = java.util.concurrent.atomic.AtomicLong(0L)
         private val widgetLock = Mutex()
 
         private data class PendingAbsPush(
@@ -1893,7 +1954,6 @@ class AudioPlaybackService : MediaSessionService() {
         const val HISTORY_IN_EXTRAS = 30
         private const val MIN_SESSION_MS = 15_000L
         private const val MAX_METADATA_DESCRIPTION = 4000
-        private const val WIDGET_EVERY_MS = 2_000L
         private const val SLEEP_FADE_MS = 20_000L
         private const val RETRY_WINDOW_MS = 60_000L
         private const val EXPIRY_MARGIN_MS = 5 * 60_000L

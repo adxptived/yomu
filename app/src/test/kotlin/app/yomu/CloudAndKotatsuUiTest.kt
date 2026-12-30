@@ -310,6 +310,8 @@ class CloudAndKotatsuUiTest {
         compose.onNodeWithText("Learn a language").assertIsDisplayed().performScrollTo().performClick()
         compose.onNodeWithText("Learn a language").assertIsSelected()
         next.performClick()
+        compose.awaitText("Appearance")
+        next.performClick()
         compose.awaitText("What genres do you like?")
         skip.performClick()
         compose.awaitText("Import")
@@ -332,6 +334,8 @@ class CloudAndKotatsuUiTest {
         var done = false
         compose.setContent { YomuTheme { OnboardingScreen(settings) { done = true } } }
         val next = compose.onNodeWithText("Next")
+        next.performClick()
+        compose.awaitText("Appearance")
         next.performClick()
         compose.awaitText("Fantasy")
         compose.onNodeWithText("Fantasy").performClick()
@@ -360,6 +364,8 @@ class CloudAndKotatsuUiTest {
         var done = false
         compose.setContent { YomuTheme { OnboardingScreen(settings) { done = true } } }
         compose.onNodeWithText("Next").performClick()
+        compose.awaitText("Appearance")
+        compose.onNodeWithText("Next").performClick()
         compose.awaitText("Fantasy")
         compose.onNodeWithText("Fantasy").performClick()
         compose.onNodeWithText("Skip").performClick()
@@ -378,10 +384,18 @@ class CloudAndKotatsuUiTest {
         }
         compose.onNodeWithText("Listen to audiobooks").performClick()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/welcome_audio.png")
-        compose.onNodeWithText("Appearance").performClick()
+        compose.onNodeWithText("Next").performClick()
+        compose.awaitText("Appearance")
         compose.awaitText("Light")
         compose.onNodeWithText("Light").performClick()
         compose.waitUntil(5_000) { runBlocking { settings.themeMode.flow.first() } == "LIGHT" }
+        val black = compose.onNodeWithText("Pure black")
+        black.performScrollTo().performClick()
+        compose.waitUntil(5_000) { runBlocking { settings.amoled.get() && settings.themeMode.get() == "DARK" } }
+        black.assertIsSelected().performClick()
+        compose.waitUntil(5_000) { runBlocking { !settings.amoled.get() } }
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.awaitText("Listen to audiobooks")
         compose.onNodeWithText("Listen to audiobooks").assertIsSelected()
     }
 
@@ -407,6 +421,8 @@ class CloudAndKotatsuUiTest {
             YomuTheme(ThemeConfig(mode = ThemeMode.DARK)) { OnboardingScreen(settings, onDone = {}) }
         }
         compose.onNodeWithText("Читать мангу и комиксы").performClick()
+        compose.onNodeWithText("Далее").performClick()
+        compose.awaitText("Оформление")
         compose.onNodeWithText("Далее").performClick()
         compose.onNodeWithText("Пропустить").performClick()
         listOf("Выбрать папку", "Выбрать файл", "Из копии", "Импорт", "Найти книгу в каталоге").forEach {
@@ -445,6 +461,8 @@ class CloudAndKotatsuUiTest {
         compose.onNodeWithText("Пропустить").assertIsDisplayed()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/welcome_ru_large.png")
         compose.onNodeWithText("Далее").performClick()
+        compose.awaitText("Оформление")
+        compose.onNodeWithText("Далее").performClick()
         compose.onNodeWithText("Повседневность").performScrollTo().performClick()
         compose.onNodeWithText("Повседневность").assertIsSelected()
         compose.onNodeWithContentDescription("Назад").assertIsDisplayed()
@@ -469,6 +487,8 @@ class CloudAndKotatsuUiTest {
                 OnboardingScreen(settings = settings, onDone = {})
             }
         }
+        compose.onNode(hasText("Next") and hasClickAction()).performClick()
+        compose.awaitText("Appearance")
         compose.onNode(hasText("Next") and hasClickAction()).performClick()
         compose.awaitText("What genres do you like?")
         compose.onNodeWithText("Skip").performClick()

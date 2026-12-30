@@ -839,7 +839,8 @@ internal fun SourceActions(
         showRepository = false
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.l).padding(bottom = Dimens.xs)) {
-        SourceLinkField(
+        val previewing = showRepository && repository && address.isNotBlank()
+        if (!previewing) SourceLinkField(
             link = link, onLinkChange = ::edit,
             onPasteClipboard = { readClipboardText(context)?.let(::edit) },
             onSubmitLink = {
@@ -864,7 +865,7 @@ internal fun SourceActions(
                 )
             },
         )
-        if (showRepository && repository && address.isNotBlank()) {
+        if (previewing) {
             val model = koinViewModel<ExtensionsViewModel>()
             val connected by model.connected.collectAsStateWithLifecycle()
             CatalogEventsEffect(model.events, snackbar)
@@ -889,25 +890,20 @@ internal fun SourceActions(
                     else -> model.previewStore(address)
                 }
             }
-            YomuSheet(onDismiss = ::dismiss) {
-                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = Dimens.l)) {
-                    SheetTitle(
-                        stringResource(R.string.ext_add_repo),
-                        subtitle = android.net.Uri.parse(address).host,
-                    )
-                    Box(Modifier.padding(horizontal = Dimens.l)) {
-                        RepositoryEditor(
-                            viewModel = model,
-                            novelRepo = novel,
-                            onNovelChange = { novelOverride = it },
-                            onClose = ::dismiss,
-                            sharedAddress = address,
-                            packRepo = pack,
-                            onPackChange = { packOverride = it },
-                        )
-                    }
-                }
-            }
+            androidx.activity.compose.BackHandler { dismiss() }
+            SheetTitle(
+                stringResource(R.string.ext_add_repo),
+                subtitle = android.net.Uri.parse(address).host,
+            )
+            RepositoryEditor(
+                viewModel = model,
+                novelRepo = novel,
+                onNovelChange = { novelOverride = it },
+                onClose = ::dismiss,
+                sharedAddress = address,
+                packRepo = pack,
+                onPackChange = { packOverride = it },
+            )
         }
     }
 }

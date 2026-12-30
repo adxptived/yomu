@@ -62,6 +62,10 @@
     <string name="set_widget_shelf">Regal auf dem Startbildschirm</string>
     <string name="set_widget_shelf_all">Gesamte Bibliothek</string>
     <string name="set_widgets">Startbildschirm-Widgets</string>
+    <string name="set_audio_widget_background">Player-Hintergrund in Coverfarben</string>
+    <string name="set_audio_widget_layout">Hörbuch-Player</string>
+    <string name="set_audio_widget_transport">B · Geschwindigkeit</string>
+    <string name="set_audio_widget_cover">A · Großes Cover</string>
     <string name="set_widget_style">Widget-Stil</string>
     <string name="set_widget_style_glass">Yomu Glass</string>
     <string name="set_widget_style_clear">Klares Glas</string>

@@ -11,4 +11,7 @@
     <string name="workspace_installed">Installierte Erweiterungen</string>
     <string name="workspace_excluded">Ausgeschlossene Quellen anzeigen</string>
     <string name="workspace_current">Keine Updates verfügbar</string>
+    <string name="workspace_row_details">In jeder Zeile anzeigen</string>
+    <string name="workspace_group_type">Nach Repository-Typ gruppieren</string>
+    <string name="workspace_defaults">Standardwerte und Zurücksetzen</string>
 </resources>

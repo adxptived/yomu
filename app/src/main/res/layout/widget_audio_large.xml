@@ -1,182 +1,159 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Audiobook transport widget (expanded 4×2): Yomu Liquid Glass media card with large cover, timestamps & glass dock. -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/widget_audio_root"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_background"
-    android:orientation="vertical"
-    android:padding="14dp">
-
-    <LinearLayout
-        android:id="@+id/widget_audio_open"
+    android:id="@+id/widget_audio_root"
+    android:background="@drawable/widget_background">
+    <ImageView
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:contentDescription="@string/widget_audio_open"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
-
+        android:layout_height="match_parent"
+        android:id="@+id/widget_audio_wash"
+        android:scaleType="fitXY"
+        android:contentDescription="@null" />
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:paddingHorizontal="11dp"
+        android:paddingVertical="8dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
         <ImageView
             android:id="@+id/widget_audio_cover"
-            android:layout_width="64dp"
-            android:layout_height="64dp"
+            android:layout_width="84dp"
+            android:layout_height="84dp"
             android:contentDescription="@null"
             android:scaleType="centerCrop"
             android:src="@drawable/widget_cover_placeholder_audio" />
-
         <LinearLayout
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
+            android:layout_height="match_parent"
             android:layout_weight="1"
-            android:orientation="vertical">
-
+            android:layout_marginStart="11dp"
+            android:orientation="vertical"
+            android:gravity="center_vertical">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:id="@+id/widget_audio_open"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:gravity="center_vertical">
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:id="@+id/widget_audio_title"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:textSize="16sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/widget_on_background"
+                    android:text="@string/widget_audio_label" />
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:id="@+id/widget_audio_subtitle"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:textSize="12sp"
+                    android:layout_marginTop="3dp"
+                    android:textColor="@color/widget_on_background_variant" />
+            </LinearLayout>
+            <ProgressBar style="@android:style/Widget.Material.ProgressBar.Horizontal"
+                android:layout_width="match_parent"
+                android:layout_height="4dp"
+                android:id="@+id/widget_audio_progress"
+                android:max="1000"
+                android:progressDrawable="@drawable/widget_progress"
+                android:visibility="gone"
+                android:layout_marginTop="6dp" />
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
+                android:id="@+id/widget_audio_time_row"
+                android:layout_marginTop="3dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
                 <TextView
-                    android:id="@+id/widget_audio_title"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:ellipsize="end"
-                    android:includeFontPadding="false"
-                    android:maxLines="2"
-                    android:text="@string/widget_audio_label"
-                    android:textColor="@color/widget_on_background"
-                    android:textSize="15sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/widget_audio_speed"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:background="@drawable/widget_metric_background"
-                    android:foreground="@drawable/widget_press"
+                    android:id="@+id/widget_audio_time_start"
                     android:includeFontPadding="false"
                     android:maxLines="1"
-                    android:paddingHorizontal="8dp"
-                    android:paddingVertical="3dp"
-                    android:textColor="@color/widget_on_accent_surface"
-                    android:textSize="10sp"
-                    android:textStyle="bold"
-                    android:visibility="gone" />
+                    android:ellipsize="end"
+                    android:textSize="11sp"
+                    android:layout_weight="1" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:id="@+id/widget_audio_time_end"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:textSize="11sp" />
             </LinearLayout>
-
-            <TextView
-                android:id="@+id/widget_audio_subtitle"
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:ellipsize="end"
+                android:id="@+id/widget_audio_controls"
+                android:layout_marginTop="3dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+                <ImageButton
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:id="@+id/widget_audio_back"
+                    android:contentDescription="@string/widget_audio_back"
+                    android:scaleType="fitCenter"
+                    android:padding="10dp"
+                    android:background="@android:color/transparent"
+                    android:foreground="@drawable/widget_press"
+                    android:src="@drawable/widget_ic_back" />
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1" />
+                <ImageButton
+                    android:layout_width="42dp"
+                    android:layout_height="42dp"
+                    android:id="@+id/widget_audio_toggle"
+                    android:contentDescription="@string/widget_audio_play"
+                    android:scaleType="fitCenter"
+                    android:padding="9dp"
+                    android:background="@drawable/widget_badge_background"
+                    android:foreground="@drawable/widget_press"
+                    android:src="@drawable/widget_ic_play" />
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1" />
+                <ImageButton
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:id="@+id/widget_audio_forward"
+                    android:contentDescription="@string/widget_audio_forward"
+                    android:scaleType="fitCenter"
+                    android:padding="10dp"
+                    android:background="@android:color/transparent"
+                    android:foreground="@drawable/widget_press"
+                    android:src="@drawable/widget_ic_forward" />
+            </LinearLayout>
+            <TextView
+                android:id="@+id/widget_audio_launch"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/widget_metric_background"
+                android:foreground="@drawable/widget_press"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:textColor="@color/widget_on_background_variant"
-                android:textSize="12sp" />
+                android:paddingHorizontal="14dp"
+                android:paddingVertical="9dp"
+                android:text="@string/widget_audio_listen"
+                android:textColor="@color/widget_on_accent_surface"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
         </LinearLayout>
     </LinearLayout>
-
-    <LinearLayout
-        android:id="@+id/widget_audio_time_row"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:orientation="horizontal"
-        android:visibility="gone">
-
-        <TextView
-            android:id="@+id/widget_audio_time_start"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:includeFontPadding="false"
-            android:maxLines="1"
-            android:textColor="@color/widget_on_background_variant"
-            android:textSize="10sp" />
-
-        <TextView
-            android:id="@+id/widget_audio_time_end"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:includeFontPadding="false"
-            android:maxLines="1"
-            android:textColor="@color/widget_on_background_variant"
-            android:textSize="10sp" />
-    </LinearLayout>
-
-    <ProgressBar
-        android:id="@+id/widget_audio_progress"
-        style="@android:style/Widget.Material.ProgressBar.Horizontal"
-        android:layout_width="match_parent"
-        android:layout_height="4dp"
-        android:layout_marginTop="4dp"
-        android:max="1000"
-        android:progressDrawable="@drawable/widget_progress"
-        android:visibility="gone" />
-
-    <!-- Idle CTA bar when no audiobook is loaded -->
-    <TextView
-        android:id="@+id/widget_audio_launch"
-        android:layout_width="match_parent"
-        android:layout_height="40dp"
-        android:layout_marginTop="10dp"
-        android:background="@drawable/widget_tile_accent"
-        android:foreground="@drawable/widget_row_press"
-        android:gravity="center"
-        android:includeFontPadding="false"
-        android:maxLines="1"
-        android:text="@string/widget_audio_listen"
-        android:textColor="@color/widget_on_accent_surface"
-        android:textSize="12sp"
-        android:textStyle="bold"
-        android:visibility="gone" />
-
-    <!-- Active Yomu Glass transport dock -->
-    <LinearLayout
-        android:id="@+id/widget_audio_controls"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
-        android:gravity="center"
-        android:orientation="horizontal">
-
-        <ImageButton
-            android:id="@+id/widget_audio_back"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
-            android:background="@drawable/widget_glass_circle_dark"
-            android:contentDescription="@string/widget_audio_back"
-            android:foreground="@drawable/widget_press"
-            android:padding="10dp"
-            android:scaleType="fitCenter"
-            android:src="@drawable/widget_ic_back" />
-
-        <ImageButton
-            android:id="@+id/widget_audio_toggle"
-            android:layout_width="72dp"
-            android:layout_height="44dp"
-            android:layout_marginHorizontal="14dp"
-            android:background="@drawable/widget_metric_background"
-            android:contentDescription="@string/widget_audio_play"
-            android:foreground="@drawable/widget_press"
-            android:padding="10dp"
-            android:scaleType="fitCenter"
-            android:src="@drawable/widget_ic_play" />
-
-        <ImageButton
-            android:id="@+id/widget_audio_forward"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
-            android:background="@drawable/widget_glass_circle_dark"
-            android:contentDescription="@string/widget_audio_forward"
-            android:foreground="@drawable/widget_press"
-            android:padding="10dp"
-            android:scaleType="fitCenter"
-            android:src="@drawable/widget_ic_forward" />
-    </LinearLayout>
-</LinearLayout>
+</FrameLayout>

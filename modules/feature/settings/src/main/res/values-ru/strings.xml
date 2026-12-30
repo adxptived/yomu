@@ -64,6 +64,10 @@
     <string name="set_widget_shelf">Полка на главном экране</string>
     <string name="set_widget_shelf_all">Вся библиотека</string>
     <string name="set_widgets">Виджеты на главном экране</string>
+    <string name="set_audio_widget_background">Фон плеера в цветах обложки</string>
+    <string name="set_audio_widget_layout">Вид плеера аудиокниг</string>
+    <string name="set_audio_widget_transport">B · Управление скоростью</string>
+    <string name="set_audio_widget_cover">A · Крупная обложка</string>
     <string name="set_widget_style">Стиль виджетов</string>
     <string name="set_widget_style_glass">Yomu Glass</string>
     <string name="set_widget_style_clear">Прозрачное стекло</string>
