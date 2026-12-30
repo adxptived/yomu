@@ -11,4 +11,7 @@
     <string name="workspace_installed">Установленные расширения</string>
     <string name="workspace_excluded">Показать исключённые источники</string>
     <string name="workspace_current">Нет доступных обновлений</string>
+    <string name="workspace_row_details">Показывать в списке</string>
+    <string name="workspace_group_type">Группировать по типу репозитория</string>
+    <string name="workspace_defaults">Настройки по умолчанию и сброс</string>
 </resources>

@@ -107,6 +107,7 @@ fun YomuSegmentedTabs(
     contentPadding: PaddingValues = PaddingValues(horizontal = Dimens.l),
     transparent: Boolean = false,
     glass: Boolean = !transparent,
+    revealSelection: Boolean = true,
 ) {
     if (tabs.isEmpty()) return
     val selectedIndex = tabs.indexOfFirst { it.key == selectedKey }
@@ -249,6 +250,7 @@ fun YomuSegmentedTabs(
                 tabLefts = tabLefts,
                 tabWidths = tabWidths,
                 modifier = scrubModifier,
+                revealSelection = revealSelection,
                 onSelect = onSelect,
             )
         }
@@ -259,6 +261,7 @@ fun YomuSegmentedTabs(
 private fun SegmentedTabsLayout(
     tabs: List<YomuSegmentedTab>,
     selectedIndex: Int,
+    revealSelection: Boolean,
     indicatorPosition: () -> Float,
     indicatorColor: Color,
     tabLefts: IntArray,
@@ -293,6 +296,7 @@ private fun SegmentedTabsLayout(
                     SegmentedTabCell(
                         tab = tab,
                         selected = index == selectedIndex,
+                        revealSelection = revealSelection,
                         onClick = { onSelect(tab.key) },
                     )
                 }
@@ -346,13 +350,14 @@ private fun SegmentedTabsLayout(
 private fun SegmentedTabCell(
     tab: YomuSegmentedTab,
     selected: Boolean,
+    revealSelection: Boolean,
     onClick: () -> Unit,
 ) {
     val requester = remember(tab.key) { BringIntoViewRequester() }
     var placed by remember(tab.key) { mutableStateOf(false) }
     val interaction = remember(tab.key) { MutableInteractionSource() }
-    LaunchedEffect(selected, placed) {
-        if (selected && placed) requester.bringIntoView()
+    LaunchedEffect(selected, placed, revealSelection) {
+        if (revealSelection && selected && placed) requester.bringIntoView()
     }
     val fg by animateColorAsState(
         targetValue = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,

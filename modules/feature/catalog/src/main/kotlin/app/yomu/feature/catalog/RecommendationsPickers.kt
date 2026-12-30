@@ -2,7 +2,6 @@ package app.yomu.feature.catalog
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,25 +19,30 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.filled.Block
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -503,18 +507,46 @@ internal fun RecommendationsSourcePickerOverlay(
     }
 }
 
-private data class GenreEditorItem(
+private val TagRowSingleShape = RoundedCornerShape(18.dp)
+private val TagRowTopShape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
+private val TagRowMiddleShape = RoundedCornerShape(0.dp)
+private val TagRowBottomShape = RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp)
+
+internal data class GenreEditorItem(
     val key: String,
     val label: String,
     val isCanonical: Boolean,
     val group: CanonicalGenreGroup?,
     val sourceCount: Int = 0,
-)
+) {
+    val terms = buildSet {
+        add(GenreMatcher.normalize(label))
+        add(GenreMatcher.normalize(key))
+        if (isCanonical) addAll(GenreMatcher.aliasesFor(key))
+    }
+}
+
+/** Stable ranking keeps the most widely supported tags first within each match tier. */
+internal fun List<GenreEditorItem>.matchingTags(query: String): List<GenreEditorItem> {
+    val q = GenreMatcher.normalize(query)
+    if (q.isBlank()) return this
+    val exact = mutableListOf<GenreEditorItem>()
+    val prefix = mutableListOf<GenreEditorItem>()
+    val partial = mutableListOf<GenreEditorItem>()
+    for (item in this) {
+        when {
+            q in item.terms -> exact.add(item)
+            item.terms.any { it.startsWith(q) } -> prefix.add(item)
+            item.terms.any { q in it } -> partial.add(item)
+        }
+    }
+    return exact + prefix + partial
+}
 
 /**
  * Fullscreen modal window for Genres & Tags preferences ("Жанры и теги").
  * Displays combined canonical genres AND real tags collected across enabled sources, candidate pool, and library.
- * Uses grouped rounded cards and compact segmented `+` / `−` pills (with 48dp accessible touch areas).
+ * Each tag is a separate lazy item, including the long tail of source-specific tags.
  */
 @Composable
 internal fun RecommendationsGenresEditorOverlay(
@@ -534,75 +566,73 @@ internal fun RecommendationsGenresEditorOverlay(
     ) {
         val russian = isRussianLocale()
 
-        var draftStates by remember(initialPreferences) {
+        var draftStates by rememberSaveable(initialPreferences) {
             mutableStateOf(initialPreferences.associate { it.tagKey to it.state })
         }
         var query by rememberSaveable { mutableStateOf("") }
         var tab by rememberSaveable { mutableStateOf(GenreEditorTab.ALL) }
 
-        val allTagItems = remember(extraBookTags, sourceTags, initialPreferences, russian) {
-            val sourceCountByKey = sourceTags.associate { it.canonicalKey to it.sourceCount }
-            val canonical = GenreMatcher.CANONICAL_GENRES.map { g ->
-                GenreEditorItem(
-                    key = g.key,
-                    label = if (russian) g.ru else g.en,
-                    isCanonical = true,
-                    group = GenreMatcher.groupOf(g.key),
-                    sourceCount = sourceCountByKey[g.key] ?: 0,
-                )
+        val canonical = remember(russian) {
+            GenreMatcher.CANONICAL_GENRES.map { g ->
+                GenreEditorItem(g.key, if (russian) g.ru else g.en, true, GenreMatcher.groupOf(g.key))
             }
-            val knownKeys = canonical.mapTo(HashSet()) { it.key }
-            val mergedNonCanonical = LinkedHashMap<String, GenreEditorItem>()
-            for (tag in sourceTags) {
-                if (tag.isCanonicalGenre || tag.canonicalKey in knownKeys) continue
-                mergedNonCanonical[tag.canonicalKey] = GenreEditorItem(
-                    key = tag.canonicalKey,
-                    label = tag.displayLabel,
-                    isCanonical = false,
-                    group = null,
-                    sourceCount = tag.sourceCount,
-                )
-            }
-            for (raw in extraBookTags + initialPreferences.filter { !it.isCanonicalGenre }.map { it.tagKey }) {
-                val key = GenreMatcher.normalize(raw)
-                if (key.isEmpty() || key in knownKeys || key in mergedNonCanonical) continue
-                mergedNonCanonical[key] = GenreEditorItem(
-                    key = key,
-                    label = raw.trim().replaceFirstChar { c -> c.titlecase() },
-                    isCanonical = false,
-                    group = null,
-                    sourceCount = 0,
-                )
-            }
-            val custom = mergedNonCanonical.values.sortedWith(
-                compareByDescending<GenreEditorItem> { it.sourceCount }
-                    .thenBy { it.label.lowercase(Locale.ROOT) },
-            )
-            canonical + custom
         }
-
-        val filtered = remember(allTagItems, query, tab, draftStates) {
-            val q = query.trim().lowercase(Locale.ROOT)
-            allTagItems.filter { item ->
-                val st = draftStates[item.key] ?: TagPreferenceState.NEUTRAL
-                val matchesTab = when (tab) {
-                    GenreEditorTab.ALL -> true
-                    GenreEditorTab.LIKED -> st == TagPreferenceState.LIKED
-                    GenreEditorTab.EXCLUDED -> st == TagPreferenceState.EXCLUDED
+        val allTagItems by produceState(canonical, extraBookTags, sourceTags, initialPreferences, russian) {
+            value = withContext(Dispatchers.Default) {
+                val knownKeys = canonical.mapTo(HashSet()) { it.key }
+                val mergedNonCanonical = LinkedHashMap<String, GenreEditorItem>()
+                for (tag in sourceTags) {
+                    if (tag.isCanonicalGenre || tag.canonicalKey in knownKeys) continue
+                    mergedNonCanonical[tag.canonicalKey] = GenreEditorItem(
+                        key = tag.canonicalKey,
+                        label = tag.displayLabel,
+                        isCanonical = false,
+                        group = null,
+                        sourceCount = tag.sourceCount,
+                    )
                 }
-                val matchesQuery = q.isEmpty() ||
-                    item.label.lowercase(Locale.ROOT).contains(q) ||
-                    item.key.contains(q) ||
-                    (item.isCanonical && GenreMatcher.aliasesFor(item.key).any { it.contains(q) })
-                matchesTab && matchesQuery
+                for (raw in extraBookTags + initialPreferences.filter { !it.isCanonicalGenre }.map { it.tagKey }) {
+                    val key = GenreMatcher.normalize(raw)
+                    if (key.isEmpty() || key in knownKeys || key in mergedNonCanonical) continue
+                    mergedNonCanonical[key] = GenreEditorItem(
+                        key = key,
+                        label = raw.trim().replaceFirstChar { c -> c.titlecase() },
+                        isCanonical = false,
+                        group = null,
+                        sourceCount = 0,
+                    )
+                }
+                val custom = mergedNonCanonical.values.sortedWith(
+                    compareByDescending<GenreEditorItem> { it.sourceCount }
+                        .thenBy { it.label.lowercase(Locale.ROOT) },
+                )
+                canonical + custom
             }
         }
 
-        val grouped = remember(filtered) {
-            val order = listOf(CanonicalGenreGroup.CORE, CanonicalGenreGroup.THEMES, CanonicalGenreGroup.AUDIENCE, null)
-            order.mapNotNull { g ->
-                val items = filtered.filter { it.group == g }
-                if (items.isEmpty()) null else g to items
+        val listState = rememberLazyListState()
+        var lastSearch by remember { mutableStateOf(query to tab) }
+        LaunchedEffect(query, tab) {
+            if (lastSearch != (query to tab)) {
+                listState.scrollToItem(0)
+                lastSearch = query to tab
+            }
+        }
+        val selection = if (tab == GenreEditorTab.ALL) null else draftStates
+        val grouped by produceState<Map<CanonicalGenreGroup?, List<GenreEditorItem>>>(
+            canonical.groupBy { it.group }, allTagItems, query, tab, selection,
+        ) {
+            val items = allTagItems
+            val filter = tab
+            val search = query
+            value = withContext(Dispatchers.Default) {
+                val matches = when (filter) {
+                    GenreEditorTab.ALL -> items
+                    GenreEditorTab.LIKED -> items.filter { selection?.get(it.key) == TagPreferenceState.LIKED }
+                    GenreEditorTab.EXCLUDED -> items.filter { selection?.get(it.key) == TagPreferenceState.EXCLUDED }
+                }
+                if (search.isBlank()) matches.groupBy { it.group }
+                else mapOf(null to matches.matchingTags(search))
             }
         }
 
@@ -628,20 +658,18 @@ internal fun RecommendationsGenresEditorOverlay(
                             .widthIn(max = 640.dp),
                     ) {
                         LazyColumn(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .hazeSource(backdrop),
+                            state = listState,
+                            modifier = Modifier.fillMaxSize().hazeSource(backdrop),
                             contentPadding = PaddingValues(
-                                start = Dimens.l,
-                                end = Dimens.l,
-                                top = topBarPadding + Dimens.xs,
-                                bottom = bottomBarPadding + Dimens.m,
+                                start = Dimens.l, end = Dimens.l,
+                                top = topBarPadding + Dimens.xs, bottom = bottomBarPadding + Dimens.m,
                             ),
-                            verticalArrangement = Arrangement.spacedBy(Dimens.m),
                         ) {
-                        grouped.forEach { (group, groupItems) ->
-                            item(key = "group_card:${group?.name ?: "OTHER"}") {
-                                Column(verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+                            if (!loadingSourceTags && grouped.values.all { it.isEmpty() }) {
+                                item { Text(stringResource(R.string.ext_no_results), Modifier.padding(Dimens.l)) }
+                            }
+                            grouped.forEach { (group, groupItems) ->
+                                if (query.isBlank()) item(key = "header:$group") {
                                     Text(
                                         text = stringResource(
                                             when (group) {
@@ -653,41 +681,28 @@ internal fun RecommendationsGenresEditorOverlay(
                                         ),
                                         style = MaterialTheme.typography.labelLarge,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = Dimens.xs),
+                                        modifier = Modifier.padding(horizontal = Dimens.xs, vertical = Dimens.m),
                                     )
+                                }
+                                itemsIndexed(groupItems, key = { _, item -> "tag:${item.key}" }) { index, item ->
+                                    val shape = when {
+                                        groupItems.size == 1 -> TagRowSingleShape
+                                        index == 0 -> TagRowTopShape
+                                        index == groupItems.lastIndex -> TagRowBottomShape
+                                        else -> TagRowMiddleShape
+                                    }
                                     Surface(
-                                        shape = RoundedCornerShape(18.dp),
+                                        shape = shape,
                                         color = MaterialTheme.colorScheme.surfaceContainer,
-                                        modifier = Modifier.fillMaxWidth(),
                                     ) {
-                                        Column(Modifier.fillMaxWidth()) {
-                                            groupItems.forEachIndexed { idx, item ->
-                                                val current = draftStates[item.key] ?: TagPreferenceState.NEUTRAL
-                                                GenrePreferenceRow(
-                                                    label = item.label,
-                                                    sourceCount = item.sourceCount,
-                                                    state = current,
-                                                    onStateChange = { next ->
-                                                        draftStates = if (next == TagPreferenceState.NEUTRAL) {
-                                                            draftStates - item.key
-                                                        } else {
-                                                            draftStates + (item.key to next)
-                                                        }
-                                                    },
-                                                )
-                                                if (idx < groupItems.lastIndex) {
-                                                    HorizontalDivider(
-                                                        modifier = Modifier.padding(horizontal = Dimens.m),
-                                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f),
-                                                    )
-                                                }
-                                            }
+                                        GenrePreferenceRow(item.label, draftStates[item.key] ?: TagPreferenceState.NEUTRAL) { next ->
+                                            draftStates = if (next == TagPreferenceState.NEUTRAL) draftStates - item.key
+                                            else draftStates + (item.key to next)
                                         }
                                     }
                                 }
                             }
                         }
-                    }
 
                         // Transparent Liquid Glass top bar
                         GlassTopBarBackground(
@@ -739,7 +754,7 @@ internal fun RecommendationsGenresEditorOverlay(
 
                                 Row(
                                     modifier = Modifier
-                                        .fillMaxWidth()
+                                        .fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState())
                                         .padding(horizontal = Dimens.l),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
@@ -810,7 +825,7 @@ internal fun RecommendationsGenresEditorOverlay(
                                 accent = true,
                                 backdrop = backdrop,
                             ) {
-                                Text(stringResource(R.string.rec_apply_genres, likedCount, excludedCount))
+                                Text(stringResource(R.string.filters_apply))
                             }
                         }
                     }
@@ -820,13 +835,9 @@ internal fun RecommendationsGenresEditorOverlay(
     }
 }
 
-/**
- * Sleek genre row with a compact segmented `+` / `−` pill capsule (36dp visual height, 48dp touch area).
- */
 @Composable
 private fun GenrePreferenceRow(
     label: String,
-    sourceCount: Int = 0,
     state: TagPreferenceState,
     onStateChange: (TagPreferenceState) -> Unit,
 ) {
@@ -848,19 +859,6 @@ private fun GenrePreferenceRow(
         animationSpec = tween(animDur),
         label = "genre-label-color",
     )
-    val likeBg by animateColorAsState(
-        targetValue = if (isLiked) MaterialTheme.colorScheme.primaryContainer
-        else MaterialTheme.colorScheme.surfaceContainerHigh,
-        animationSpec = tween(animDur),
-        label = "genre-like-bg",
-    )
-    val excludeBg by animateColorAsState(
-        targetValue = if (isExcluded) MaterialTheme.colorScheme.errorContainer
-        else MaterialTheme.colorScheme.surfaceContainerHigh,
-        animationSpec = tween(animDur),
-        label = "genre-exclude-bg",
-    )
-
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -885,79 +883,27 @@ private fun GenrePreferenceRow(
                     textDecoration = if (isExcluded) TextDecoration.LineThrough else TextDecoration.None,
                 ),
                 color = labelColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
             )
-            if (sourceCount > 0) {
-                Text(
-                    text = "· $sourceCount",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                    maxLines = 1,
-                )
-            }
         }
 
-        // Compact segmented +/- pill capsule inside 48dp accessible touch height
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+        GlassIconButton(
+            onClick = { onStateChange(if (isLiked) TagPreferenceState.NEUTRAL else TagPreferenceState.LIKED) },
+            modifier = Modifier.size(48.dp).semantics {
+                stateDescription = if (isLiked) activeStateDesc else inactiveStateDesc
+            },
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.height(36.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .width(44.dp)
-                        .height(36.dp)
-                        .background(likeBg)
-                        .clickable(role = Role.Button) {
-                            onStateChange(if (isLiked) TagPreferenceState.NEUTRAL else TagPreferenceState.LIKED)
-                        }
-                        .semantics {
-                            contentDescription = likeDesc
-                            stateDescription = if (isLiked) activeStateDesc else inactiveStateDesc
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = if (isLiked) Icons.Filled.Check else Icons.Filled.Add,
-                        contentDescription = null,
-                        tint = if (isLiked) MaterialTheme.colorScheme.onPrimaryContainer
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                VerticalDivider(
-                    modifier = Modifier.height(20.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                )
-                Box(
-                    modifier = Modifier
-                        .width(44.dp)
-                        .height(36.dp)
-                        .background(excludeBg)
-                        .clickable(role = Role.Button) {
-                            onStateChange(if (isExcluded) TagPreferenceState.NEUTRAL else TagPreferenceState.EXCLUDED)
-                        }
-                        .semantics {
-                            contentDescription = excludeDesc
-                            stateDescription = if (isExcluded) activeStateDesc else inactiveStateDesc
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Remove,
-                        contentDescription = null,
-                        tint = if (isExcluded) MaterialTheme.colorScheme.onErrorContainer
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
+            Icon(if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, likeDesc,
+                tint = if (isLiked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        GlassIconButton(
+            onClick = { onStateChange(if (isExcluded) TagPreferenceState.NEUTRAL else TagPreferenceState.EXCLUDED) },
+            modifier = Modifier.size(48.dp).semantics {
+                stateDescription = if (isExcluded) activeStateDesc else inactiveStateDesc
+            },
+        ) {
+            Icon(Icons.Filled.Block, excludeDesc,
+                tint = if (isExcluded) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

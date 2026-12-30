@@ -1,6 +1,11 @@
 package app.yomu.feature.catalog
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import app.yomu.core.ui.components.YomuFilterChip
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -15,6 +20,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material3.Icon
+import app.yomu.core.ui.components.ActionIcons
+import app.yomu.core.ui.components.SheetTitle
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,6 +50,7 @@ internal val shortcutLabels = listOf(
     R.string.connection_card_audio_title, R.string.connection_card_local_title,
 )
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun SourceViewHost(screen: Int, editing: Boolean, dismiss: () -> Unit, content: @Composable () -> Unit) {
     val setting = koinInject<AppSettings>().sourceViews
@@ -55,23 +69,13 @@ internal fun SourceViewHost(screen: Int, editing: Boolean, dismiss: () -> Unit, 
     if (!editing) return
     YomuSheet(dismiss) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-            Text(stringResource(R.string.source_view), style = MaterialTheme.typography.titleLarge)
-            Column(Modifier.heightIn(min = if (appearance.expanded) 88.dp else 56.dp).padding(vertical = 8.dp)) {
-                if (screen == SourceViews.WIZARD) {
-                    Text(stringResource(R.string.connection_card_opds_title))
-                    if (appearance.expanded) Text(
-                        stringResource(R.string.connection_card_opds_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                } else {
-                    Text(if (appearance.logo) "◎  Yomu" else "Yomu")
-                    val metadata = listOfNotNull(
-                        "EN".takeIf { appearance.language },
-                        "1.2".takeIf { appearance.version },
-                        "example.org".takeIf { appearance.repository && appearance.expanded },
-                    ).joinToString(" · ")
-                    if (metadata.isNotEmpty()) Text(metadata, style = MaterialTheme.typography.bodySmall)
-                }
+            SheetTitle(stringResource(R.string.source_view))
+            if (screen == SourceViews.WIZARD) {
+                Text(stringResource(R.string.connection_card_opds_title))
+                if (appearance.expanded) Text(
+                    stringResource(R.string.connection_card_opds_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
             YomuSegmentedTabs(
                 tabs = listOf(
@@ -90,14 +94,37 @@ internal fun SourceViewHost(screen: Int, editing: Boolean, dismiss: () -> Unit, 
                     }
                 }
             } else {
-                ViewSwitch(R.string.source_logo, appearance.logo) { edit { copy(logo = !logo) } }
-                ViewSwitch(R.string.source_view_language, appearance.language) { edit { copy(language = !language) } }
-                ViewSwitch(R.string.source_version, appearance.version) { edit { copy(version = !version) } }
-                ViewSwitch(R.string.source_repo, appearance.repository) { edit { copy(repository = !repository) } }
-                ViewSwitch(R.string.source_group, appearance.grouped) { edit { copy(grouped = !grouped) } }
+                if (screen != 2) {
+                    Text(
+                        stringResource(R.string.workspace_row_details),
+                        Modifier.padding(top = 16.dp),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DetailChip(R.string.source_logo, appearance.logo) { edit { copy(logo = !logo) } }
+                        DetailChip(R.string.source_view_language, appearance.language) { edit { copy(language = !language) } }
+                        DetailChip(R.string.source_version, appearance.version) { edit { copy(version = !version) } }
+                        if (appearance.expanded) {
+                            DetailChip(R.string.source_repo, appearance.repository) { edit { copy(repository = !repository) } }
+                        }
+                    }
+                }
+                if (screen != 0) {
+                    ViewSwitch(if (screen == 2) R.string.workspace_group_type else R.string.source_group, appearance.grouped) {
+                        edit { copy(grouped = !grouped) }
+                    }
+                }
                 ViewSwitch(R.string.source_desc, appearance.descending) { edit { copy(descending = !descending) } }
-                YomuTextButton(onClick = { update { it.copy(startTab = screen) } }, enabled = views.startTab != screen) {
-                    Text(stringResource(R.string.source_start))
+                var advanced by rememberSaveable(screen) { mutableStateOf(false) }
+                YomuTextButton(onClick = { advanced = !advanced }) {
+                    Text(stringResource(if (advanced) R.string.ext_collapse else R.string.workspace_defaults))
+                    Icon(if (advanced) ActionIcons.ChevronDown else ActionIcons.ChevronRight, null)
+                }
+                if (!advanced) return@Column
+                if (views.startTab != screen) {
+                    YomuTextButton(onClick = { update { it.copy(startTab = screen) } }) {
+                        Text(stringResource(R.string.source_start))
+                    }
                 }
             }
             YomuTextButton(onClick = { update { it.copy(screens = (0..3).associateWith { appearance }) } }) {
@@ -112,9 +139,24 @@ internal fun SourceViewHost(screen: Int, editing: Boolean, dismiss: () -> Unit, 
 }
 
 @Composable
+private fun DetailChip(label: Int, selected: Boolean, toggle: () -> Unit) {
+    YomuFilterChip(
+        selected = selected,
+        onClick = toggle,
+        label = { Text(stringResource(label)) },
+        leadingIcon = { Icon(Icons.Filled.Check, null) },
+        showLeadingIconOnlyWhenSelected = true,
+    )
+}
+
+@Composable
 internal fun ViewSwitch(label: Int, checked: Boolean, toggle: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .toggleable(checked, role = Role.Switch, onValueChange = { toggle() }),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(stringResource(label), Modifier.weight(1f))
-        YomuSwitch(checked, { toggle() })
+        YomuSwitch(checked, null)
     }
 }

@@ -62,6 +62,10 @@
     <string name="set_widget_shelf">Estantería en la pantalla de inicio</string>
     <string name="set_widget_shelf_all">Toda la biblioteca</string>
     <string name="set_widgets">Widgets de inicio</string>
+    <string name="set_audio_widget_background">Fondo del reproductor con colores de la portada</string>
+    <string name="set_audio_widget_layout">Reproductor de audiolibros</string>
+    <string name="set_audio_widget_transport">B · Velocidad</string>
+    <string name="set_audio_widget_cover">A · Portada grande</string>
     <string name="set_widget_style">Estilo de widgets</string>
     <string name="set_widget_style_glass">Yomu Glass</string>
     <string name="set_widget_style_clear">Cristal claro</string>

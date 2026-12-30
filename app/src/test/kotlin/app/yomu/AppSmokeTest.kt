@@ -153,6 +153,7 @@ class AppSmokeTest {
         val settings = GlobalContext.get().get<app.yomu.core.datastore.AppSettings>()
         runBlocking { settings.onboardingDone.set(false) }
         awaitText("Welcome to Yomu")
+        compose.onAllNodesWithText("Next")[0].performClick()
         awaitText("Appearance")
         compose.onAllNodesWithText("Next")[0].performClick()
         awaitText("What genres do you like?")
@@ -239,6 +240,8 @@ class AppSmokeTest {
         compose.awaitNode(welcome or libraryTab)
         if (compose.onAllNodes(welcome).fetchSemanticsNodes().isNotEmpty()) {
             shot("01_onboarding")
+            compose.onAllNodesWithText("Next")[0].performClick()
+            awaitText("Appearance")
             compose.onAllNodesWithText("Next")[0].performClick()
             awaitText("What genres do you like?")
             compose.onAllNodesWithText("Skip")[0].performClick()
@@ -596,7 +599,10 @@ class AppSmokeTest {
 
     /** Back inside the topmost dialog or bottom sheet (they have their own windows and back dispatchers). */
     private fun dialogBack(idle: Boolean = true) {
-        compose.runOnUiThread { (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
+        compose.runOnUiThread {
+            val top = ShadowDialog.getShownDialogs().lastOrNull { it.isShowing } ?: ShadowDialog.getLatestDialog()
+            (top as ComponentDialog).onBackPressedDispatcher.onBackPressed()
+        }
         if (idle) compose.waitForIdle()
     }
 
@@ -620,6 +626,8 @@ class AppSmokeTest {
         compose.awaitNode(hasText("Welcome to Yomu", substring = true) or tab)
         if (compose.onAllNodes(hasText("Welcome to Yomu", substring = true)).fetchSemanticsNodes().isNotEmpty()) {
             compose.onAllNodesWithText("Next")[0].performClick()
+            awaitText("Appearance")
+            compose.onAllNodesWithText("Next")[0].performClick()
             awaitText("What genres do you like?")
             compose.onAllNodesWithText("Skip")[0].performClick()
             awaitText("Where are your books?")
@@ -637,6 +645,7 @@ class AppSmokeTest {
         compose.onNode(hasText("Add") and hasClickAction()).performClick()
         awaitText("Import")
         shot("25_add_source")
+        compose.onNode(hasText("Mine") and hasClickAction()).performClick()
         compose.onNode(hasText("Manage") and hasClickAction()).performClick()
         val extensions = hasContentDescription("Installed extensions") and hasClickAction()
         compose.awaitNode(extensions)
@@ -680,17 +689,14 @@ class AppSmokeTest {
         dialogBack()
         compose.mainClock.advanceTimeBy(1_000)
 
+        dialogBack()
         back()
-        compose.awaitNode(hasContentDescription("Sources", substring = true) and hasClickAction())
-        compose.onNode(hasContentDescription("Sources", substring = true) and hasClickAction()).performClick()
-        awaitText("Add")
-        compose.onNode(hasText("Add") and hasClickAction()).performClick()
         awaitText("Repositories")
         compose.onNode(hasText("Repositories") and hasClickAction()).performClick()
         val addRepo = hasText("+ Add repository") and hasClickAction()
         compose.awaitNode(addRepo)
         compose.onNode(addRepo).performClick()
-        awaitText("Source link")
+        awaitText("LNReader")
         shot("22_add_repository")
         dialogBack()
         back()

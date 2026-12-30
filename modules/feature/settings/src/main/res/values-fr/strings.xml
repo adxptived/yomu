@@ -62,6 +62,10 @@
     <string name="set_widget_shelf">Étagère sur l\'écran d\'accueil</string>
     <string name="set_widget_shelf_all">Toute la bibliothèque</string>
     <string name="set_widgets">Widgets d\'écran d\'accueil</string>
+    <string name="set_audio_widget_background">Fond du lecteur aux couleurs de la couverture</string>
+    <string name="set_audio_widget_layout">Lecteur de livres audio</string>
+    <string name="set_audio_widget_transport">B · Vitesse de lecture</string>
+    <string name="set_audio_widget_cover">A · Grande couverture</string>
     <string name="set_widget_style">Style des widgets</string>
     <string name="set_widget_style_glass">Yomu Glass</string>
     <string name="set_widget_style_clear">Verre clair</string>

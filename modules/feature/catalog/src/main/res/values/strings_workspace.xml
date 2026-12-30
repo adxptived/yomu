@@ -11,4 +11,7 @@
     <string name="workspace_installed">Installed extensions</string>
     <string name="workspace_excluded">Show excluded sources</string>
     <string name="workspace_current">No pending updates</string>
+    <string name="workspace_row_details">Show in each row</string>
+    <string name="workspace_group_type">Group by repository type</string>
+    <string name="workspace_defaults">Defaults and reset</string>
 </resources>

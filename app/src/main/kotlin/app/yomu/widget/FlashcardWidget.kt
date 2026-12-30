@@ -71,7 +71,7 @@ object FlashcardWidgets : KoinComponent {
         val word: Word?,
         val totalWords: Int,
         val dueCount: Int,
-        val revealed: Boolean,
+        val interaction: Interaction,
         val hidden: Boolean,
         val theme: WidgetTheme,
     )
@@ -87,8 +87,8 @@ object FlashcardWidgets : KoinComponent {
     @OptIn(FlowPreview::class)
     @Synchronized
     fun start(context: Context) {
-        interactionFlow.value = readInteraction(context)
         if (job?.isActive == true || widgetIds(context).isEmpty()) return
+        interactionFlow.value = readInteraction(context)
         job = scope.launch {
             observeState(context).debounce(DEBOUNCE_MS).distinctUntilChanged().collectLatest { state ->
                 runCatching { render(context, state) }.onFailure { Timber.w(it, "Flashcard widget update failed") }
@@ -102,6 +102,7 @@ object FlashcardWidgets : KoinComponent {
         job = null
     }
 
+    @Synchronized
     fun toggleReveal(context: Context) {
         val cur = readInteraction(context)
         val updated = cur.copy(revealed = !cur.revealed)
@@ -109,6 +110,7 @@ object FlashcardWidgets : KoinComponent {
         interactionFlow.value = updated
     }
 
+    @Synchronized
     fun nextWord(context: Context) {
         val cur = readInteraction(context)
         val updated = Interaction(offset = cur.offset + 1, revealed = false)
@@ -117,7 +119,7 @@ object FlashcardWidgets : KoinComponent {
     }
 
     suspend fun refresh(context: Context) {
-        interactionFlow.value = readInteraction(context)
+        synchronized(this) { interactionFlow.value = readInteraction(context) }
         runCatching { render(context, observeState(context).first()) }
             .onFailure { Timber.w(it, "Flashcard widget update failed") }
     }
@@ -154,27 +156,30 @@ object FlashcardWidgets : KoinComponent {
             settings.incognito.flow,
             lock.locked,
         ) { words, interaction, incognito, locked ->
-            if (incognito || locked != false) return@combine Quad(null, 0, 0, true to false)
+            if (incognito || locked != false) return@combine Quad(null, 0, 0, true to interaction)
             val now = System.currentTimeMillis()
             val dueCount = words.count { it.srs.dueAt <= now }
             val chosen = pickWord(words, now, LocalDate.now().toEpochDay(), interaction.offset)
-            Quad(chosen, words.size, dueCount, false to interaction.revealed)
+            Quad(chosen, words.size, dueCount, false to interaction)
         }
         return combine(core, WidgetThemes.observe(context, settings)) { quad, theme ->
             State(
                 word = quad.word,
                 totalWords = quad.total,
                 dueCount = quad.due,
-                revealed = quad.flags.second,
+                interaction = quad.flags.second,
                 hidden = quad.flags.first,
                 theme = theme,
             )
         }
     }
 
-    private data class Quad(val word: Word?, val total: Int, val due: Int, val flags: Pair<Boolean, Boolean>)
+    private data class Quad(val word: Word?, val total: Int, val due: Int, val flags: Pair<Boolean, Interaction>)
 
+    // A resize, the initial refresh and a reveal tap may finish out of order.
+    @Synchronized
     private fun render(context: Context, state: State) {
+        if (state.interaction != interactionFlow.value) return
         val ids = widgetIds(context)
         if (ids.isEmpty()) return
         val manager = AppWidgetManager.getInstance(context)
@@ -256,7 +261,7 @@ object FlashcardWidgets : KoinComponent {
             ?: word.context?.takeIf { it.isNotBlank() }
             ?: ""
 
-        if (state.revealed && answer.isNotBlank()) {
+        if (state.interaction.revealed && answer.isNotBlank()) {
             v.setTextViewText(R.id.widget_fc_translation, answer)
             v.setTextColor(R.id.widget_fc_translation, theme.accent)
         } else if (answer.isNotBlank()) {
@@ -278,11 +283,11 @@ object FlashcardWidgets : KoinComponent {
             v.setOnClickPendingIntent(R.id.widget_fc_reveal, toggleReveal)
             v.setImageViewResource(
                 R.id.widget_fc_reveal,
-                if (state.revealed) R.drawable.widget_ic_eye_off else R.drawable.widget_ic_eye,
+                if (state.interaction.revealed) R.drawable.widget_ic_eye_off else R.drawable.widget_ic_eye,
             )
             v.setContentDescription(
                 R.id.widget_fc_reveal,
-                context.getString(if (state.revealed) R.string.widget_flashcard_hide else R.string.widget_flashcard_reveal),
+                context.getString(if (state.interaction.revealed) R.string.widget_flashcard_hide else R.string.widget_flashcard_reveal),
             )
             val nextIntent = PendingIntent.getBroadcast(
                 context,

@@ -417,6 +417,7 @@ class CatalogSmartFeedViewModel(
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     private val newCount: StateFlow<Int> = catalog.observeNewCount()
         .stateIn(viewModelScope, SharingStarted.Lazily, 0)
+    internal val extensionStores = extensions.stores
     internal val pendingExtensions = extensions.updates
         .map { updates -> updates.filter { it.installed.status != ExtensionStatus.UNTRUSTED } }
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())

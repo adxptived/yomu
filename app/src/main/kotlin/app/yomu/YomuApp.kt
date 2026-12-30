@@ -235,6 +235,7 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
         val externalControlsReady = kotlinx.coroutines.CompletableDeferred<Unit>()
         val canUseExternalControls = { appLock.locked.value == false && externalControlsAllowed.value }
         AudioWidgetContract.canExposePlayback = canUseExternalControls
+        AudioWidgetContract.awaitReady = { externalControlsReady.await() }
         app.yomu.data.work.DownloadActionReceiver.canControlDownloads = canUseExternalControls
         app.yomu.data.work.DownloadActionReceiver.awaitReady = { externalControlsReady.await() }
         appScope.launch(Dispatchers.IO) {
@@ -242,7 +243,8 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
                 settings.incognito.flow,
                 appLock.locked,
                 app.yomu.widget.WidgetThemes.observe(this@YomuApp, settings),
-            ) { incognito, locked, theme -> Triple(incognito, locked, theme) }.collect { (incognito, locked, theme) ->
+                settings.hideCovers.flow,
+            ) { incognito, locked, theme, hide -> Triple(incognito, locked, theme to hide) }.collect { (incognito, locked, appearance) ->
                 externalControlsAllowed.value = !incognito
                 if (locked != null && !externalControlsReady.isCompleted) {
                     externalControlsReady.complete(Unit)
@@ -250,8 +252,8 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
                 if (AudioWidgetProvider.hasWidgets(this@YomuApp)) {
                     AudioWidgetProvider().renderWith(
                         this@YomuApp,
-                        hideCovers = settings.hideCovers.get(),
-                        theme = theme,
+                        hideCovers = appearance.second,
+                        theme = appearance.first,
                     )
                 }
             }

@@ -18,7 +18,8 @@
         android:layout_marginEnd="7dp"
         android:background="@drawable/widget_tile_accent"
         android:foreground="@drawable/widget_row_press"
-        android:padding="8dp">
+        android:paddingHorizontal="2dp"
+        android:paddingVertical="6dp">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -58,7 +59,8 @@
         android:layout_marginEnd="7dp"
         android:background="@drawable/widget_row_background"
         android:foreground="@drawable/widget_row_press"
-        android:padding="8dp">
+        android:paddingHorizontal="2dp"
+        android:paddingVertical="6dp">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -98,7 +100,8 @@
         android:layout_marginEnd="7dp"
         android:background="@drawable/widget_row_background"
         android:foreground="@drawable/widget_row_press"
-        android:padding="8dp">
+        android:paddingHorizontal="2dp"
+        android:paddingVertical="6dp">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -152,7 +155,8 @@
         android:layout_weight="1"
         android:background="@drawable/widget_row_background"
         android:foreground="@drawable/widget_row_press"
-        android:padding="8dp">
+        android:paddingHorizontal="2dp"
+        android:paddingVertical="6dp">
 
         <LinearLayout
             android:layout_width="match_parent"

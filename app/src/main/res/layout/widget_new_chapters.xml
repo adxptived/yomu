@@ -36,7 +36,7 @@
             android:ellipsize="end"
             android:includeFontPadding="false"
             android:letterSpacing="0.01"
-            android:maxLines="1"
+            android:maxLines="2"
             android:text="@string/widget_new_chapters_label"
             android:textColor="@color/widget_on_background"
             android:textSize="13sp"

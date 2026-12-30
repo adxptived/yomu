@@ -11,4 +11,7 @@
     <string name="workspace_installed">Extensions installées</string>
     <string name="workspace_excluded">Afficher les sources exclues</string>
     <string name="workspace_current">Aucune mise à jour disponible</string>
+    <string name="workspace_row_details">Afficher sur chaque ligne</string>
+    <string name="workspace_group_type">Grouper par type de dépôt</string>
+    <string name="workspace_defaults">Valeurs par défaut et réinitialisation</string>
 </resources>

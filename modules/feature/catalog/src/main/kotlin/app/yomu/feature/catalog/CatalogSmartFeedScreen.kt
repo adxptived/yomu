@@ -21,7 +21,6 @@ import app.yomu.core.ui.components.YomuListItem
 import app.yomu.core.ui.components.YomuTextButton
 import app.yomu.core.ui.components.SearchTransition
 import app.yomu.core.ui.components.ActionIcons
-import app.yomu.core.ui.components.YomuSheet
 import org.koin.androidx.compose.koinViewModel
 import app.yomu.core.ui.components.CountedIcon
 import app.yomu.core.ui.components.YomuSegmentedTab
@@ -47,7 +46,6 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -651,7 +649,10 @@ fun CatalogSmartFeedScreen(
     ) {
         when {
             recommendationsSelected -> recommendationsSelected = false
-            managingSources && sourcesEditing && !sourcesShowBulk -> sourcesEditing = false
+            managingSources && sourcesEditing && !sourcesShowBulk -> {
+                sourcesEditing = false
+                sourcesSelected = emptySet()
+            }
             managingSources && sourcePane != SourcePane.MINE -> sourcePane = SourcePane.MINE
             state.activeSheet !is CatalogSheet.None -> viewModel.closeSheet()
             hasActiveSearch -> {
@@ -695,8 +696,14 @@ fun CatalogSmartFeedScreen(
         )
     }
     if (managingSources && tools != null) {
-        YomuSheet(onDismiss = { tools = null }) {
-            Box(Modifier.fillMaxWidth().height(LocalConfiguration.current.screenHeightDp.dp * 0.62f)) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { tools = null },
+            properties = androidx.compose.ui.window.DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
+            ),
+        ) {
+            app.yomu.core.ui.components.GlassOverlayHost {
                 ExtensionsScreen(
                     viewModel = koinViewModel(key = "source-tools"),
                     embedded = true,
@@ -713,7 +720,7 @@ fun CatalogSmartFeedScreen(
                         importKind = "repo"
                         importing = true
                     },
-                    onOpenSourceSettings = onOpenSourceSettings,
+                    onOpenSourceSettings = { id -> tools = null; onOpenSourceSettings(id) },
                     onOpenSource = { id -> tools = null; viewModel.selectSourceById(id) },
                 )
             }
@@ -981,6 +988,7 @@ fun CatalogSmartFeedScreen(
                                         SourcePane.UPDATES -> SourceUpdatesPane(
                                             viewModel, sourcesTopInset,
                                             onInstalled = { tools = "installed" },
+                                            onRepositories = { tools = "repositories" },
                                             onReview = { pkg -> updatePackage = pkg; reviewUpdates = true },
                                         )
                                         else -> SourcesManagerContent(
@@ -1218,6 +1226,7 @@ fun CatalogSmartFeedScreen(
                                                     focusManager.clearFocus()
                                                     keyboard?.hide()
                                                     sourcesEditing = false
+                                                    sourcesSelected = emptySet()
                                                     sourcesShowBulk = false
                                                     sourcePane = it
                                                     header.expand()
@@ -1226,8 +1235,12 @@ fun CatalogSmartFeedScreen(
                                                 onQuery = { viewModel.sourceQuery.value = it },
                                                 onFilters = { sourcesShowFilters = true },
                                                 editing = sourcesEditing,
-                                                onEdit = { sourcesEditing = !sourcesEditing },
+                                                onEdit = {
+                                                    sourcesSelected = emptySet()
+                                                    sourcesEditing = !sourcesEditing
+                                                },
                                                 onInstalled = { tools = "installed" },
+                                                onRepositories = { tools = "repositories" },
                                             )
                                         } else if (activeTab == CatalogTab.RECOMMENDATIONS && !recShowSourcePicker && !recShowStream) {
                                             val totalSources = recState.sourcePickerEntries.size

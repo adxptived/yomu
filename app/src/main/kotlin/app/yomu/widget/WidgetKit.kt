@@ -66,6 +66,8 @@ data class WidgetTheme(
     val dark: Boolean,
     val amoled: Boolean,
     val style: WidgetStyle = WidgetStyle.MATERIAL,
+    val audioLargeCover: Boolean = false,
+    val audioCoverBackground: Boolean = false,
     val showCovers: Boolean = true,
     val showPercent: Boolean = true,
     val showBadges: Boolean = true,
@@ -74,6 +76,7 @@ data class WidgetTheme(
 object WidgetThemes {
     private data class Prefs(
         val style: WidgetStyle,
+        val audioLargeCover: Boolean,
         val showCovers: Boolean,
         val showPercent: Boolean,
         val showBadges: Boolean,
@@ -94,17 +97,21 @@ object WidgetThemes {
             settings.widgetShowCovers.flow,
             settings.widgetShowPercent.flow,
             settings.widgetShowBadges.flow,
-        ) { styleRaw, showCovers, showPercent, showBadges ->
+            settings.widgetAudioLayout.flow,
+        ) { styleRaw, showCovers, showPercent, showBadges, audioLayout ->
             Prefs(
+                audioLargeCover = audioLayout == "COVER",
                 style = runCatching { WidgetStyle.valueOf(styleRaw) }.getOrDefault(WidgetStyle.MATERIAL),
                 showCovers = showCovers,
                 showPercent = showPercent,
                 showBadges = showBadges,
             )
         }
-        return combine(base, widgetPrefs) { theme, p ->
+        return combine(base, widgetPrefs, settings.widgetAudioCoverBackground.flow) { theme, p, tint ->
             theme.copy(
                 style = p.style,
+                audioLargeCover = p.audioLargeCover,
+                audioCoverBackground = tint,
                 showCovers = p.showCovers,
                 showPercent = p.showPercent,
                 showBadges = p.showBadges,

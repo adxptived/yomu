@@ -114,6 +114,10 @@ import app.yomu.core.ui.components.YomuProgressBar
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import app.yomu.core.ui.components.barBackdrop
+import app.yomu.core.ui.components.navEdgeBackdrop
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import app.yomu.core.ui.components.YomuTextButton
@@ -478,7 +482,10 @@ fun AudioPlayerScreen(
 
         val portraitScrollState = rememberScrollState()
         val wideScrollState = rememberScrollState()
-        val showTopTitle = portraitScrollState.value > 220 || wideScrollState.value > 120
+        val backdrop = rememberHazeState()
+        val showTopTitle by remember {
+            androidx.compose.runtime.derivedStateOf { portraitScrollState.value > 220 || wideScrollState.value > 120 }
+        }
         val currentChapterIndex = player?.let { AudioPositions.current(chapters, it.track, it.positionMs) } ?: -1
         val currentChapterTitle = chapters.getOrNull(currentChapterIndex)?.title ?: player?.trackTitle.orEmpty()
         val hasNearbyBookmark = remember(player?.track, player?.positionMs, settings.bookmarks) {
@@ -491,12 +498,11 @@ fun AudioPlayerScreen(
             modifier = Modifier
                 .radialHost(wheel)
                 .graphicsLayer { translationY = dismissOffset.value }
-                .background(bgColor)
-                .then(ambientBackground),
+                .background(bgColor),
             containerColor = Color.Transparent,
             topBar = {
                 Column(
-                    Modifier
+                    Modifier.barBackdrop(backdrop, dim = false)
                         .fillMaxWidth()
                         .pointerInput(Unit) {
                             var rawY = 0f
@@ -569,7 +575,12 @@ fun AudioPlayerScreen(
                             )
                             MotionContent(targetState = showTopTitle, label = "audio-top-bar-title") { scrolled ->
                                 if (scrolled) {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Column(
+                                        modifier = Modifier
+                                            .glassFinish(GlassFinishRole.Tool, CircleShape, GlassBackdrop.AlreadyBlurred)
+                                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                    ) {
                                         Text(
                                             book?.title.orEmpty(),
                                             style = MaterialTheme.typography.titleSmall,
@@ -688,6 +699,26 @@ fun AudioPlayerScreen(
                     }
                 }
             },
+            bottomBar = {
+                if (loadError == null) {
+                    Box(
+                        Modifier.fillMaxWidth().navEdgeBackdrop(backdrop).navigationBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(Modifier.widthIn(max = 520.dp)) {
+                            PlayerUtilityBar(
+                                output = output,
+                                soundEffectsActive = player?.skipSilence == true || settings.gainEnabled,
+                                bookmarkCount = settings.bookmarks.size,
+                                linkedEdition = linkedEdition,
+                                onOpenLinked = onOpenLinked,
+                                onSheet = { sheet = it },
+                            )
+                        }
+                    }
+                }
+            },
         ) { padding ->
             val error = loadError
             if (error != null) {
@@ -702,8 +733,9 @@ fun AudioPlayerScreen(
                 return@Scaffold
             }
             val s = player
-            BoxWithConstraints(Modifier.padding(padding).fillMaxSize()) {
-                val wide = maxWidth >= 560.dp && maxWidth > maxHeight
+            BoxWithConstraints(Modifier.fillMaxSize().hazeSource(backdrop).background(bgColor).then(ambientBackground)) {
+                val availableHeight = maxHeight - padding.calculateTopPadding() - padding.calculateBottomPadding()
+                val wide = maxWidth >= 560.dp && maxWidth > availableHeight
                 val chapterIndex = s?.let { AudioPositions.current(chapters, it.track, it.positionMs) } ?: -1
                 val chapterTitle = chapters.getOrNull(chapterIndex)?.title ?: s?.trackTitle.orEmpty()
                 val controls: @Composable () -> Unit = {
@@ -721,9 +753,6 @@ fun AudioPlayerScreen(
                         chapters = chapters,
                         chapterIndex = chapterIndex,
                         chapterTitle = chapterTitle.takeUnless { it.equals(book?.title, ignoreCase = true) }.orEmpty(),
-                        output = output,
-                        linkedEdition = linkedEdition,
-                        onOpenLinked = onOpenLinked,
                         speedSheetOpen = sheet == "speed",
                         onSheet = { sheet = it },
                         onYouTubeSignIn = onYouTubeSignIn,
@@ -778,15 +807,15 @@ fun AudioPlayerScreen(
                     }
                 }
                 if (wide) {
-                    val side = minOf(maxWidth * 0.38f, maxHeight * 0.82f)
+                    val side = minOf(maxWidth * 0.38f, availableHeight * 0.82f)
                     val videoRatio = videoAspectRatio(videoSize)
                     val mediaModifier = if (showVideoViewport) {
-                        Modifier.width(minOf(maxWidth * 0.48f, maxHeight * 0.72f * videoRatio)).aspectRatio(videoRatio)
+                        Modifier.width(minOf(maxWidth * 0.48f, availableHeight * 0.72f * videoRatio)).aspectRatio(videoRatio)
                     } else {
                         Modifier.size(side)
                     }
                     Row(
-                        Modifier.fillMaxSize().padding(horizontal = 24.dp),
+                        Modifier.fillMaxSize().padding(padding).padding(horizontal = 24.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(24.dp),
                     ) {
@@ -816,14 +845,14 @@ fun AudioPlayerScreen(
                         }
                     }
                 } else {
-                    val side = minOf(maxWidth - 64.dp, (maxHeight - 380.dp).coerceAtLeast(136.dp), maxHeight * 0.39f)
+                    val side = minOf(maxWidth - 64.dp, (availableHeight - 342.dp).coerceAtLeast(136.dp), (availableHeight * 0.42f).coerceAtLeast(136.dp))
                     val mediaModifier = if (showVideoViewport) {
                         Modifier.widthIn(max = 520.dp).fillMaxWidth().aspectRatio(videoAspectRatio(videoSize))
                     } else {
                         Modifier.size(side)
                     }
                     Column(
-                        Modifier.fillMaxSize().verticalScroll(portraitScrollState)
+                        Modifier.fillMaxSize().verticalScroll(portraitScrollState).padding(padding)
                             .padding(horizontal = 20.dp, vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
@@ -1394,9 +1423,6 @@ private fun PlayerControls(
     chapters: List<AudioNavEntry>,
     chapterIndex: Int,
     chapterTitle: String,
-    output: AudioOutputState,
-    linkedEdition: Long?,
-    onOpenLinked: (Long) -> Unit,
     speedSheetOpen: Boolean,
     onSheet: (String) -> Unit,
     onYouTubeSignIn: (() -> Unit)?,
@@ -1449,7 +1475,11 @@ private fun PlayerControls(
             )
         }
         val leftLabelRes = if (isNonBookOrigin(origin)) R.string.audio_time_left else R.string.audio_book_left
-        if (progress != null || left != null) {
+        // Reserve the same line while the player resolves the duration.
+        if (progress == null && left == null) {
+            val line = MaterialTheme.typography.labelMedium.lineHeight
+            Spacer(Modifier.height(8.dp + with(LocalDensity.current) { line.toDp() }))
+        } else {
             val pct = progress?.let { (it * 100).toInt().coerceIn(0, 100) }
             val leftText = left?.let { stringResource(leftLabelRes, duration(it)) }
             Row(
@@ -1653,18 +1683,11 @@ private fun PlayerControls(
                 }
             }
         }
-        s?.history?.lastOrNull()?.takeIf { it.isJump }?.let { e ->
-            HistoryChip(e) { viewModel.jumpTo(e.fromTrack, e.fromMs) }
+        Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+            s?.history?.lastOrNull()?.takeIf { it.isJump }?.let { e ->
+                HistoryChip(e) { viewModel.jumpTo(e.fromTrack, e.fromMs) }
+            }
         }
-        Spacer(Modifier.height(14.dp))
-        PlayerUtilityBar(
-            output = output,
-            soundEffectsActive = (s?.skipSilence == true) || settings.gainEnabled,
-            bookmarkCount = settings.bookmarks.size,
-            linkedEdition = linkedEdition,
-            onOpenLinked = onOpenLinked,
-            onSheet = onSheet,
-        )
         s?.error?.let {
             Text(
                 stringResource(R.string.audio_play_error, it), color = MaterialTheme.colorScheme.error,
@@ -1835,28 +1858,18 @@ private fun PlayerUtilityBar(
     Row(
         Modifier.fillMaxWidth().padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         AudioOutputPill(
             output = output,
             soundEffectsActive = soundEffectsActive,
             onClick = { onSheet("output") },
+            modifier = Modifier.weight(1f, fill = false),
         )
         if (linkedEdition != null) {
-            Spacer(Modifier.weight(1f))
-            GlassPill(onClick = { onOpenLinked(linkedEdition) }) {
-                Row(
-                    Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text(stringResource(R.string.audio_read_edition), style = MaterialTheme.typography.labelLarge)
-                }
+            GlassIconButton(onClick = { onOpenLinked(linkedEdition) }) {
+                Icon(ActionIcons.Book, stringResource(R.string.audio_read_edition), Modifier.size(20.dp))
             }
-            Spacer(Modifier.weight(1f))
-        } else {
-            Spacer(Modifier.weight(1f))
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             CountedIcon(bookmarkCount) {

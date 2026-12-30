@@ -566,9 +566,22 @@ internal fun AudioTimeline(
         interaction.interactions.collect { if (it is DragInteraction.Cancel) drag = null }
     }
     val scrubbing = drag != null
-    val value = drag ?: span.progress(position)
+    // Keep the thumb at release until Media3 acknowledges the seek or the request times out.
+    var pending by remember(state?.bookId, state?.track, span) { mutableStateOf<Float?>(null) }
+    LaunchedEffect(pending) {
+        if (pending != null) {
+            kotlinx.coroutines.delay(1200)
+            pending = null
+        }
+    }
+    LaunchedEffect(position, pending) {
+        val target = pending ?: return@LaunchedEffect
+        if (abs(span.positionAt(target) - position) <= 750L) pending = null
+    }
+    val preview = drag ?: pending
+    val value = preview ?: span.progress(position)
     val currentElapsed = (position - span.startMs).coerceIn(0L, if (length > 0) length else Long.MAX_VALUE)
-    val elapsed = ((drag?.let(span::positionAt) ?: position) - span.startMs).coerceIn(0L, if (length > 0) length else Long.MAX_VALUE)
+    val elapsed = ((preview?.let(span::positionAt) ?: position) - span.startMs).coerceIn(0L, if (length > 0) length else Long.MAX_VALUE)
     val deltaMs = elapsed - currentElapsed
     val label = stringResource(R.string.audio_seek)
     val description = if (length > 0) stringResource(R.string.audio_seek_position, time(elapsed), time(length)) else time(elapsed)
@@ -589,7 +602,10 @@ internal fun AudioTimeline(
                 onValueChangeFinished = {
                     val target = drag
                     drag = null
-                    if (length > 0 && target != null) onSeek(span.positionAt(target))
+                    if (length > 0 && target != null) {
+                        pending = target
+                        onSeek(span.positionAt(target))
+                    }
                 },
                 interactionSource = interaction,
                 enabled = length > 0,
@@ -625,7 +641,7 @@ internal fun AudioTimeline(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(time(elapsed), style = style, color = timeColor)
+            Text(time(elapsed), Modifier.padding(vertical = 2.dp), style = style, color = timeColor)
             AnimatedVisibility(
                 visible = scrubbing && abs(deltaMs) >= 1_000L,
                 enter = fadeIn(motionSpec(tween(140))) + scaleIn(motionSpec(tween(180, easing = GlassEase)), initialScale = 0.88f),

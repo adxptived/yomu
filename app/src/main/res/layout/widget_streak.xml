@@ -33,7 +33,7 @@
             android:ellipsize="end"
             android:includeFontPadding="false"
             android:letterSpacing="0.01"
-            android:maxLines="1"
+            android:maxLines="2"
             android:text="@string/widget_streak_label"
             android:textColor="@color/widget_on_background_variant"
             android:textSize="11sp"
@@ -80,7 +80,7 @@
                     android:layout_marginTop="1dp"
                     android:ellipsize="end"
                     android:includeFontPadding="false"
-                    android:maxLines="1"
+                    android:maxLines="2"
                     android:text="@string/widget_streak_days_zero"
                     android:textColor="@color/widget_on_background"
                     android:textSize="11sp" />

@@ -92,6 +92,13 @@ class NewWidgetsTest {
             "sunlight through leaves",
             revealed.findViewById<TextView>(R.id.widget_fc_translation).text.toString(),
         )
+        FlashcardWidgets.toggleReveal(context)
+        FlashcardWidgets.refresh(context)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(
+            context.getString(R.string.widget_flashcard_tap_reveal),
+            shadowOf(manager).getViewFor(widgetId).findViewById<TextView>(R.id.widget_fc_translation).text.toString(),
+        )
     }
 
     @Test

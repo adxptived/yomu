@@ -641,22 +641,31 @@ class RecommendationsRepositoryImpl(
 
         // 2. Collect filter tags across enabled sources (warming MangaDex/RanobeLib tag catalogs when online).
         val online = network?.isOnline != false
-        for (info in visibleSources) {
-            val src = sources.get(info.id) ?: continue
-            var opts = SourceFilterExtractor.extractGenreOptions(src)
-            if (opts.isEmpty() && online) {
-                runCatching {
-                    withTimeoutOrNull(WARM_TAGS_TIMEOUT_MS) {
-                        when (src) {
-                            is MangaDexSource -> src.warmTagCatalog()
-                            is RanobeLibSource -> src.warmGenres()
+        // Only these two adapters can fetch missing options. Start those requests together
+        // while we scan local tags, so timeouts do not accumulate across sources.
+        val warming = visibleSources.mapNotNull { info ->
+            val src = sources.get(info.id) ?: return@mapNotNull null
+            val options = SourceFilterExtractor.extractGenreOptions(src)
+            if (online && options.isEmpty() && (src is MangaDexSource || src is RanobeLibSource)) {
+                async {
+                    try {
+                        withTimeoutOrNull(WARM_TAGS_TIMEOUT_MS) {
+                            when (src) {
+                                is MangaDexSource -> src.warmTagCatalog()
+                                is RanobeLibSource -> src.warmGenres()
+                                else -> Unit
+                            }
                         }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // An unavailable catalog must not hide local tags.
                     }
+                    info to SourceFilterExtractor.extractGenreOptions(src)
                 }
-                opts = SourceFilterExtractor.extractGenreOptions(src)
-            }
-            for (opt in opts) {
-                absorbRawTag(opt.label, info.id, info.isNsfw)
+            } else {
+                for (opt in options) absorbRawTag(opt.label, info.id, info.isNsfw)
+                null
             }
         }
 
@@ -671,6 +680,10 @@ class RecommendationsRepositoryImpl(
         }
         for (bookTag in runCatching { dao.getAllBookTags() }.getOrDefault(emptyList())) {
             absorbRawTag(bookTag.tagName, sourceId = null, sourceIsNsfw = false)
+        }
+
+        for ((info, options) in warming.awaitAll()) {
+            for (opt in options) absorbRawTag(opt.label, info.id, info.isNsfw)
         }
 
         merged.values
