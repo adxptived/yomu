@@ -627,4 +627,27 @@
     <string name="rs_pdf_export_epub_sum">Dieses PDF als fließendes EPUB-Buch ohne feste Seiten speichern</string>
     <string name="rs_pdf_export_epub_done">Als EPUB gespeichert</string>
     <string name="rs_pdf_export_epub_scanned">Dieses PDF enthält keine Textebene (gescannte Seiten)</string>
+    <string name="eye_reminder_title">Zeit für eine Augenpause</string>
+    <string name="eye_reminder_body">Du liest seit %1$d Min. Schau 20 Sekunden lang in die Ferne.</string>
+    <string name="eye_reminder_rested">Fertig</string>
+    <string name="eye_reminder_snooze">5 Min.</string>
+    <string name="chapter_jump_title">Zum Kapitel springen?</string>
+    <string name="chapter_jump_body">„%1$s“ ansehen, ohne den Fortschritt zu ändern, oder den Lesefortschritt dorthin verschieben?</string>
+    <string name="chapter_jump_peek">Ansehen</string>
+    <string name="chapter_jump_move">Fortschritt verschieben</string>
+    <string name="chapter_jump_dont_ask">Nicht mehr fragen</string>
+    <string name="reader_peeking_banner">Vorschau · Fortschritt pausiert</string>
+    <string name="reader_peeking_return">Zurück</string>
+    <string name="rs_custom_css">Eigenes CSS</string>
+    <string name="rs_custom_css_summary">Zusätzliche Stylesheet-Regeln für Bücher und Web-Novels</string>
+    <string name="rs_confirm_chapter_jump">Kapitelsprung bestätigen</string>
+    <string name="rs_confirm_chapter_jump_summary">Beim Springen über mehrere Kapitel eine Vorschau ohne Fortschrittsänderung anbieten</string>
+    <string name="rs_eye_reminder">Augenpausen-Erinnerung</string>
+    <string name="rs_eye_reminder_summary">Bei langen Lesesitzungen an eine kurze Pause erinnern</string>
+    <string name="rs_eye_reminder_off">Aus</string>
+    <string name="rs_eye_reminder_minutes">%1$d Min.</string>
+    <string name="tts_pick_sentence">Ab Satz vorlesen</string>
+    <string name="reader_pick_tts_hint">Tippe auf einen Satz, um ab dort vorzulesen</string>
+    <string name="reader_pick_highlight">Ein-Tipp-Markierung</string>
+    <string name="reader_pick_highlight_hint">Tippe auf Sätze zum Markieren</string>
 </resources>

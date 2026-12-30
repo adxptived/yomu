@@ -156,21 +156,45 @@ class LnPluginManager(
     }
 
     @Synchronized
-    fun settings(pluginId: String): Map<String, String> {
-        val file = AtomicFile(pluginDirectory(pluginId).child("settings.json"))
+    fun settings(pluginId: String): Map<String, String> = readMapFile(pluginId, "settings.json")
+
+    @Synchronized
+    fun saveSettings(pluginId: String, values: Map<String, String>) {
+        writeMapFile(pluginId, "settings.json", values, ".settings-")
+        _plugins.value = initialize()
+    }
+
+    /** Plugin runtime state storage (`@libs/storage` session/state namespace). */
+    @Synchronized
+    fun stateStorage(pluginId: String): Map<String, String> = readMapFile(pluginId, "state.json")
+
+    @Synchronized
+    fun saveStateStorage(pluginId: String, values: Map<String, String>) {
+        writeMapFile(pluginId, "state.json", values, ".state-")
+    }
+
+    /** Plugin WebView login storage (`@libs/storage` web namespace). */
+    @Synchronized
+    fun webStorage(pluginId: String): Map<String, String> = readMapFile(pluginId, "web.json")
+
+    @Synchronized
+    fun saveWebStorage(pluginId: String, values: Map<String, String>) {
+        writeMapFile(pluginId, "web.json", values, ".web-")
+    }
+
+    private fun readMapFile(pluginId: String, fileName: String): Map<String, String> {
+        val file = AtomicFile(pluginDirectory(pluginId).child(fileName))
         return runCatching {
             file.openRead().use { json.decodeFromString<Map<String, String>>(it.readBounded(MAX_METADATA_BYTES).decodeToString()) }
         }.getOrDefault(emptyMap())
     }
 
-    @Synchronized
-    fun saveSettings(pluginId: String, values: Map<String, String>) {
+    private fun writeMapFile(pluginId: String, fileName: String, values: Map<String, String>, tmpPrefix: String) {
         val directory = pluginDirectory(pluginId)
         require(activeDirectory(directory).child("index.js").isFile) { "Plugin is not installed" }
         val bytes = json.encodeToString(values).encodeToByteArray()
-        require(bytes.size <= MAX_METADATA_BYTES) { "Plugin settings are too large" }
-        directory.child("settings.json").writeAtomically(".settings-", bytes)
-        _plugins.value = initialize()
+        require(bytes.size <= MAX_METADATA_BYTES) { "Plugin storage is too large" }
+        directory.child(fileName).writeAtomically(tmpPrefix, bytes)
     }
 
     @Synchronized

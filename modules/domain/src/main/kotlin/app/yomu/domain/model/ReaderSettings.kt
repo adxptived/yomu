@@ -69,6 +69,8 @@ data class TextReaderSettings(
     val removeHeaderRedundancy: HeaderRedundancy = HeaderRedundancy.OFF,
     val backgroundImageUri: String? = null,
     val backgroundImageBlur: Float = 0f,
+    /** Optional user-provided CSS appended after reader theme rules. */
+    val customCss: String = "",
 ) {
     val background: Long get() = if (theme == ReaderTheme.CUSTOM) customBackground else theme.bg
     val foreground: Long get() = if (theme == ReaderTheme.CUSTOM) customText else theme.fg
@@ -220,6 +222,10 @@ data class CommonReaderSettings(
     val transparentBars: Boolean = true,
     /** Independent of blur. Existing profiles inherit the app theme unless explicitly opted in. */
     val barsFollowPage: Boolean = false,
+    /** Ask whether to peek or move reading progress when jumping more than one chapter away. */
+    val confirmChapterJump: Boolean = true,
+    /** Eye-rest reminder interval in minutes while reading (0 = off). */
+    val eyeReminderMinutes: Int = 0,
 ) {
     /** The scheme a PDF tap uses: its own, or the text one. */
     fun pdfZones(): TapZoneLayout = pdfTapZones ?: textTapZones

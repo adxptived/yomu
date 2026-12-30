@@ -309,7 +309,7 @@
     <string name="ext_none_installed">No extensions installed</string>
     <string name="ext_none_installed_hint">Install extensions from the “Available” tab after adding a repository.</string>
     <string name="ext_no_repos">No repositories yet</string>
-    <string name="ext_no_repos_hint">Yomu installs Mihon/Tachiyomi extensions from repositories, like Mihon. Paste the address of a repository you trust (for example its index.min.json or GitHub page), or open an “Add to Mihon/Tachiyomi” link on the repository website.</string>
+    <string name="ext_no_repos_hint">Pick a popular repository below or paste a link to a Mihon/Tachiyomi (index.min.json) or LNReader (plugins.min.json) repository you trust.</string>
     <string name="ext_nothing_available">Nothing to install for the chosen languages</string>
     <string name="ext_no_results">Nothing found</string>
     <string name="ext_repo_warning">Extensions are third-party code that runs inside the app with network access. Add only repositories you trust. Yomu does not host or review extensions and is not responsible for the content of the sites they open.</string>
@@ -318,10 +318,12 @@
     <string name="ext_rec_title">Popular repositories</string>
     <string name="ext_rec_note">Community repositories, not affiliated with Yomu. Before adding, Yomu shows the name, the number of extensions and the signing key; extensions still need your trust after install.</string>
     <string name="ext_rec_keiyoushi">The main community repository: over a thousand manga sources in every language</string>
+    <string name="ext_rec_lnreader">Community novel repository: hundreds of web novel sources in many languages</string>
     <string name="ext_rec_yuzono">Keiyoushi plus extra and fixed extensions, merged every few hours</string>
     <string name="ext_rec_zosetsu">Extra sources that are not in Keiyoushi</string>
     <string name="ext_rec_kavita">Kavita: read from your own Kavita server</string>
     <string name="ext_rec_suwayomi">Suwayomi: read from your own Suwayomi server</string>
+    <string name="ext_quick_add_repo_title">Add %1$s repository</string>
     <string name="ext_remove_repo_text">Extensions installed from it stay installed, but will not get updates.</string>
     <string name="ext_repo_url">Repository address</string>
     <string name="ext_repo_url_hint">https://…/index.min.json</string>
@@ -329,6 +331,17 @@
     <string name="ext_repo_check">Check</string>
     <string name="ext_repo_checking">Loading the repository…</string>
     <string name="ext_repo_found">%1$s: %2$s extensions</string>
+    <plurals name="ext_repo_found_count">
+        <item quantity="one">%1$s: %2$d extension</item>
+        <item quantity="other">%1$s: %2$d extensions</item>
+    </plurals>
+    <string name="ext_repo_added_snackbar">%1$s added</string>
+    <string name="ext_repo_url_hint_ln">https://.../plugins.min.json</string>
+    <string name="ext_repo_url_help_ln">A link to plugins.min.json or an LNReader plugin repository</string>
+    <string name="ext_repo_url_hint_pack">https://.../catalog-pack.json</string>
+    <string name="ext_repo_url_help_pack">A link to catalog-pack.json with OPDS or RSS feeds</string>
+    <string name="ext_repo_already_added">This repository is already added</string>
+    <string name="ext_repo_already_added_short">Already added</string>
     <string name="ext_repo_found_nsfw">including %1$s marked 18+</string>
     <string name="ext_repo_key">Signing key %1$s…</string>
     <string name="ext_repo_no_key">The repository does not publish a signing key: you will have to trust each extension yourself.</string>

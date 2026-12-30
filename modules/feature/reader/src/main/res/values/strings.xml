@@ -627,4 +627,27 @@
     <string name="rs_pdf_export_epub_sum">Save this PDF as a reflowable EPUB book without fixed pages</string>
     <string name="rs_pdf_export_epub_done">Saved as EPUB</string>
     <string name="rs_pdf_export_epub_scanned">This PDF has no extractable text layer (scanned pages)</string>
+    <string name="eye_reminder_title">Time to rest your eyes</string>
+    <string name="eye_reminder_body">You have been reading for %1$d min. Look at something far away for 20 seconds.</string>
+    <string name="eye_reminder_rested">Done</string>
+    <string name="eye_reminder_snooze">5 min</string>
+    <string name="chapter_jump_title">Jump to chapter?</string>
+    <string name="chapter_jump_body">Open “%1$s” without changing your saved progress, or move your reading progress there?</string>
+    <string name="chapter_jump_peek">Peek</string>
+    <string name="chapter_jump_move">Move progress</string>
+    <string name="chapter_jump_dont_ask">Don\'t ask again</string>
+    <string name="reader_peeking_banner">Peeking · progress paused</string>
+    <string name="reader_peeking_return">Return</string>
+    <string name="rs_custom_css">Custom CSS</string>
+    <string name="rs_custom_css_summary">Append extra stylesheet rules to books and web novels</string>
+    <string name="rs_confirm_chapter_jump">Confirm distant chapter jump</string>
+    <string name="rs_confirm_chapter_jump_summary">Offer to peek without overwriting progress when jumping far ahead or back</string>
+    <string name="rs_eye_reminder">Eye-rest reminder</string>
+    <string name="rs_eye_reminder_summary">Remind to take a short visual break during long reading sessions</string>
+    <string name="rs_eye_reminder_off">Off</string>
+    <string name="rs_eye_reminder_minutes">%1$d min</string>
+    <string name="tts_pick_sentence">Start from sentence</string>
+    <string name="reader_pick_tts_hint">Tap a sentence to start reading aloud</string>
+    <string name="reader_pick_highlight">One-tap highlight</string>
+    <string name="reader_pick_highlight_hint">Tap sentences to highlight</string>
 </resources>

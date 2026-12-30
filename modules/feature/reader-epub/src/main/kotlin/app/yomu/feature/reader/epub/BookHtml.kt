@@ -35,8 +35,8 @@ object BookHtml {
 
     /** Bump when the builder output changes: old cached documents are rebuilt. */
     private const val VERSION = 7
-    internal const val MAX_BYTES = 512 * 1024
-    internal const val MAX_CHAPTERS = 30
+    internal const val MAX_BYTES = 1024 * 1024
+    internal const val MAX_CHAPTERS = 80
     internal const val SYNC_MAX_BYTES = 512 * 1024
     internal const val SYNC_MAX_CHAPTERS = 30
     private const val KEEP_BOOKS = 8

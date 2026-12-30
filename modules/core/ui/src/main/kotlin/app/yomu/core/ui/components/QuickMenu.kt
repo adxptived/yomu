@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
@@ -78,6 +79,7 @@ fun QuickActionMenu(
     state: RadialState? = null,
     focusable: Boolean = true,
     backdrop: HazeState? = null,
+    avoidRect: Rect? = null,
 ) {
     if (items.isEmpty()) return
     if (radial) {
@@ -132,7 +134,7 @@ fun QuickActionMenu(
                 .background(Color.Black.copy(alpha = 0.14f * p))
                 .pointerInput(Unit) { detectTapGestures { closeWith(dismiss) } },
         ) {
-            ListMenu(anchor, items, p, title) { runAction ->
+            ListMenu(anchor, avoidRect, items, p, title) { runAction ->
                 closeWith {
                     chosen()
                     runAction()
@@ -145,12 +147,16 @@ fun QuickActionMenu(
 @Composable
 private fun ListMenu(
     anchor: Offset,
+    avoidRect: Rect?,
     items: List<QuickMenuItem>,
     progress: Float,
     title: String?,
     onSelect: (() -> Unit) -> Unit,
 ) {
-    val margin = with(LocalDensity.current) { 12.dp.roundToPx() }
+    val density = LocalDensity.current
+    val margin = with(density) { 12.dp.roundToPx() }
+    val handleGap = with(density) { 36.dp.roundToPx() }
+    val topSafe = with(density) { 48.dp.roundToPx() }
     Layout(
         content = {
             Surface(
@@ -208,7 +214,22 @@ private fun ListMenu(
         layout(constraints.maxWidth, constraints.maxHeight) {
             val centerX = if (anchor.isSpecified) anchor.x.roundToInt().coerceIn(0, constraints.maxWidth) else constraints.maxWidth / 2
             val x = (centerX - placeable.width / 2).coerceIn(horizontalMargin, constraints.maxWidth - placeable.width - horizontalMargin)
-            val y = if (anchor.isSpecified) {
+            val y = if (avoidRect != null) {
+                val avoidTop = avoidRect.top.roundToInt().coerceIn(0, constraints.maxHeight)
+                val avoidBottom = avoidRect.bottom.roundToInt().coerceIn(avoidTop, constraints.maxHeight)
+                val maxY = (constraints.maxHeight - placeable.height - verticalMargin).coerceAtLeast(0)
+                val minY = topSafe.coerceAtMost(maxY)
+                val above = avoidTop - placeable.height - verticalMargin
+                val below = avoidBottom + handleGap
+                val spaceAbove = (avoidTop - minY).coerceAtLeast(0)
+                val spaceBelow = (constraints.maxHeight - verticalMargin - avoidBottom).coerceAtLeast(0)
+                when {
+                    above >= minY -> above
+                    below <= maxY -> below
+                    spaceAbove >= spaceBelow -> minY
+                    else -> maxY
+                }
+            } else if (anchor.isSpecified) {
                 val anchorY = anchor.y.roundToInt().coerceIn(0, constraints.maxHeight)
                 val below = anchorY + verticalMargin
                 val maxY = constraints.maxHeight - placeable.height - verticalMargin

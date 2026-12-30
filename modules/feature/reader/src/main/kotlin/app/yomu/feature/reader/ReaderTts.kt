@@ -47,6 +47,9 @@ class ReaderTts(context: Context) {
     private var consecutiveErrors = 0
     private var initEpoch = 0
     private var cachedEngineVoices: List<Voice>? = null
+    /** Character offset of the word currently being spoken inside [queue][index], for live mid-sentence tuning. */
+    private var spokenCharOffset = 0
+    private var activeSentenceOffset = 0
 
     private val initWaitersLock = Any()
     private val initWaiters = mutableListOf<(Boolean) -> Unit>()
@@ -120,8 +123,20 @@ class ReaderTts(context: Context) {
             main.post {
                 if (id.generation != generation) return@post
                 consecutiveErrors = 0
+                if (index != id.index) {
+                    spokenCharOffset = 0
+                    activeSentenceOffset = 0
+                }
                 index = id.index
                 if (!voiceSample) onSentence?.invoke(id.index)
+            }
+        }
+
+        override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
+            val id = parse(utteranceId) ?: return
+            main.post {
+                if (id.generation != generation || id.index != index) return@post
+                spokenCharOffset = (activeSentenceOffset + start).coerceAtLeast(0)
             }
         }
 
@@ -231,12 +246,14 @@ class ReaderTts(context: Context) {
         voiceSample = false
         queue = sentences
         index = from.coerceIn(0, (sentences.size - 1).coerceAtLeast(0))
+        spokenCharOffset = 0
+        activeSentenceOffset = 0
         generation++
         _playing.value = true
         engine { speakFrom(index) }
     }
 
-    private fun speakFrom(start: Int) {
+    private fun speakFrom(start: Int, charOffsetInFirst: Int = 0) {
         val e = tts ?: run {
             // No engine: do not leave the reader in a "playing" state.
             _playing.value = false
@@ -264,7 +281,7 @@ class ReaderTts(context: Context) {
         pending = 0
         consecutiveErrors = 0
         nextToQueue = start.coerceIn(0, queue.size)
-        val rejected = fillWindow(gen)
+        val rejected = fillWindow(gen, charOffsetInFirst)
         // Nothing was accepted: no callback will come, so the reader must be told right here.
         if (pending == 0 && nextToQueue >= queue.size) {
             _playing.value = false
@@ -274,17 +291,30 @@ class ReaderTts(context: Context) {
         }
     }
 
-    private fun fillWindow(gen: Int): Boolean {
+    private fun fillWindow(gen: Int, charOffsetInFirst: Int = 0): Boolean {
         val e = tts ?: return false
         val limit = TextToSpeech.getMaxSpeechInputLength()
         var queuedSentences = 0
         var rejected = false
+        var firstOffset = charOffsetInFirst
         while (nextToQueue < queue.size && queuedSentences < QUEUE_WINDOW) {
             val i = nextToQueue++
             val prepared = TtsRules.applyCompiled(queue[i], compiledRules)
-            if (prepared.skipped || prepared.text.isBlank()) continue
+            if (prepared.skipped || prepared.text.isBlank()) {
+                firstOffset = 0
+                continue
+            }
+            val effectiveText = if (firstOffset > 0 && firstOffset < prepared.text.length) {
+                val safeStart = snapToWordStart(prepared.text, firstOffset)
+                activeSentenceOffset = safeStart
+                firstOffset = 0
+                prepared.text.substring(safeStart)
+            } else {
+                firstOffset = 0
+                prepared.text
+            }
             var acceptedAny = false
-            chunks(prepared.text, limit).forEachIndexed { part, text ->
+            chunks(effectiveText, limit).forEachIndexed { part, text ->
                 if (e.speak(text, TextToSpeech.QUEUE_ADD, Bundle(), utteranceId(gen, i, part)) == TextToSpeech.SUCCESS) {
                     pending++
                     acceptedAny = true
@@ -297,12 +327,20 @@ class ReaderTts(context: Context) {
         return rejected
     }
 
+    internal fun snapToWordStart(text: String, offset: Int): Int {
+        var pos = offset.coerceIn(0, text.length)
+        while (pos > 0 && !text[pos - 1].isWhitespace()) pos--
+        return pos
+    }
+
     fun seekSentence(delta: Int) {
         if (voiceSample || queue.isEmpty()) return
         val next = (index + delta).coerceIn(queue.indices)
         if (next == index) return
         index = next
-        if (_playing.value) restartCurrent() else onSentence?.invoke(next)
+        spokenCharOffset = 0
+        activeSentenceOffset = 0
+        if (_playing.value) restartCurrent(fromWord = false) else onSentence?.invoke(next)
     }
 
     fun pause() {
@@ -317,14 +355,20 @@ class ReaderTts(context: Context) {
         if (queue.isEmpty()) return
         generation++
         _playing.value = true
-        engine { speakFrom(index) }
+        val resumeOffset = spokenCharOffset
+        engine { speakFrom(index, charOffsetInFirst = resumeOffset) }
     }
 
-    /** Re-applies speed/pitch/voice to the rest of the queue. */
-    fun restartCurrent() {
+    /** Re-applies speed/pitch/voice to the rest of the queue, resuming mid-sentence from the last spoken word. */
+    fun restartCurrent(fromWord: Boolean = true) {
         if (!_playing.value) return
         generation++
-        engine { speakFrom(index) }
+        val offset = if (fromWord) spokenCharOffset else 0
+        if (!fromWord) {
+            spokenCharOffset = 0
+            activeSentenceOffset = 0
+        }
+        engine { speakFrom(index, charOffsetInFirst = offset) }
     }
 
     fun stop() {
@@ -332,6 +376,8 @@ class ReaderTts(context: Context) {
         voiceSample = false
         pendingStart = null
         pending = 0
+        spokenCharOffset = 0
+        activeSentenceOffset = 0
         _playing.value = false
         queue = emptyList()
         tts?.stop()

@@ -49,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -138,12 +139,43 @@ fun SelectionAction.shortLabel(): Int = when (this) {
     SelectionAction.CUSTOM -> R.string.action_custom_short
 }
 
-/** Places the toolbar above the anchor, or below it when there is no room. */
-private class AboveAnchor(private val anchor: Rect, private val marginPx: Int) : PopupPositionProvider {
-    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
-        val x = (anchor.center.x - popupContentSize.width / 2f).toInt().coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0))
-        val above = anchor.top.toInt() - popupContentSize.height - marginPx
-        val y = if (above > marginPx * 4) above else (anchor.bottom.toInt() + marginPx * 3).coerceAtMost(windowSize.height - popupContentSize.height)
+/**
+ * Places the selection toolbar outside [anchor] so it never covers the highlighted text or
+ * Android's bottom selection handles: prefers above, falls back to below, and for very tall
+ * multi-line selections pins to whichever side of the screen has more room.
+ */
+private class AboveAnchor(
+    private val anchor: Rect,
+    private val aboveGapPx: Int,
+    private val belowGapPx: Int,
+    private val topSafePx: Int,
+    private val bottomSafePx: Int,
+    private val sidePadPx: Int,
+) : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ): IntOffset {
+        val maxX = (windowSize.width - popupContentSize.width - sidePadPx).coerceAtLeast(sidePadPx)
+        val x = (anchor.center.x - popupContentSize.width / 2f).toInt().coerceIn(sidePadPx.coerceAtMost(maxX), maxX)
+        val selTop = anchor.top.toInt().coerceIn(0, windowSize.height)
+        val selBottom = anchor.bottom.toInt().coerceIn(selTop, windowSize.height)
+        val maxY = (windowSize.height - popupContentSize.height - bottomSafePx).coerceAtLeast(0)
+        val minY = topSafePx.coerceAtMost(maxY)
+
+        val aboveY = selTop - popupContentSize.height - aboveGapPx
+        val belowY = selBottom + belowGapPx
+        val spaceAbove = (selTop - minY).coerceAtLeast(0)
+        val spaceBelow = (windowSize.height - bottomSafePx - selBottom).coerceAtLeast(0)
+
+        val y = when {
+            aboveY >= minY -> aboveY
+            belowY <= maxY -> belowY
+            spaceAbove >= spaceBelow -> minY
+            else -> maxY
+        }
         return IntOffset(x, y)
     }
 }
@@ -165,7 +197,19 @@ fun SelectionToolbar(
     onDismiss: () -> Unit,
     onOpenRadial: (() -> Unit)? = null,
 ) {
-    val provider = remember(anchor) { AboveAnchor(anchor, 12) }
+    val density = LocalDensity.current
+    val provider = remember(anchor, density) {
+        with(density) {
+            AboveAnchor(
+                anchor = anchor,
+                aboveGapPx = 16.dp.roundToPx(),
+                belowGapPx = 38.dp.roundToPx(),
+                topSafePx = 48.dp.roundToPx(),
+                bottomSafePx = 24.dp.roundToPx(),
+                sidePadPx = 8.dp.roundToPx(),
+            )
+        }
+    }
     val shape = MaterialTheme.shapes.extraLarge
     GlassPopupWindow(popupPositionProvider = provider, onDismissRequest = onDismiss, properties = PopupProperties(focusable = false)) {
         Surface(

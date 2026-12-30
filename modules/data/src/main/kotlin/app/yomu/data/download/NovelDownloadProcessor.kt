@@ -8,6 +8,9 @@ import app.yomu.data.catalog.ImageSniffer
 import app.yomu.domain.model.CatalogEntry
 import app.yomu.domain.model.ChapterInfo
 import app.yomu.source.await
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -16,6 +19,7 @@ import org.jsoup.nodes.Document
 import timber.log.Timber
 import java.io.File
 import java.io.OutputStream
+import java.security.MessageDigest
 
 /**
  * Validates, sanitizes, downloads embedded illustrations for offline novel chapters,
@@ -151,6 +155,7 @@ object NovelDownloadProcessor {
             builder.coverHref = builder.addResource("cover.$ext", coverMediaType, coverBytes)
         }
         var written = 0
+        val indexChapters = mutableListOf<Triple<String, ChapterInfo, Int>>()
         chapters.forEachIndexed { idx, chapter ->
             val path = chapter.localPath ?: return@forEachIndexed
             val base = File(path)
@@ -173,12 +178,51 @@ object NovelDownloadProcessor {
             }
             Xhtml.configure(doc)
             val body = doc.body().html()
-            val heading = "<h1>${Xhtml.escape(chapter.name)}</h1>\n$body"
-            builder.addChapter(chapter.name, heading, alreadyXhtml = true)
+            val firstHeading = doc.body().children().firstOrNull()
+                ?.takeIf { it.tagName() in setOf("h1", "h2", "h3") }
+                ?.text()?.trim()
+            val alreadyHasHeading = firstHeading != null && firstHeading.equals(chapter.name.trim(), ignoreCase = true)
+            val content = if (alreadyHasHeading) body else "<h1>${Xhtml.escape(chapter.name)}</h1>\n$body"
+            val href = builder.addChapter(chapter.name, content, alreadyXhtml = true)
+            indexChapters += Triple(href, chapter, idx)
             written++
         }
-        if (written > 0) builder.write(out)
+        if (written > 0) {
+            val indexJson = buildJsonObject {
+                put("version", 1)
+                put("sourceId", entry.sourceId)
+                put("entryUrl", entry.url)
+                put("title", entry.title)
+                put(
+                    "chapters",
+                    buildJsonArray {
+                        indexChapters.forEach { (href, ch, _) ->
+                            add(
+                                buildJsonObject {
+                                    put("href", href)
+                                    put("url", ch.url)
+                                    put("name", ch.name)
+                                    put("number", ch.number)
+                                },
+                            )
+                        }
+                    },
+                )
+            }.toString()
+            builder.addResource("yomu-index.json", "application/json", indexJson.toByteArray(Charsets.UTF_8))
+            builder.write(out)
+        }
         return written
+    }
+
+    /**
+     * Generates a collision-resistant chapter filename slug anchored on [chapterUrl] so inserting
+     * extra chapters into the middle of an online novel never swaps cached chapter files.
+     */
+    fun stableChapterSlug(chapterUrl: String, fallbackId: Long = 0L): String {
+        val key = chapterUrl.trim().ifEmpty { "id:$fallbackId" }
+        val hash = MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8))
+        return "ch_" + hash.take(8).joinToString("") { "%02x".format(it) }
     }
 
     private fun readBoundedImage(input: java.io.InputStream, maxBytes: Long): ByteArray? = input.use { stream ->

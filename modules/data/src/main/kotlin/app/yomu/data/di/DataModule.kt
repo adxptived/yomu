@@ -37,6 +37,7 @@ import app.yomu.data.source.audiobookshelf.AudiobookshelfSync
 import app.yomu.data.source.lnreader.LnDomBridge
 import app.yomu.data.source.lnreader.LnHttpBridge
 import app.yomu.data.source.lnreader.LnJsHost
+import app.yomu.data.source.lnreader.LnPageRenderer
 import app.yomu.data.source.lnreader.LnPluginManager
 import app.yomu.data.source.lnreader.QuickJsLnEvaluator
 import app.yomu.data.tracking.TrackerManager
@@ -127,16 +128,29 @@ val dataModule = module {
             baseClient = { clients.client },
             delayMsProvider = { delayMs.get() },
             concurrencyProvider = { concurrency.get() },
+            cfCookieReader = { url -> runCatching { android.webkit.CookieManager.getInstance().getCookie(url) }.getOrNull() },
         )
     }
     single {
         val context = androidContext()
         val bridge = get<LnHttpBridge>()
         val dom = get<LnDomBridge>()
+        val pageRenderer by lazy { LnPageRenderer(context) }
+        val libsScript by lazy {
+            runCatching { context.assets.open("lnreader-libs.js").bufferedReader().use { it.readText() } }.getOrDefault("")
+        }
         val hostScript by lazy {
             runCatching { context.assets.open("lnreader-host.js").bufferedReader().use { it.readText() } }.getOrDefault("")
         }
-        val evaluator by lazy { QuickJsLnEvaluator(bridge, dom) { hostScript } }
+        val evaluator by lazy {
+            QuickJsLnEvaluator(
+                bridge = bridge,
+                domBridge = dom,
+                webViewRenderer = { url, opts -> pageRenderer.render(url, opts) },
+                libsScriptProvider = { libsScript },
+                hostScriptProvider = { hostScript },
+            )
+        }
         LnJsHost(evaluate = { script, call, args, pluginSettings -> evaluator(script, call, args, pluginSettings) })
     }
     single { LnPluginManager(androidContext(), validator = { script -> get<LnJsHost>().validate(script) }, httpBridge = get()) }

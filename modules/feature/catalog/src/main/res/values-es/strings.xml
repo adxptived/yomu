@@ -309,7 +309,7 @@
     <string name="ext_none_installed">No hay extensiones instaladas</string>
     <string name="ext_none_installed_hint">Instala extensiones desde la pestaña «Disponibles» después de añadir un repositorio.</string>
     <string name="ext_no_repos">Aún no hay repositorios</string>
-    <string name="ext_no_repos_hint">Yomu instala extensiones de Mihon/Tachiyomi desde repositorios, igual que Mihon. Pega la dirección de un repositorio de confianza (por ejemplo, su index.min.json o página de GitHub), o abre un enlace «Añadir a Mihon/Tachiyomi» en el sitio del repositorio.</string>
+    <string name="ext_no_repos_hint">Elige un repositorio popular abajo o pega el enlace de un repositorio Mihon/Tachiyomi (index.min.json) o LNReader (plugins.min.json) de confianza.</string>
     <string name="ext_nothing_available">Nada que instalar para los idiomas elegidos</string>
     <string name="ext_no_results">No se encontró nada</string>
     <string name="ext_repo_warning">Las extensiones son código de terceros que se ejecuta dentro de la app con acceso a la red. Añade solo repositorios de confianza. Yomu no aloja ni revisa extensiones y no es responsable del contenido de los sitios que abren.</string>
@@ -318,10 +318,12 @@
     <string name="ext_rec_title">Repositorios populares</string>
     <string name="ext_rec_note">Repositorios de la comunidad, no afiliados con Yomu. Antes de añadirlos, Yomu muestra el nombre, el número de extensiones y la clave de firma; seguirás teniendo que confiar en las extensiones tras instalarlas.</string>
     <string name="ext_rec_keiyoushi">El principal repositorio de la comunidad: más de mil fuentes de manga en todos los idiomas</string>
+    <string name="ext_rec_lnreader">Repositorio comunitario de novelas: cientos de fuentes de novelas web en varios idiomas</string>
     <string name="ext_rec_yuzono">Keiyoushi más extensiones adicionales y corregidas, combinadas cada pocas horas</string>
     <string name="ext_rec_zosetsu">Fuentes adicionales que no están en Keiyoushi</string>
     <string name="ext_rec_kavita">Kavita: lee desde tu propio servidor Kavita</string>
     <string name="ext_rec_suwayomi">Suwayomi: lee desde tu propio servidor Suwayomi</string>
+    <string name="ext_quick_add_repo_title">Añadir repositorio %1$s</string>
     <string name="ext_remove_repo_text">Las extensiones instaladas desde él seguirán instaladas, pero no recibirán actualizaciones.</string>
     <string name="ext_repo_url">Dirección del repositorio</string>
     <string name="ext_repo_url_hint">https://…/index.min.json</string>
@@ -329,6 +331,17 @@
     <string name="ext_repo_check">Comprobar</string>
     <string name="ext_repo_checking">Cargando el repositorio…</string>
     <string name="ext_repo_found">%1$s: %2$s extensiones</string>
+    <plurals name="ext_repo_found_count">
+        <item quantity="one">%1$s: %2$d extensión</item>
+        <item quantity="other">%1$s: %2$d extensiones</item>
+    </plurals>
+    <string name="ext_repo_added_snackbar">%1$s añadido</string>
+    <string name="ext_repo_url_hint_ln">https://.../plugins.min.json</string>
+    <string name="ext_repo_url_help_ln">Enlace a plugins.min.json o a un repositorio de plugins LNReader</string>
+    <string name="ext_repo_url_hint_pack">https://.../catalog-pack.json</string>
+    <string name="ext_repo_url_help_pack">Enlace a catalog-pack.json con fuentes OPDS o RSS</string>
+    <string name="ext_repo_already_added">Este repositorio ya está añadido</string>
+    <string name="ext_repo_already_added_short">Ya añadido</string>
     <string name="ext_repo_found_nsfw">incluidas %1$s marcadas como 18+</string>
     <string name="ext_repo_key">Clave de firma %1$s…</string>
     <string name="ext_repo_no_key">El repositorio no publica una clave de firma: tendrás que confiar en cada extensión manualmente.</string>

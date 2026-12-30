@@ -26,7 +26,7 @@ typealias LnJsEvaluate = suspend (
  */
 class LnJsHost(
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val timeoutMs: Long = 10_000,
+    private val timeoutMs: Long = 30_000,
     private val maxConcurrency: Int = 2,
     private val evaluate: LnJsEvaluate,
 ) {

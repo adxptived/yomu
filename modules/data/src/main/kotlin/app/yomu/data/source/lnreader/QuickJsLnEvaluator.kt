@@ -1,34 +1,55 @@
 package app.yomu.data.source.lnreader
 
+import app.yomu.source.WebViewRequiredException
 import com.whl.quickjs.android.QuickJSLoader
 import com.whl.quickjs.wrapper.JSCallFunction
 import com.whl.quickjs.wrapper.QuickJSContext
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import java.net.URLDecoder
+import java.net.URLEncoder
+import java.nio.charset.Charset
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Native QuickJS adapter backed by `quickjs-android-wrapper` (`JS_ExecutePendingJob` enabled).
  * Loads native JNI lazily on execution/validation (so JVM unit tests never load native libs),
  * runs on [LnJsHost]'s single thread with memory/stack bounds, isolated capabilities
- * ([LnHttpBridge], [LnDomBridge]), CommonJS exports, plugin settings, and ES6 async Promises.
+ * ([LnHttpBridge], [LnDomBridge], optional [LnPageRenderer]), bundled MIT/BSD/ISC libraries
+ * (`lnreader-libs.js`), CommonJS exports, 3-namespace storage, and ES6 async Promises.
  */
 class QuickJsLnEvaluator(
     private val bridge: LnHttpBridge? = null,
     private val domBridge: LnDomBridge = LnDomBridge(),
+    private val webViewRenderer: (suspend (url: String, optionsJson: String) -> String)? = null,
+    private val libsScriptProvider: () -> String = { "" },
     private val hostScriptProvider: () -> String = { FALLBACK_HOST_SCRIPT },
 ) {
+    /** Storage mutation callback: (namespace: "db"|"state"|"web", op: "set"|"delete"|"clear", key, valueJson). */
+    typealias StorageMutator = (namespace: String, op: String, key: String, value: JsonElement?) -> Unit
+
     suspend operator fun invoke(
         script: String,
         call: String,
         args: List<String>,
         settings: Map<String, String> = emptyMap(),
+        stateStorage: Map<String, String> = emptyMap(),
+        webStorage: Map<String, String> = emptyMap(),
+        onStorageMutate: StorageMutator? = null,
     ): String {
         require(call.matches(Regex("[A-Za-z_$][A-Za-z0-9_$]*"))) { "Invalid JS function name" }
         ensureLoaded()
         val encodedArgs = JsonArray(args.map(::JsonPrimitive)).toString()
         val encodedSettings = JsonObject(settings.mapValues { JsonPrimitive(it.value) }).toString()
+        val encodedState = JsonObject(stateStorage.mapValues { parseOrString(it.value) }).toString()
+        val encodedWeb = JsonObject(webStorage.mapValues { parseOrString(it.value) }).toString()
+        val deferredWebViewException = AtomicReference<WebViewRequiredException?>(null)
 
         return QuickJSContext.create().use { ctx ->
             ctx.setMemoryLimit(MEMORY_LIMIT_BYTES)
@@ -45,7 +66,12 @@ class QuickJsLnEvaluator(
                     JSCallFunction { fnArgs ->
                         val url = fnArgs.getOrNull(0)?.toString().orEmpty()
                         val opts = fnArgs.getOrNull(1)?.toString().orEmpty()
-                        runBlocking { native.fetchText(url, opts) }
+                        try {
+                            runBlocking { native.fetchText(url, opts) }
+                        } catch (cf: WebViewRequiredException) {
+                            deferredWebViewException.set(cf)
+                            throw cf
+                        }
                     },
                 )
                 global.setProperty(
@@ -53,7 +79,27 @@ class QuickJsLnEvaluator(
                     JSCallFunction { fnArgs ->
                         val url = fnArgs.getOrNull(0)?.toString().orEmpty()
                         val opts = fnArgs.getOrNull(1)?.toString().orEmpty()
-                        runBlocking { native.fetchApi(url, opts) }
+                        try {
+                            runBlocking { native.fetchApi(url, opts) }
+                        } catch (cf: WebViewRequiredException) {
+                            deferredWebViewException.set(cf)
+                            throw cf
+                        }
+                    },
+                )
+            }
+            webViewRenderer?.let { renderer ->
+                global.setProperty(
+                    "__nativeFetchViaWebview",
+                    JSCallFunction { fnArgs ->
+                        val url = fnArgs.getOrNull(0)?.toString().orEmpty()
+                        val opts = fnArgs.getOrNull(1)?.toString().orEmpty()
+                        try {
+                            runBlocking { renderer(url, opts) }
+                        } catch (cf: WebViewRequiredException) {
+                            deferredWebViewException.set(cf)
+                            throw cf
+                        }
                     },
                 )
             }
@@ -63,31 +109,72 @@ class QuickJsLnEvaluator(
                     domBridge.handle(fnArgs.getOrNull(0)?.toString().orEmpty())
                 },
             )
+            global.setProperty(
+                "__nativeEncode",
+                JSCallFunction { fnArgs ->
+                    val text = fnArgs.getOrNull(0)?.toString().orEmpty()
+                    val charsetName = fnArgs.getOrNull(1)?.toString().orEmpty().ifBlank { "UTF-8" }
+                    encodeCharset(text, charsetName)
+                },
+            )
+            global.setProperty(
+                "__nativeDecode",
+                JSCallFunction { fnArgs ->
+                    val text = fnArgs.getOrNull(0)?.toString().orEmpty()
+                    val charsetName = fnArgs.getOrNull(1)?.toString().orEmpty().ifBlank { "UTF-8" }
+                    decodeCharset(text, charsetName)
+                },
+            )
+            if (onStorageMutate != null) {
+                global.setProperty(
+                    "__nativeStorageOp",
+                    JSCallFunction { fnArgs ->
+                        val raw = fnArgs.getOrNull(0)?.toString().orEmpty()
+                        runCatching {
+                            val obj = json.parseToJsonElement(raw) as? JsonObject ?: return@runCatching
+                            val ns = obj["ns"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                            val op = obj["op"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                            val key = obj["key"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                            onStorageMutate(ns, op, key, obj["value"])
+                        }
+                        "ok"
+                    },
+                )
+            }
 
+            val libs = libsScriptProvider()
+            if (libs.isNotBlank()) ctx.evaluate(libs, "lnreader-libs.js")
             val host = hostScriptProvider()
             if (host.isNotBlank()) ctx.evaluate(host, "lnreader-host.js")
             ctx.evaluate(script, "plugin.js")
 
             ctx.evaluate(
-                "__yomu_invoke(${JsonPrimitive(call)}, ${JsonPrimitive(encodedArgs)}, ${JsonPrimitive(encodedSettings)});",
+                "__yomu_invoke(${JsonPrimitive(call)}, ${JsonPrimitive(encodedArgs)}, ${JsonPrimitive(encodedSettings)}, ${JsonPrimitive(encodedState)}, ${JsonPrimitive(encodedWeb)});",
                 "invoke.js",
             )
             var ticks = 0
             while (ctx.evaluate("globalThis.__yomu_done === true ? '1' : '0'", "poll.js")?.toString() != "1") {
                 if (++ticks >= MAX_MICROTASK_TICKS) {
+                    deferredWebViewException.get()?.let { throw it }
                     error("LN plugin promise did not settle for $call")
                 }
             }
+            deferredWebViewException.get()?.let { throw it }
             val jsError = global.getProperty("__yomu_error") as? String
             if (!jsError.isNullOrBlank()) error(jsError)
             (global.getProperty("__yomu_result") as? String) ?: "null"
         }
     }
 
-    private companion object {
-        const val MAX_MICROTASK_TICKS = 2048
-        const val MEMORY_LIMIT_BYTES = 32 * 1024 * 1024
-        const val STACK_LIMIT_BYTES = 1 * 1024 * 1024
+    private fun parseOrString(raw: String): JsonElement =
+        runCatching { json.parseToJsonElement(raw) }.getOrElse { JsonPrimitive(raw) }
+
+    companion object {
+        private const val MAX_MICROTASK_TICKS = 4096
+        private const val MEMORY_LIMIT_BYTES = 64 * 1024 * 1024
+        private const val STACK_LIMIT_BYTES = 2 * 1024 * 1024
+        private val json = Json { ignoreUnknownKeys = true }
+
         @Volatile
         private var loaded = false
 
@@ -97,6 +184,16 @@ class QuickJsLnEvaluator(
                 QuickJSLoader.init()
                 loaded = true
             }
+        }
+
+        internal fun encodeCharset(text: String, charsetName: String): String {
+            val cs = runCatching { Charset.forName(charsetName) }.getOrDefault(Charsets.UTF_8)
+            return URLEncoder.encode(text, cs.name()).replace("+", "%20")
+        }
+
+        internal fun decodeCharset(text: String, charsetName: String): String {
+            val cs = runCatching { Charset.forName(charsetName) }.getOrDefault(Charsets.UTF_8)
+            return runCatching { URLDecoder.decode(text, cs.name()) }.getOrDefault(text)
         }
 
         const val FALLBACK_HOST_SCRIPT = """

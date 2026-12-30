@@ -627,4 +627,27 @@
     <string name="rs_pdf_export_epub_sum">Guardar este PDF como un libro EPUB adaptable sin páginas fijas</string>
     <string name="rs_pdf_export_epub_done">Guardado como EPUB</string>
     <string name="rs_pdf_export_epub_scanned">Este PDF no tiene capa de texto extraíble (páginas escaneadas)</string>
+    <string name="eye_reminder_title">Descansa la vista</string>
+    <string name="eye_reminder_body">Llevas leyendo %1$d min. Mira a lo lejos durante 20 segundos.</string>
+    <string name="eye_reminder_rested">Listo</string>
+    <string name="eye_reminder_snooze">5 min</string>
+    <string name="chapter_jump_title">¿Saltar de capítulo?</string>
+    <string name="chapter_jump_body">¿Abrir «%1$s» sin cambiar tu progreso guardado o mover tu progreso de lectura allí?</string>
+    <string name="chapter_jump_peek">Echar un vistazo</string>
+    <string name="chapter_jump_move">Mover progreso</string>
+    <string name="chapter_jump_dont_ask">No volver a preguntar</string>
+    <string name="reader_peeking_banner">Vistazo · progreso en pausa</string>
+    <string name="reader_peeking_return">Volver</string>
+    <string name="rs_custom_css">CSS personalizado</string>
+    <string name="rs_custom_css_summary">Añadir reglas de estilo extra a libros y novelas web</string>
+    <string name="rs_confirm_chapter_jump">Confirmar salto lejano de capítulo</string>
+    <string name="rs_confirm_chapter_jump_summary">Ofrecer ver sin sobrescribir el progreso al saltar varios capítulos</string>
+    <string name="rs_eye_reminder">Recordatorio de descanso visual</string>
+    <string name="rs_eye_reminder_summary">Recordar hacer una breve pausa durante sesiones largas</string>
+    <string name="rs_eye_reminder_off">Desactivado</string>
+    <string name="rs_eye_reminder_minutes">%1$d min</string>
+    <string name="tts_pick_sentence">Empezar desde frase</string>
+    <string name="reader_pick_tts_hint">Toca una frase para iniciar la lectura en voz alta</string>
+    <string name="reader_pick_highlight">Resaltado con un toque</string>
+    <string name="reader_pick_highlight_hint">Toca frases para resaltarlas</string>
 </resources>

@@ -1,0 +1,14 @@
+{
+  "name": "yomu-lnreader-libs",
+  "private": true,
+  "description": "Permissively-licensed (MIT/BSD/ISC) runtime libraries bundled for LNReader v3 plugins in Yomu.",
+  "scripts": {
+    "build": "bun build entry.mjs --outfile=../../modules/data/src/main/assets/lnreader-libs.js --target=browser --format=iife --minify"
+  },
+  "dependencies": {
+    "@noble/ciphers": "^1.3.0",
+    "cheerio": "1.0.0-rc.12",
+    "dayjs": "^1.11.13",
+    "htmlparser2": "^9.1.0"
+  }
+}

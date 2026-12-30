@@ -7,4 +7,7 @@ dependencies {
     implementation(project(":feature:dictionary"))
     implementation(project(":feature:translator"))
     implementation(libs.telephoto.zoomable.coil)
+    testImplementation(libs.junit4)
+    testRuntimeOnly(libs.junit.vintage)
+    testRuntimeOnly(libs.junit.platform.launcher)
 }

@@ -306,12 +306,27 @@ fun ExtensionsScreen(
             onRepoConsumed()
         }
     }
+    fun providerDisplayName(url: String): String =
+        repoDisplayName(
+            url = url,
+            customName = stores.firstOrNull { it.url == url }?.name?.takeIf { it.isNotBlank() }
+                ?: packRepos.firstOrNull { it.url == url }?.name?.takeIf { it.isNotBlank() },
+        )
+    val repoAddedTemplate = stringResource(R.string.ext_repo_added_snackbar)
+    val browseActionLabel = stringResource(R.string.ext_available_tab)
     LaunchedEffect(connected) {
         connected?.let { url ->
             viewModel.connected.value = null
             viewModel.repositoryDraft.value = ""
             addingRepo = false
-            browse(url)
+            val result = snackbar.showSnackbar(
+                message = String.format(repoAddedTemplate, providerDisplayName(url)),
+                actionLabel = browseActionLabel,
+                withDismissAction = true,
+            )
+            if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) {
+                browse(url)
+            }
         }
     }
     var handled by rememberSaveable { mutableStateOf(false) }
@@ -345,6 +360,26 @@ fun ExtensionsScreen(
         addingRepo = true
         novelRepo = true
         selectedTab = 2
+    }
+    fun openRepoForPreview(url: String, kind: RepoLinkKind) {
+        if (inlineTop != null) {
+            ExtensionRepoHandoff.set(url, kind)
+            onRepositories()
+        } else {
+            val isPack = kind == RepoLinkKind.CATALOG_PACK
+            val isLn = kind == RepoLinkKind.LNREADER
+            selectedTab = 2
+            addingRepo = true
+            novelRepo = isLn
+            packRepo = isPack
+            viewModel.repositoryDraft.value = url
+            uiScope.launch { reposListState.scrollToItem(0) }
+            when {
+                isPack -> viewModel.previewCatalogPack(url)
+                isLn -> viewModel.previewLnRepository(url)
+                else -> viewModel.previewStore(url)
+            }
+        }
     }
     val ordered = preferences?.appearance(tab) ?: app.yomu.core.datastore.SourceAppearance()
     val installed = if (ordered.descending) installations.asReversed() else installations
@@ -414,6 +449,7 @@ fun ExtensionsScreen(
                 GlassTopBarBackground(topBarBackdrop) {
                     Column {
                         if (inlineTop != null && tab == 1) {
+                            val detectedTopRepo = remember(query) { SourceConnectionFlow.detectRepoLink(query) }
                             val address = query.trim().takeIf { it.startsWith("https://", true) || it.startsWith("http://", true) }
                             Row(
                                 Modifier.fillMaxWidth().padding(top = inlineTop, start = Dimens.l, end = Dimens.l),
@@ -423,22 +459,41 @@ fun ExtensionsScreen(
                                 app.yomu.core.ui.components.SearchField(
                                     query, { searchState.value = it }, stringResource(R.string.workspace_name_link),
                                     Modifier.weight(1f),
-                                    onSearch = { if (address != null) onImport(address) },
+                                    onSearch = {
+                                        when {
+                                            detectedTopRepo != null -> {
+                                                searchState.value = ""
+                                                openRepoForPreview(detectedTopRepo.url, detectedTopRepo.kind)
+                                            }
+                                            address != null -> onImport(address)
+                                        }
+                                    },
                                     trailing = {
                                         androidx.compose.material3.IconButton(onClick = { filterOpen = true }) {
                                             Icon(ActionIcons.Adjust, stringResource(R.string.ext_filters))
                                         }
                                     },
                                 )
-                                GlassButton(onClick = { onImport(address.orEmpty()) }) {
+                                GlassButton(onClick = {
+                                    if (detectedTopRepo != null) {
+                                        searchState.value = ""
+                                        openRepoForPreview(detectedTopRepo.url, detectedTopRepo.kind)
+                                    } else {
+                                        onImport(address.orEmpty())
+                                    }
+                                }) {
                                     Text(stringResource(R.string.workspace_import))
                                 }
                             }
                             Row(Modifier.fillMaxWidth().padding(horizontal = Dimens.s),
                                 horizontalArrangement = Arrangement.SpaceBetween) {
                                 YomuTextButton(onClick = onRepositories, modifier = Modifier.weight(1f, fill = false)) {
-                                    Text(provider?.let { android.net.Uri.parse(it).host } ?: stringResource(R.string.ext_repos_tab),
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        provider?.let { stringResource(R.string.ext_repos_tab) + " · " + providerDisplayName(it) }
+                                            ?: stringResource(R.string.ext_repos_tab),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
                                 YomuTextButton(onClick = onGuide) { Text(stringResource(R.string.sources_guide_title)) }
                             }
@@ -590,11 +645,48 @@ fun ExtensionsScreen(
                             }
                         }
 
-                        1 -> LazyColumn(
+                        1 -> {
+                            val detectedQueryRepo = remember(query) { SourceConnectionFlow.detectRepoLink(query) }
+                            LaunchedEffect(detectedQueryRepo?.url) {
+                                if (detectedQueryRepo != null) availableState.scrollToItem(0)
+                            }
+                            LazyColumn(
                             state = availableState,
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(Dimens.xl)),
                         ) {
+                            if (detectedQueryRepo != null) {
+                                item(key = "detected-repo-link") {
+                                    val kindLabel = when (detectedQueryRepo.kind) {
+                                        RepoLinkKind.LNREADER -> "LNReader"
+                                        RepoLinkKind.TACHIYOMI -> "APK"
+                                        RepoLinkKind.CATALOG_PACK -> stringResource(R.string.ext_repo_tab_pack)
+                                    }
+                                    YomuCard(
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s),
+                                    ) {
+                                        YomuListItem(
+                                            leadingContent = { Icon(Icons.Outlined.Storage, null, tint = MaterialTheme.colorScheme.primary) },
+                                            headlineContent = { Text(stringResource(R.string.ext_quick_add_repo_title, kindLabel)) },
+                                            supportingContent = {
+                                                Text(
+                                                    detectedQueryRepo.url,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                )
+                                            },
+                                            trailingContent = {
+                                                YomuSecondaryButton(onClick = {
+                                                    searchState.value = ""
+                                                    openRepoForPreview(detectedQueryRepo.url, detectedQueryRepo.kind)
+                                                }) { Text(stringResource(CoreR.string.add)) }
+                                            },
+                                        )
+                                    }
+                                }
+                            }
                             if (inlineTop == null) item(key = "available-scope-filter") {
                                 ExtensionScopeFilterBar(
                                     selected = scopeFilter,
@@ -609,7 +701,7 @@ fun ExtensionsScreen(
                                     scopeFilter != ExtensionScopeFilter.ALL, languages != ExtensionsViewModel.defaultLanguages()).count { it }
                                 YomuTextButton(onClick = { filterOpen = true }, modifier = Modifier.padding(horizontal = Dimens.m)) {
                                     Text(stringResource(R.string.ext_filters) + " · " + count)
-                                    provider?.let { Text(" · " + android.net.Uri.parse(it).host.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                    provider?.let { Text(" · " + providerDisplayName(it), maxLines = 1, overflow = TextOverflow.Ellipsis) }
                                 }
                             }
                             if ((scopeFilter == ExtensionScopeFilter.ALL || scopeFilter == ExtensionScopeFilter.BOOKS_AUDIO) && filteredPacks.isNotEmpty()) {
@@ -650,6 +742,40 @@ fun ExtensionsScreen(
                                                 onAction = { if (inlineTop != null) onRepositories() else selectedTab = 2 },
                                             )
                                         }
+                                        val emptySuggested = RECOMMENDED_STORES.filter { rec ->
+                                            val inScope = when (rec.kind) {
+                                                RecommendedStoreKind.APK -> scopeFilter in listOf(ExtensionScopeFilter.ALL, ExtensionScopeFilter.MANGA)
+                                                RecommendedStoreKind.LNREADER -> scopeFilter in listOf(ExtensionScopeFilter.ALL, ExtensionScopeFilter.NOVELS)
+                                            }
+                                            val alreadyAdded = when (rec.kind) {
+                                                RecommendedStoreKind.APK -> stores.any { rec.matches(it.url) }
+                                                RecommendedStoreKind.LNREADER -> lnRepos.any { rec.matches(it) }
+                                            }
+                                            inScope && !alreadyAdded
+                                        }
+                                        if (emptySuggested.isNotEmpty()) {
+                                            item(key = "empty-rec-h") { SectionHeader(stringResource(R.string.ext_rec_title)) }
+                                            items(emptySuggested, key = { "empty-rec-" + it.url }) { rec ->
+                                                YomuListItem(
+                                                    leadingContent = { Icon(Icons.Outlined.Storage, null, tint = MaterialTheme.colorScheme.primary) },
+                                                    headlineContent = { Text(rec.name) },
+                                                    supportingContent = { Text(stringResource(rec.description), style = MaterialTheme.typography.bodySmall) },
+                                                    trailingContent = {
+                                                        YomuSecondaryButton(onClick = {
+                                                            openRepoForPreview(rec.url, rec.repoLinkKind())
+                                                        }) { Text(stringResource(CoreR.string.add)) }
+                                                    },
+                                                )
+                                            }
+                                            item(key = "empty-rec-note") {
+                                                Text(
+                                                    stringResource(R.string.ext_rec_note),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s),
+                                                )
+                                            }
+                                        }
                                     }
                                 } else if (availableVisible.isEmpty() && filteredPacks.isEmpty() && !refreshing) {
                                     item(key = "avail-empty") {
@@ -676,6 +802,7 @@ fun ExtensionsScreen(
                                     }
                                 }
                             }
+                        }
                         }
 
                         else -> {
@@ -742,7 +869,7 @@ fun ExtensionsScreen(
                                     if (ordered.grouped) item(key = "ln-h") { SectionHeader(stringResource(R.string.ext_repo_section_ln)) }
                                     items(novels, key = { "js-$it" }, contentType = { "novel-store" }) { url ->
                                         YomuListItem(
-                                            headlineContent = { Text(android.net.Uri.parse(url).host.orEmpty()) },
+                                            headlineContent = { Text(repoDisplayName(url)) },
                                             supportingContent = {
                                                 val status = lnStatus[url]
                                                 RepositoryStatus("LNReader", url in pausedLn, status?.count, status?.syncedAt, status?.failed == true)
@@ -769,11 +896,19 @@ fun ExtensionsScreen(
                                         }
                                     }
                                 }
-                                val suggested = if (addingRepo || scopeFilter !in listOf(ExtensionScopeFilter.ALL, ExtensionScopeFilter.MANGA)) {
+                                val suggested = if (addingRepo) {
                                     emptyList()
                                 } else RECOMMENDED_STORES.filter { rec ->
-                                    (rec.name.contains(query.trim(), true) || rec.url.contains(query.trim(), true)) &&
-                                        stores.none { rec.matches(it.url) }
+                                    val inScope = when (rec.kind) {
+                                        RecommendedStoreKind.APK -> scopeFilter in listOf(ExtensionScopeFilter.ALL, ExtensionScopeFilter.MANGA)
+                                        RecommendedStoreKind.LNREADER -> scopeFilter in listOf(ExtensionScopeFilter.ALL, ExtensionScopeFilter.NOVELS)
+                                    }
+                                    val alreadyAdded = when (rec.kind) {
+                                        RecommendedStoreKind.APK -> stores.any { rec.matches(it.url) }
+                                        RecommendedStoreKind.LNREADER -> lnRepos.any { rec.matches(it) }
+                                    }
+                                    inScope && !alreadyAdded &&
+                                        (rec.name.contains(query.trim(), true) || rec.url.contains(query.trim(), true))
                                 }
                                 if (suggested.isEmpty() && query.isNotBlank() && manga.isEmpty() &&
                                     novels.isEmpty() && packs.isEmpty() && !addingRepo
@@ -795,12 +930,13 @@ fun ExtensionsScreen(
                                             supportingContent = { Text(stringResource(rec.description), style = MaterialTheme.typography.bodySmall) },
                                             trailingContent = {
                                                 YomuSecondaryButton(onClick = {
+                                                    val isLn = rec.kind == RecommendedStoreKind.LNREADER
                                                     addingRepo = true
-                                                    novelRepo = false
+                                                    novelRepo = isLn
                                                     packRepo = false
                                                     uiScope.launch { reposListState.scrollToItem(0) }
                                                     viewModel.repositoryDraft.value = rec.url
-                                                    viewModel.previewStore(rec.url)
+                                                    if (isLn) viewModel.previewLnRepository(rec.url) else viewModel.previewStore(rec.url)
                                                 }) { Text(stringResource(CoreR.string.add)) }
                                             },
                                         )
@@ -1261,7 +1397,7 @@ private fun LazyListScope.lnInstalledTabSection(
                         val meta = listOfNotNull(
                             plugin.manifest.language.takeIf { view.language && it.isNotBlank() }?.let { if (view.expanded) langLabel(it) else it.uppercase() },
                             plugin.manifest.site.takeIf { view.expanded && it.isNotBlank() },
-                            android.net.Uri.parse(plugin.manifest.repoUrl).host?.takeIf { view.repository },
+                            repoDisplayName(plugin.manifest.repoUrl).takeIf { view.repository },
                         ).joinToString(" · ")
                         if (meta.isNotEmpty()) {
                             Text(meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1327,7 +1463,7 @@ private fun LazyListScope.lnAvailableTabSection(
                         val meta = listOfNotNull(
                             manifest.language.takeIf { view.language && it.isNotBlank() }?.let { if (view.expanded) langLabel(it) else it.uppercase() },
                             manifest.site.takeIf { view.expanded && it.isNotBlank() },
-                            android.net.Uri.parse(manifest.repoUrl).host?.takeIf { view.repository },
+                            repoDisplayName(manifest.repoUrl).takeIf { view.repository },
                         ).joinToString(" · ")
                         if (meta.isNotEmpty()) {
                             Text(meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1859,6 +1995,8 @@ private fun AddStoreCard(
     val ready = (preview as? StorePreview.Ready)?.takeIf { !novel && !pack && it.input == text.trim() }
     val ln = lnPreview?.takeIf { novel && !pack && it.url == text.trim() }
     val packState = packPreview?.takeIf { pack && it.url == text.trim() }
+    val alreadySaved = (ln is LnRepoPreview.Ready && ln.url in saved) ||
+        (packState is CatalogPackPreview.Ready && packState.pack.url in savedPacks)
     val accepted = ready != null ||
         (ln is LnRepoPreview.Ready && ln.plugins.isNotEmpty() && text.trim() !in saved) ||
         (packState is CatalogPackPreview.Ready && packState.pack.entries.isNotEmpty() && packState.pack.url !in savedPacks)
@@ -1896,17 +2034,48 @@ private fun AddStoreCard(
                 },
                 contentPadding = PaddingValues(0.dp),
             )
-            if (novel) Text(
-                stringResource(R.string.ln_section_security),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
             if (!sharedField) GlassTextField(
                 value = text,
-                onValueChange = onEdit,
+                onValueChange = { next ->
+                    val link = SourceConnectionFlow.detectRepoLink(next)
+                    val trimmedNext = next.trim()
+                    if (link != null && trimmedNext != text.trim()) {
+                        val nextNovel = link.kind == RepoLinkKind.LNREADER
+                        val nextPack = link.kind == RepoLinkKind.CATALOG_PACK
+                        val modeChanged = nextNovel != novel || nextPack != pack
+                        if (modeChanged) onMode(nextNovel, nextPack)
+                        val isPaste = next.length - text.length > 1
+                        onEdit(if (isPaste) link.url else next)
+                        if (isPaste || modeChanged) {
+                            onCheck(link.url, nextNovel, nextPack)
+                        }
+                    } else {
+                        onEdit(next)
+                    }
+                },
                 label = { Text(stringResource(R.string.ext_repo_url)) },
-                placeholder = { Text(stringResource(R.string.ext_repo_url_hint)) },
-                supportingText = { Text(stringResource(R.string.ext_repo_url_help)) },
+                placeholder = {
+                    Text(
+                        stringResource(
+                            when {
+                                pack -> R.string.ext_repo_url_hint_pack
+                                novel -> R.string.ext_repo_url_hint_ln
+                                else -> R.string.ext_repo_url_hint
+                            },
+                        ),
+                    )
+                },
+                supportingText = {
+                    Text(
+                        stringResource(
+                            when {
+                                pack -> R.string.ext_repo_url_help_pack
+                                novel -> R.string.ext_repo_url_help_ln
+                                else -> R.string.ext_repo_url_help
+                            },
+                        ),
+                    )
+                },
                 isError = (preview is StorePreview.Failed && preview.input == text.trim()) ||
                     packState is CatalogPackPreview.Failed,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
@@ -1939,19 +2108,57 @@ private fun AddStoreCard(
                 modifier = Modifier.fillMaxWidth(),
             )
             when {
-                packState is CatalogPackPreview.Ready -> {
-                    Text(
-                        "${packState.pack.name} · " + pluralStringResource(
-                            R.plurals.ext_pack_entry_count,
-                            packState.pack.entries.size,
-                            packState.pack.entries.size,
-                        ),
-                    )
+                packState is CatalogPackPreview.Ready -> Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Row(Modifier.fillMaxWidth().padding(Dimens.m), horizontalArrangement = Arrangement.spacedBy(Dimens.m)) {
+                        Icon(Icons.Outlined.VerifiedUser, null)
+                        Column(verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+                            Text(
+                                "${packState.pack.name} · " + pluralStringResource(
+                                    R.plurals.ext_pack_entry_count,
+                                    packState.pack.entries.size,
+                                    packState.pack.entries.size,
+                                ),
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            if (packState.pack.url in savedPacks) {
+                                Text(
+                                    stringResource(R.string.ext_repo_already_added),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
+                    }
                 }
                 packState is CatalogPackPreview.Failed -> Text(packState.message, color = MaterialTheme.colorScheme.error)
-                ln is LnRepoPreview.Ready -> {
-                    Text(pluralStringResource(R.plurals.ln_repo_count, ln.plugins.size, ln.plugins.size))
-                    if (ln.url in saved) Text(stringResource(R.string.ln_repo_saved_title))
+                ln is LnRepoPreview.Ready -> Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Row(Modifier.fillMaxWidth().padding(Dimens.m), horizontalArrangement = Arrangement.spacedBy(Dimens.m)) {
+                        Icon(Icons.Outlined.VerifiedUser, null)
+                        Column(verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+                            Text(
+                                repoDisplayName(ln.url) + " · " + pluralStringResource(R.plurals.ln_repo_count, ln.plugins.size, ln.plugins.size),
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            if (ln.url in saved) {
+                                Text(
+                                    stringResource(R.string.ext_repo_already_added),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            } else {
+                                Text(
+                                    stringResource(R.string.ln_section_security),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
+                    }
                 }
                 ln is LnRepoPreview.Failed -> Text(ln.message, color = MaterialTheme.colorScheme.error)
                 packState is CatalogPackPreview.Loading || ln is LnRepoPreview.Loading || (preview is StorePreview.Loading && preview.input == text.trim()) -> Row(
@@ -1970,7 +2177,7 @@ private fun AddStoreCard(
                         Icon(Icons.Outlined.VerifiedUser, null)
                         Column(verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
                             Text(
-                                stringResource(R.string.ext_repo_found, ready.info.name, ready.count.toString()),
+                                pluralStringResource(R.plurals.ext_repo_found_count, ready.count, ready.info.name, ready.count),
                                 style = MaterialTheme.typography.titleSmall,
                             )
                             if (ready.nsfwCount > 0) {
@@ -1999,19 +2206,36 @@ private fun AddStoreCard(
                 )
                 else -> Unit
             }
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(Dimens.s, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (!sharedField && (text.isNotEmpty() || preview != null)) {
-                    YomuSecondaryButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) }
-                }
+            val primaryAction: @Composable () -> Unit = {
                 GlassButton(
                     accent = true, onClick = { submit() }, enabled = accepted || canCheck,
-                    modifier = if (sharedField) Modifier.weight(1f) else Modifier,
+                    modifier = if (sharedField) Modifier.fillMaxWidth() else Modifier,
                 ) {
-                    Text(stringResource(if (accepted) R.string.ext_add_repo else R.string.ext_repo_check))
+                    Text(
+                        stringResource(
+                            when {
+                                accepted -> R.string.ext_add_repo
+                                alreadySaved -> R.string.ext_repo_already_added_short
+                                else -> R.string.ext_repo_check
+                            },
+                        ),
+                    )
+                }
+            }
+            if (!sharedField && (text.isNotEmpty() || preview != null)) {
+                app.yomu.core.ui.components.GlassActionRow(
+                    secondary = {
+                        YomuSecondaryButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) }
+                    },
+                    primary = primaryAction,
+                )
+            } else {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.s, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    primaryAction()
                 }
             }
         }

@@ -44,7 +44,8 @@ interface CatalogueSource : Source {
     }
 
     @Suppress("DEPRECATION")
-    override suspend fun getPageList(chapter: SChapter): List<Page> = fetchPageList(chapter).awaitSingle()
+    override suspend fun getPageList(chapter: SChapter): List<Page> =
+        if (isNovelSource) listOf(Page(0, chapter.url)) else fetchPageList(chapter).awaitSingle()
 
     /**
      * Returns an observable containing a page with a list of manga.

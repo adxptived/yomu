@@ -32,6 +32,18 @@ interface Source {
     val supportsLatest: Boolean
 
     /**
+     * True for novel APK extensions (Tsundoku / Tachiyomi novel extensions).
+     */
+    val isNovelSource: Boolean
+        get() = false
+
+    /**
+     * Fetches the HTML/text content of a novel chapter page.
+     */
+    suspend fun fetchPageText(page: Page): String =
+        throw UnsupportedOperationException("Source $name does not provide text chapters")
+
+    /**
      * Returns the list of filters for the source.
      */
     fun getFilterList(): FilterList = FilterList()

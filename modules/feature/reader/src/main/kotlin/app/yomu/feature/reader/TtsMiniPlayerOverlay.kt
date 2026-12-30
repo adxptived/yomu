@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.UnfoldLess
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -81,6 +82,7 @@ fun TtsMiniPlayerOverlay(
     sleepRemainingMs: Long? = null,
     onSleepAddFive: (() -> Unit)? = null,
     onSleepOff: (() -> Unit)? = null,
+    onPickSentence: (() -> Unit)? = null,
 ) {
     val reduce = LocalReduceMotion.current
     val haptic = rememberHaptic()
@@ -246,6 +248,11 @@ fun TtsMiniPlayerOverlay(
                             formatted = stringResource(R.string.tts_sentence_progress, progress.first, progress.second),
                             style = MaterialTheme.typography.labelMedium,
                         )
+                    }
+                }
+                if (onPickSentence != null) {
+                    GlassIconButton(onClick = onPickSentence) {
+                        Icon(Icons.Default.TouchApp, stringResource(R.string.tts_pick_sentence))
                     }
                 }
                 GlassIconButton(onClick = onSettings) { Icon(Icons.Default.Headphones, stringResource(R.string.reader_tts)) }

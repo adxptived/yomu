@@ -108,6 +108,15 @@ data class EpubBlock(val i: Int, val start: Int, val end: Int, val text: String,
 data class EpubSentence(val start: Int, val end: Int, val text: String)
 
 @Serializable
+data class EpubSentencePick(
+    val mode: String = "",
+    val chapter: Int = -1,
+    val start: Int = 0,
+    val end: Int = 0,
+    val text: String = "",
+)
+
+@Serializable
 private data class TapRect(val id: Long = 0, val left: Float = 0f, val top: Float = 0f, val right: Float = 0f, val bottom: Float = 0f)
 
 @Serializable
@@ -128,6 +137,8 @@ interface EpubListener {
     fun onEdgeReached(forward: Boolean) {}
     fun onChapterPull(forward: Boolean?, progress: Float) {}
     fun onChapterPullCommit(forward: Boolean) {}
+    fun onSentencePick(pick: EpubSentencePick) {}
+    fun onPinchFontScale(ratio: Float) {}
 }
 
 /** Where to position the chapter after it is loaded. */
@@ -595,6 +606,8 @@ class EpubController(
     fun commitTranslations() = js("yomu.commitTranslations()")
     fun removeTranslations() = js("yomu.removeTranslations()")
     fun scrollStep(px: Int) = js("yomu.scrollStep($px)")
+    fun setPickMode(mode: String) = js("yomu.setPickMode(${JsonPrimitive(mode)})")
+    fun setAutoScroll(pxPerSec: Float) = js("yomu.setAutoScroll($pxPerSec)")
 
     suspend fun blocks(from: Int? = null): List<EpubBlock> =
         eval("yomu.blocks(${from ?: "null"})")?.let { runCatching { json.decodeFromString<List<EpubBlock>>(it) }.getOrNull() }.orEmpty()
@@ -1060,7 +1073,22 @@ class EpubController(
             }
             val el = doc.getElementById(id) ?: return ""
             val holder = if (el.tagName() == "a") el.closest("li,p,aside,div,dd") ?: el.parent() ?: el else el
-            return holder.html()
+            return stripFootnoteBacklinks(holder.clone())
+        }
+
+        private fun stripFootnoteBacklinks(el: org.jsoup.nodes.Element): String {
+            el.select("a[href]").forEach { link ->
+                val text = link.text().trim().lowercase()
+                val role = (link.attr("epub:type") + " " + link.attr("role")).lowercase()
+                if (
+                    role.contains("backlink") ||
+                    text in setOf("↩", "↩︎", "↑", "⤴", "back", "[back]", "return", "назад", "[назад]") ||
+                    text.startsWith("↩")
+                ) {
+                    link.remove()
+                }
+            }
+            return el.html().trim()
         }
 
         @JavascriptInterface
@@ -1081,6 +1109,18 @@ class EpubController(
             if (direction == "next" || direction == "prev") {
                 listener?.onChapterPullCommit(direction == "next")
             }
+        }
+
+        @JavascriptInterface
+        fun onSentencePick(payload: String) = ui {
+            runCatching { json.decodeFromString<EpubSentencePick>(payload) }
+                .getOrNull()
+                ?.let { listener?.onSentencePick(it) }
+        }
+
+        @JavascriptInterface
+        fun onPinchFontScale(ratio: Float) = ui {
+            if (ratio.isFinite() && ratio > 0f) listener?.onPinchFontScale(ratio)
         }
 
         /** A strip neighbour that cannot be inlined (fixed layout, image-only): open it as its own page. */

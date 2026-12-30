@@ -1,6 +1,7 @@
 package app.yomu.data.source.lnreader
 
 import app.yomu.data.importing.readBounded
+import app.yomu.source.WebViewRequiredException
 import app.yomu.source.await
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,6 +39,7 @@ class LnHttpBridge(
     private val concurrencyProvider: () -> Int = { DEFAULT_CONCURRENCY },
     private val cookieJar: CookieJar = IsolatedInMemoryCookieJar(),
     private val maxResponseBytes: Long = MAX_RESPONSE_BYTES,
+    private val cfCookieReader: ((String) -> String?)? = null,
 ) {
     constructor(client: OkHttpClient, delayMs: Long = DEFAULT_DELAY_MS) : this(
         baseClient = { client },
@@ -61,17 +63,25 @@ class LnHttpBridge(
 
     suspend fun fetchText(url: String, optionsJson: String? = null): String {
         val result = executeValidated(url, optionsJson)
+        if (isCloudflareChallenge(result)) throw WebViewRequiredException(result.finalUrl)
         if (!result.ok) throw IOException("LN request failed: ${result.status}")
         return result.body
     }
 
     suspend fun fetchApi(url: String, optionsJson: String? = null): String {
         val result = executeValidated(url, optionsJson)
+        if (isCloudflareChallenge(result)) throw WebViewRequiredException(result.finalUrl)
         return buildJsonObject {
             put("ok", result.ok)
             put("status", result.status)
             put("url", result.finalUrl)
             put("body", result.body)
+            put(
+                "headers",
+                buildJsonObject {
+                    result.headers.forEach { (k, v) -> put(k, v) }
+                },
+            )
         }.toString()
     }
 
@@ -106,9 +116,43 @@ class LnHttpBridge(
         val status: Int,
         val finalUrl: String,
         val body: String,
+        val headers: Map<String, String> = emptyMap(),
     )
 
-    private suspend fun executeValidated(url: String, optionsJson: String?): HttpResult =
+    private fun isCloudflareChallenge(result: HttpResult): Boolean {
+        if (result.status != 403 && result.status != 503) return false
+        val serverHeader = result.headers.entries.firstOrNull { it.key.equals("server", true) }?.value.orEmpty().lowercase()
+        val hasCfHeader = result.headers.keys.any { it.equals("cf-mitigated", true) } || serverHeader.contains("cloudflare")
+        if (!hasCfHeader) return false
+        val head = result.body.take(4096).lowercase()
+        return head.contains("just a moment...") ||
+            head.contains("cf-browser-verification") ||
+            head.contains("challenge-platform") ||
+            head.contains("attention required! | cloudflare")
+    }
+
+    private suspend fun executeValidated(url: String, optionsJson: String?): HttpResult {
+        var lastError: Throwable? = null
+        for (attempt in 0..MAX_TRANSIENT_RETRIES) {
+            try {
+                val res = executeOnce(url, optionsJson)
+                val retryableStatus = res.status in RETRYABLE_STATUS_CODES && !isCloudflareChallenge(res)
+                if (!retryableStatus || attempt == MAX_TRANSIENT_RETRIES) return res
+                delay(RETRY_BACKOFF_MS * (attempt + 1))
+            } catch (e: java.net.SocketTimeoutException) {
+                lastError = e
+                if (attempt == MAX_TRANSIENT_RETRIES) throw e
+                delay(RETRY_BACKOFF_MS * (attempt + 1))
+            } catch (e: java.net.ConnectException) {
+                lastError = e
+                if (attempt == MAX_TRANSIENT_RETRIES) throw e
+                delay(RETRY_BACKOFF_MS * (attempt + 1))
+            }
+        }
+        throw lastError ?: IOException("LN request failed")
+    }
+
+    private suspend fun executeOnce(url: String, optionsJson: String?): HttpResult =
         withPermitAndDelay {
             val options = parseOptions(optionsJson)
             var currentUrl = validateUrl(url)
@@ -139,11 +183,16 @@ class LnHttpBridge(
                     } else {
                         val responseBytes = if (method == "HEAD") ByteArray(0) else readResponseBytes(response, maxBytes = maxResponseBytes)
                         val charset = runCatching { response.body.contentType()?.charset(Charsets.UTF_8) }.getOrNull() ?: Charsets.UTF_8
+                        val respHeaders = LinkedHashMap<String, String>()
+                        for (i in 0 until response.headers.size) {
+                            respHeaders[response.headers.name(i)] = response.headers.value(i)
+                        }
                         finished = HttpResult(
                             ok = response.isSuccessful,
                             status = response.code,
                             finalUrl = response.request.url.toString(),
                             body = String(responseBytes, charset),
+                            headers = respHeaders,
                         )
                     }
                 }
@@ -202,6 +251,15 @@ class LnHttpBridge(
     private fun buildRequest(url: HttpUrl, method: String, headers: Map<String, String>, body: String?): Request {
         val builder = Request.Builder().url(url)
         headers.forEach { (k, v) -> builder.header(k, v) }
+        // Forward only Cloudflare clearance cookies solved in Yomu's WebView without exposing session/auth cookies.
+        if (cfCookieReader != null && headers.keys.none { it.equals("Cookie", true) }) {
+            val cfCookies = extractCloudflareCookies(cfCookieReader.invoke(url.toString()))
+            if (cfCookies.isNotEmpty()) {
+                val jarCookies = cookieJar.loadForRequest(url).joinToString("; ") { "${it.name}=${it.value}" }
+                val combined = listOf(jarCookies, cfCookies).filter { it.isNotBlank() }.joinToString("; ")
+                if (combined.isNotEmpty()) builder.header("Cookie", combined)
+            }
+        }
         val mediaType = headers.entries.firstOrNull { it.key.equals("Content-Type", true) }?.value?.toMediaTypeOrNull()
         val requestBody = when {
             method in BODY_METHODS -> (body ?: "").toRequestBody(mediaType)
@@ -253,7 +311,21 @@ class LnHttpBridge(
         private const val MAX_CONCURRENCY = 8
         private const val MAX_DELAY_MS = 5_000L
         private const val MAX_REDIRECTS = 5
+        private const val MAX_TRANSIENT_RETRIES = 1
+        private const val RETRY_BACKOFF_MS = 600L
+        private val RETRYABLE_STATUS_CODES = setOf(502, 503, 504)
         private val ALLOWED_METHODS = setOf("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD")
+
+        internal fun extractCloudflareCookies(rawCookieHeader: String?): String {
+            if (rawCookieHeader.isNullOrBlank()) return ""
+            return rawCookieHeader.split(';')
+                .map { it.trim() }
+                .filter { part ->
+                    val name = part.substringBefore('=').trim().lowercase()
+                    name == "cf_clearance" || name == "__cf_bm" || name.startsWith("cf_chl_")
+                }
+                .joinToString("; ")
+        }
         private val BODY_METHODS = setOf("POST", "PUT", "PATCH", "DELETE")
         private val SAFE_REDIRECT_METHODS = setOf("GET", "HEAD")
         private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)

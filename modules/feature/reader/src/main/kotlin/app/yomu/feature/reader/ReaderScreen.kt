@@ -325,6 +325,19 @@ fun ReaderScreen(
     val ttsPlaying by viewModel.tts.playing.collectAsStateWithLifecycle()
     val ttsProgress by viewModel.ttsProgress.collectAsStateWithLifecycle()
     val autoScroll by viewModel.autoScroll.collectAsStateWithLifecycle()
+    val pickMode by viewModel.pickMode.collectAsStateWithLifecycle()
+    val peekMode by viewModel.peekMode.collectAsStateWithLifecycle()
+    val pendingChapterJump by viewModel.pendingChapterJump.collectAsStateWithLifecycle()
+    val eyeReminderDue by viewModel.eyeReminderDue.collectAsStateWithLifecycle()
+
+    LaunchedEffect(common.eyeReminderMinutes) {
+        if (common.eyeReminderMinutes <= 0) return@LaunchedEffect
+        EyeReminderClock.onReaderActive()
+        while (true) {
+            kotlinx.coroutines.delay(15_000L)
+            viewModel.onEyeReminderTick(15_000L)
+        }
+    }
     val bilingual by viewModel.bilingualProgress.collectAsStateWithLifecycle()
     val ocrRunning by viewModel.ocrRunning.collectAsStateWithLifecycle()
     val mangaTranslateProgress by viewModel.mangaTranslateProgress.collectAsStateWithLifecycle()
@@ -431,6 +444,11 @@ fun ReaderScreen(
             }
             MoreAction(if (autoScroll) Icons.Default.Pause else Icons.Default.SlowMotionVideo, stringResource(R.string.reader_autoscroll)) {
                 dismiss(); viewModel.toggleAutoScroll(); viewModel.chromeVisible.value = false
+            }
+            if (data is ReaderContent.Text) {
+                MoreAction(Icons.Outlined.EditNote, stringResource(R.string.reader_pick_highlight)) {
+                    dismiss(); viewModel.setPickMode("highlight")
+                }
             }
         }
         // Translate and dictionary
@@ -1313,7 +1331,59 @@ fun ReaderScreen(
                             sleepRemainingMs = sleepLeft,
                             onSleepAddFive = { viewModel.extendSleepTimerMinutes(5) },
                             onSleepOff = { viewModel.setSleepTimer(SleepTimer.OFF) },
+                            onPickSentence = if (data is ReaderContent.Text) {
+                                { viewModel.setPickMode("tts") }
+                            } else null,
                             modifier = Modifier.align(Alignment.CenterHorizontally),
+                        )
+                    }
+                    if (pickMode.isNotEmpty()) {
+                        MiniPill(
+                            Modifier.align(Alignment.CenterHorizontally),
+                            backdrop = backdrop,
+                            surfaceModifier = Modifier.paperPanel(paperPreview, CircleShape),
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    if (pickMode == "tts") R.string.reader_pick_tts_hint else R.string.reader_pick_highlight_hint,
+                                ),
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.padding(start = 14.dp, end = 6.dp),
+                            )
+                            GlassIconButton(onClick = viewModel::clearPickMode) {
+                                Icon(Icons.Default.Stop, stringResource(CoreR.string.done))
+                            }
+                        }
+                    }
+                    if (peekMode) {
+                        MiniPill(
+                            Modifier.align(Alignment.CenterHorizontally),
+                            backdrop = backdrop,
+                            surfaceModifier = Modifier.paperPanel(paperPreview, CircleShape),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.reader_peeking_banner),
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.padding(start = 14.dp, end = 4.dp),
+                            )
+                            YomuTextButton(onClick = viewModel::exitPeekAndReturn) {
+                                Text(stringResource(R.string.reader_peeking_return))
+                            }
+                        }
+                    }
+                    pendingChapterJump?.let { target ->
+                        ChapterJumpDialog(
+                            targetTitle = target.title.ifBlank { "#${target.chapter + 1}" },
+                            onPeek = viewModel::confirmChapterJumpPeek,
+                            onMoveProgress = viewModel::confirmChapterJumpMove,
+                            onDismiss = viewModel::dismissChapterJump,
+                        )
+                    }
+                    if (eyeReminderDue && common.eyeReminderMinutes > 0) {
+                        EyeReminderOverlay(
+                            intervalMinutes = common.eyeReminderMinutes,
+                            onRested = viewModel::dismissEyeReminderRested,
+                            onSnooze = viewModel::snoozeEyeReminder,
                         )
                     }
                     if (autoScroll) {

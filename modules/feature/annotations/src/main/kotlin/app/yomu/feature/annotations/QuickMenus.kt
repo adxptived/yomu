@@ -136,5 +136,6 @@ fun SelectionMenu(
         onDismiss = onDismiss,
         onActionChosen = {},
         focusable = false,
+        avoidRect = anchor,
     )
 }

@@ -342,7 +342,11 @@ class ExtensionManager(
         val path = file?.path ?: app.sourceDir
         val (sources, langs) = try {
             val sources = when (format) {
-                ExtensionFormat.TACHIYOMI -> loadTachiyomi(info, meta.getString(T_META_CLASS), path)
+                ExtensionFormat.TACHIYOMI -> loadTachiyomi(
+                    info,
+                    meta.getString(T_META_CLASS) ?: meta.getString(T_NOVEL_META_CLASS),
+                    path,
+                )
                 ExtensionFormat.YOMU -> loadYomu(info, meta.getString(Y_META_CLASS), path, app)
                 ExtensionFormat.TSUNDOKU -> loadTsundoku(info, path)
             }
@@ -386,12 +390,20 @@ class ExtensionManager(
         val loader = ExtensionClassLoader(path, context.classLoader)
         loaders[info.packageName] = loader
         return classNames(info, classes).flatMap { cls ->
-            when (val obj = Class.forName(cls, false, loader).getDeclaredConstructor().newInstance()) {
+            val clazz = loadExtensionClassWithFallback(cls, loader)
+            when (val obj = clazz.getDeclaredConstructor().newInstance()) {
                 is TSourceFactory -> obj.createSources()
                 is TSource -> listOf(obj)
                 else -> throw IllegalStateException("Unknown source class type: ${obj.javaClass.name}")
             }
         }.filterIsInstance<TCatalogueSource>().map { TachiyomiSource(it, info.packageName) }
+    }
+
+    private fun loadExtensionClassWithFallback(className: String, loader: ClassLoader): Class<*> = try {
+        Class.forName(className, false, loader)
+    } catch (e: ClassNotFoundException) {
+        val rewritten = rewriteTsundokuClassName(className) ?: throw e
+        Class.forName(rewritten, false, loader)
     }
 
     private fun loadYomu(info: PackageInfo, classes: String?, path: String, app: ApplicationInfo): List<CatalogSource> {
@@ -810,9 +822,18 @@ class ExtensionManager(
         const val T_FEATURE = "tachiyomi.extension"
         const val T_META_CLASS = "tachiyomi.extension.class"
         const val T_META_NSFW = "tachiyomi.extension.nsfw"
+        const val T_NOVEL_FEATURE = "tachiyomi.novelextension"
+        const val T_NOVEL_META_CLASS = "tachiyomi.novelextension.class"
+        const val T_NOVEL_META_NSFW = "tachiyomi.novelextension.nsfw"
         const val T_META_NAME = "tachiyomix.name"
         const val T_META_LIB = "tachiyomix.extensionLib"
         const val T_META_CONTENT_WARNING = "tachiyomix.contentWarning"
+
+        internal fun rewriteTsundokuClassName(className: String): String? = when {
+            className.startsWith("app.tsundoku.extension.") ->
+                "eu.kanade.tachiyomi.extension." + className.removePrefix("app.tsundoku.extension.")
+            else -> null
+        }
 
         private const val PRIVATE_EXT = "ext"
         private const val BUNDLED_DIR = "extensions"
@@ -826,9 +847,12 @@ class ExtensionManager(
 
         internal fun formatOf(info: PackageInfo): ExtensionFormat? {
             val meta = info.applicationInfo?.metaData
+            val features = info.reqFeatures.orEmpty()
             return when {
                 meta?.containsKey(Y_META_CLASS) == true -> ExtensionFormat.YOMU
-                info.reqFeatures.orEmpty().any { it.name == T_FEATURE } || meta?.containsKey(T_META_CLASS) == true -> ExtensionFormat.TACHIYOMI
+                features.any { it.name == T_FEATURE || it.name == T_NOVEL_FEATURE } ||
+                    meta?.containsKey(T_META_CLASS) == true ||
+                    meta?.containsKey(T_NOVEL_META_CLASS) == true -> ExtensionFormat.TACHIYOMI
                 app.yomu.data.source.tsundoku.TsundokuCompat.parseManifest(info) != null -> ExtensionFormat.TSUNDOKU
                 else -> null
             }
@@ -842,7 +866,7 @@ class ExtensionManager(
                 2 -> ContentWarning.NSFW
                 else -> ContentWarning.SAFE
             }
-            (meta.get(T_META_NSFW) as? Number)?.toInt() == 1 -> ContentWarning.NSFW
+            (meta.get(T_META_NSFW) as? Number)?.toInt() == 1 || (meta.get(T_NOVEL_META_NSFW) as? Number)?.toInt() == 1 -> ContentWarning.NSFW
             else -> ContentWarning.SAFE
         }
 

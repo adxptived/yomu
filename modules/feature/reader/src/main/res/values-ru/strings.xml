@@ -630,4 +630,27 @@
     <string name="rs_pdf_export_epub_sum">Сохранить PDF как обычную книгу EPUB без фиксированных страниц</string>
     <string name="rs_pdf_export_epub_done">Сохранено в EPUB</string>
     <string name="rs_pdf_export_epub_scanned">В этом PDF нет текстового слоя (сканированные страницы)</string>
+    <string name="eye_reminder_title">Пора дать глазам отдохнуть</string>
+    <string name="eye_reminder_body">Вы читаете уже %1$d мин. Посмотрите вдаль на 20 секунд.</string>
+    <string name="eye_reminder_rested">Отдохнул</string>
+    <string name="eye_reminder_snooze">Через 5 мин</string>
+    <string name="chapter_jump_title">Перейти к главе?</string>
+    <string name="chapter_jump_body">Открыть «%1$s», не меняя сохранённый прогресс, или перенести прогресс чтения сюда?</string>
+    <string name="chapter_jump_peek">Заглянуть</string>
+    <string name="chapter_jump_move">Перенести прогресс</string>
+    <string name="chapter_jump_dont_ask">Больше не спрашивать</string>
+    <string name="reader_peeking_banner">Просмотр · прогресс на паузе</string>
+    <string name="reader_peeking_return">Вернуться</string>
+    <string name="rs_custom_css">Свой CSS</string>
+    <string name="rs_custom_css_summary">Дополнительные правила стилей для книг и веб-новелл</string>
+    <string name="rs_confirm_chapter_jump">Спрашивать при дальнем прыжке</string>
+    <string name="rs_confirm_chapter_jump_summary">Предлагать «Заглянуть» без перезаписи прогресса при переходе через несколько глав</string>
+    <string name="rs_eye_reminder">Напоминание отдыха для глаз</string>
+    <string name="rs_eye_reminder_summary">Напоминать делать короткую паузу при долгом чтении</string>
+    <string name="rs_eye_reminder_off">Выкл.</string>
+    <string name="rs_eye_reminder_minutes">%1$d мин</string>
+    <string name="tts_pick_sentence">Начать с предложения</string>
+    <string name="reader_pick_tts_hint">Нажмите на предложение, чтобы начать озвучку</string>
+    <string name="reader_pick_highlight">Выделение в 1 тап</string>
+    <string name="reader_pick_highlight_hint">Нажимайте на предложения для выделения</string>
 </resources>

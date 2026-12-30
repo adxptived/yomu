@@ -61,10 +61,32 @@ object ReaderCss {
             append("h1,h2,h3,h4,h5,h6{line-height:1.25!important;text-indent:0!important;}\n")
         }
         if (dark || !s.publisherStyles || s.theme != ReaderTheme.LIGHT) {
-            append("body *{color:inherit!important;background-color:transparent!important;border-color:currentColor;}\n")
+            append("body *:not(.yomu-status-card):not(pre):not(code):not(.yomu-hl){color:inherit!important;background-color:transparent!important;border-color:currentColor;}\n")
         }
         append("a,a *{color:${hex(accent)}!important;text-decoration:none;}\n")
-        if (dark) append("img{filter:brightness(.88);}\n")
+        if (dark) {
+            append("img:not(.yomu-dark-ornament){filter:brightness(.88);}\n")
+            append("img.yomu-dark-ornament{filter:invert(.92) brightness(.95)!important;}\n")
+            append("svg.yomu-dark-ornament,svg.yomu-dark-ornament *{fill:currentColor!important;stroke:currentColor!important;}\n")
+        }
         append("::selection{background:${hex(accent)}55;}\n")
+        val sanitizedCustomCss = sanitizeCustomCss(s.customCss)
+        if (sanitizedCustomCss.isNotEmpty()) {
+            append("/* user custom css */\n")
+            append(sanitizedCustomCss)
+            append('\n')
+        }
     }
+
+    /** Strips closing style tags / CSS imports so user CSS cannot break out of the stylesheet or load external URLs. */
+    internal fun sanitizeCustomCss(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return ""
+        return trimmed
+            .replace(Regex("</style", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("@import\\b[^;]*;?", RegexOption.IGNORE_CASE), "")
+            .take(MAX_CUSTOM_CSS_CHARS)
+    }
+
+    private const val MAX_CUSTOM_CSS_CHARS = 16_384
 }

@@ -317,7 +317,7 @@
     <string name="ext_none_installed">Расширения не установлены</string>
     <string name="ext_none_installed_hint">Добавьте репозиторий и установите расширения на вкладке «Доступные».</string>
     <string name="ext_no_repos">Репозиториев пока нет</string>
-    <string name="ext_no_repos_hint">Yomu устанавливает расширения Mihon/Tachiyomi из репозиториев — так же, как Mihon. Вставьте адрес репозитория, которому доверяете (например, его index.min.json или страницу на GitHub), или откройте на сайте репозитория ссылку «Add to Mihon/Tachiyomi».</string>
+    <string name="ext_no_repos_hint">Выберите популярный репозиторий ниже или вставьте ссылку на репозиторий Mihon/Tachiyomi (index.min.json) или LNReader (plugins.min.json), которому доверяете.</string>
     <string name="ext_nothing_available">Для выбранных языков ставить нечего</string>
     <string name="ext_no_results">Ничего не найдено</string>
     <string name="ext_repo_warning">Расширения — сторонний код, который выполняется внутри приложения и имеет доступ к сети. Добавляйте только репозитории, которым доверяете. Yomu не размещает и не проверяет расширения и не отвечает за содержимое сайтов, которые они открывают.</string>
@@ -326,10 +326,12 @@
     <string name="ext_rec_title">Популярные репозитории</string>
     <string name="ext_rec_note">Репозитории сообщества, не связанные с Yomu. Перед добавлением Yomu покажет название, число расширений и ключ подписи; после установки расширениям всё равно нужно ваше доверие.</string>
     <string name="ext_rec_keiyoushi">Основной репозиторий сообщества: больше тысячи источников манги на всех языках</string>
+    <string name="ext_rec_lnreader">Репозиторий новелл сообщества: сотни источников веб-новелл на разных языках</string>
     <string name="ext_rec_yuzono">Keiyoushi плюс дополнительные и исправленные расширения, обновляется каждые несколько часов</string>
     <string name="ext_rec_zosetsu">Дополнительные источники, которых нет в Keiyoushi</string>
     <string name="ext_rec_kavita">Kavita: чтение с вашего сервера Kavita</string>
     <string name="ext_rec_suwayomi">Suwayomi: чтение с вашего сервера Suwayomi</string>
+    <string name="ext_quick_add_repo_title">Добавить репозиторий %1$s</string>
     <string name="ext_remove_repo_text">Установленные из него расширения останутся, но перестанут обновляться.</string>
     <string name="ext_repo_url">Адрес репозитория</string>
     <string name="ext_repo_url_hint">https://…/index.min.json</string>
@@ -337,6 +339,19 @@
     <string name="ext_repo_check">Проверить</string>
     <string name="ext_repo_checking">Загружаем репозиторий…</string>
     <string name="ext_repo_found">%1$s: расширений — %2$s</string>
+    <plurals name="ext_repo_found_count">
+        <item quantity="one">%1$s: %2$d расширение</item>
+        <item quantity="few">%1$s: %2$d расширения</item>
+        <item quantity="many">%1$s: %2$d расширений</item>
+        <item quantity="other">%1$s: %2$d расширений</item>
+    </plurals>
+    <string name="ext_repo_added_snackbar">Репозиторий %1$s добавлен</string>
+    <string name="ext_repo_url_hint_ln">https://.../plugins.min.json</string>
+    <string name="ext_repo_url_help_ln">Ссылка на plugins.min.json или репозиторий плагинов LNReader</string>
+    <string name="ext_repo_url_hint_pack">https://.../catalog-pack.json</string>
+    <string name="ext_repo_url_help_pack">Ссылка на catalog-pack.json с OPDS- или RSS-лентами</string>
+    <string name="ext_repo_already_added">Этот репозиторий уже добавлен</string>
+    <string name="ext_repo_already_added_short">Уже добавлен</string>
     <string name="ext_repo_found_nsfw">из них 18+: %1$s</string>
     <string name="ext_repo_key">Ключ подписи %1$s…</string>
     <string name="ext_repo_no_key">Репозиторий не публикует ключ подписи: каждому расширению придётся доверять вручную.</string>

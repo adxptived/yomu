@@ -1,6 +1,7 @@
 package app.yomu.data.source.lnreader
 
 import app.yomu.data.source.normalizeImageUrl
+import app.yomu.source.FilterList
 import app.yomu.source.ItemsPage
 import app.yomu.source.MIME_AUDIO_FEED
 import app.yomu.source.MIME_AUDIO_STREAM
@@ -8,33 +9,204 @@ import app.yomu.source.SBookLink
 import app.yomu.source.SChapter
 import app.yomu.source.SItem
 import app.yomu.source.SourceContent
+import app.yomu.source.Status
+import kotlinx.coroutines.delay
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.util.concurrent.ConcurrentHashMap
 
-/** Data adapter for an already loaded JS plugin (LNReader novels and Yomu JS book/audio plugins). */
+/**
+ * Data adapter for an already loaded JS plugin (LNReader v3 novels and Yomu JS book/audio plugins).
+ * Supports filters, latest novels, paginated chapter lists (`parsePage` + 7-day incremental cache),
+ * chapter release dates, and status normalization.
+ */
 internal class LnPluginRuntime(
     private val baseUrl: String = "",
     private val content: SourceContent = SourceContent.NOVEL,
+    private val clockMs: () -> Long = { System.currentTimeMillis() },
     private val call: suspend (function: String, args: List<String>) -> String,
 ) {
-    suspend fun search(query: String, page: Int): ItemsPage = novels(call("searchNovels", listOf(query, page.toString())))
+    @Volatile
+    private var cachedFilterSpecs: List<LnFilterMapper.FilterSpec>? = null
 
-    suspend fun popular(page: Int): ItemsPage = novels(call("popularNovels", listOf(page.toString())))
+    private data class CachedChapters(
+        val fetchedAtMs: Long,
+        val totalPages: Int,
+        val chapters: List<SChapter>,
+    )
+
+    private data class CachedDetails(
+        val fetchedAtMs: Long,
+        val value: Pair<SItem, List<SChapter>>,
+    )
+
+    private data class CachedChapterContent(
+        val fetchedAtMs: Long,
+        val html: String,
+    )
+
+    private val chapterCache = ConcurrentHashMap<String, CachedChapters>()
+    private val detailsCache = ConcurrentHashMap<String, CachedDetails>()
+    private val contentCache = object : LinkedHashMap<String, CachedChapterContent>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedChapterContent>?): Boolean =
+            size > MAX_CACHED_CHAPTER_TEXTS
+    }
+
+    suspend fun filterSpecs(): List<LnFilterMapper.FilterSpec> {
+        cachedFilterSpecs?.let { return it }
+        val specs = runCatching {
+            val raw = call("__yomu_meta", emptyList())
+            val obj = json.parseToJsonElement(raw) as? JsonObject
+            LnFilterMapper.parseSpecs(obj?.get("filters") as? JsonObject)
+        }.getOrDefault(emptyList())
+        cachedFilterSpecs = specs
+        return specs
+    }
+
+    suspend fun filterList(): FilterList = LnFilterMapper.toFilterList(filterSpecs())
+
+    suspend fun search(query: String, page: Int): ItemsPage =
+        novels(call("searchNovels", listOf(query, page.toString())))
+
+    suspend fun popular(page: Int, filters: FilterList = FilterList(), showLatest: Boolean = false): ItemsPage {
+        val specs = if (filters.isNotEmpty()) filterSpecs() else emptyList()
+        val hasOptions = showLatest || specs.isNotEmpty()
+        val args = if (hasOptions) {
+            val optionsJson = buildJsonObject {
+                put("showLatestNovels", showLatest)
+                put("filters", LnFilterMapper.toLnFiltersJson(specs, filters))
+            }.toString()
+            listOf(page.toString(), optionsJson)
+        } else {
+            listOf(page.toString())
+        }
+        return novels(call("popularNovels", args))
+    }
+
+    suspend fun latest(page: Int): ItemsPage = popular(page, FilterList(), showLatest = true)
 
     private fun novels(raw: String): ItemsPage {
         val entries = json.decodeFromString<List<Novel>>(raw)
         return ItemsPage(entries.mapNotNull { it.item(baseUrl, content) }, entries.isNotEmpty())
     }
 
-    suspend fun details(item: SItem): Pair<SItem, List<SChapter>> {
+    suspend fun details(item: SItem, forceRefresh: Boolean = false): Pair<SItem, List<SChapter>> {
+        val now = clockMs()
+        if (!forceRefresh) {
+            detailsCache[item.url]?.takeIf { now - it.fetchedAtMs < DETAILS_DEDUPE_TTL_MS }?.let { return it.value }
+        }
         val result = json.decodeFromString<Novel>(call("parseNovel", listOf(item.url)))
-        val details = result.item(item.url, baseUrl, content) ?: item
-        return details.copy(initialized = true) to result.chapters.mapIndexedNotNull { index, chapter ->
-            if (chapter.path.isBlank()) null else SChapter(chapter.path, chapter.name, number = (index + 1).toFloat())
+        val details = (result.item(item.url, baseUrl, content) ?: item).copy(initialized = true)
+        val totalPages = result.totalPages.coerceIn(0, MAX_CHAPTER_PAGES)
+
+        val chapters = if (totalPages > 1) {
+            loadPaginatedChapters(item.url, totalPages, result.chapters, forceRefresh)
+        } else {
+            mapChapters(result.chapters)
+        }
+        return (details to chapters).also { detailsCache[item.url] = CachedDetails(now, it) }
+    }
+
+    private suspend fun loadPaginatedChapters(
+        novelPath: String,
+        totalPages: Int,
+        initialChapters: List<Chapter>,
+        forceRefresh: Boolean,
+    ): List<SChapter> {
+        val now = clockMs()
+        val cached = if (!forceRefresh) chapterCache[novelPath]?.takeIf { now - it.fetchedAtMs < CHAPTER_CACHE_TTL_MS } else null
+        if (cached != null && cached.totalPages == totalPages) {
+            return cached.chapters
+        }
+        val collected = ArrayList<Chapter>()
+        val startPage = if (cached != null && cached.totalPages in 1 until totalPages) {
+            // Incremental tail refresh: keep already-cached pages and fetch only new tail pages.
+            cached.totalPages + 1
+        } else {
+            1
+        }
+        if (startPage == 1 && initialChapters.isNotEmpty()) {
+            collected.addAll(initialChapters)
+        }
+        val baseChapters = if (startPage > 1 && cached != null) cached.chapters else emptyList()
+        val seenUrls = HashSet<String>(baseChapters.size + initialChapters.size)
+        baseChapters.forEach { seenUrls.add(it.url) }
+
+        val firstPageToFetch = if (startPage == 1 && initialChapters.isNotEmpty()) 2 else startPage
+        for (page in firstPageToFetch..totalPages) {
+            val pageDto = fetchPageWithRetry(novelPath, page) ?: break
+            pageDto.chapters.forEach { ch ->
+                if (ch.path.isNotBlank() && seenUrls.add(ch.path)) {
+                    collected.add(ch)
+                }
+            }
+        }
+        val merged = if (baseChapters.isEmpty()) {
+            mapChapters(collected)
+        } else {
+            baseChapters + mapChapters(collected, startIndex = baseChapters.size)
+        }
+        chapterCache[novelPath] = CachedChapters(now, totalPages, merged)
+        return merged
+    }
+
+    private suspend fun fetchPageWithRetry(novelPath: String, page: Int): PageResult? {
+        var lastErr: Throwable? = null
+        repeat(2) { attempt ->
+            try {
+                val raw = call("parsePage", listOf(novelPath, page.toString()))
+                return json.decodeFromString<PageResult>(raw)
+            } catch (t: Throwable) {
+                lastErr = t
+                if (attempt == 0) delay(PAGE_RETRY_DELAY_MS)
+            }
+        }
+        if (lastErr != null) return null
+        return null
+    }
+
+    private fun mapChapters(raw: List<Chapter>, startIndex: Int = 0): List<SChapter> {
+        var idx = startIndex
+        return raw.mapNotNull { ch ->
+            if (ch.path.isBlank()) return@mapNotNull null
+            idx++
+            SChapter(
+                url = ch.path,
+                name = ch.name,
+                number = ch.chapterNumber ?: idx.toFloat(),
+                dateUpload = parseReleaseTime(ch.releaseTime),
+            )
         }
     }
 
-    suspend fun content(chapter: SChapter): String = json.decodeFromString<String>(call("parseChapter", listOf(chapter.url)))
+    suspend fun content(chapter: SChapter): String {
+        val now = clockMs()
+        synchronized(contentCache) {
+            contentCache[chapter.url]?.takeIf { now - it.fetchedAtMs < CHAPTER_CONTENT_TTL_MS }?.let { return it.html }
+        }
+        val html = json.decodeFromString<String>(call("parseChapter", listOf(chapter.url)))
+        if (html.isNotBlank()) {
+            synchronized(contentCache) {
+                contentCache[chapter.url] = CachedChapterContent(now, html)
+            }
+        }
+        return html
+    }
+
+    @Serializable
+    private data class PageResult(
+        val chapters: List<Chapter> = emptyList(),
+    )
 
     @Serializable
     private data class BookLinkDto(
@@ -50,23 +222,34 @@ internal class LnPluginRuntime(
         val name: String = "",
         val cover: String? = null,
         val author: String? = null,
+        val artist: String? = null,
         val summary: String? = null,
-        val genres: kotlinx.serialization.json.JsonElement? = null,
-        val genre: kotlinx.serialization.json.JsonElement? = null,
+        val status: String? = null,
+        val genres: JsonElement? = null,
+        val genre: JsonElement? = null,
         val language: String? = null,
+        val totalPages: Int = 0,
         val chapters: List<Chapter> = emptyList(),
         val links: List<BookLinkDto> = emptyList(),
         val audioFeed: String? = null,
         val audioStream: String? = null,
     ) {
-        private fun parseGenres(el: kotlinx.serialization.json.JsonElement?): List<String> = when (el) {
+        private fun parseGenres(el: JsonElement?): List<String> = when (el) {
             is kotlinx.serialization.json.JsonArray -> el.mapNotNull {
-                (it as? kotlinx.serialization.json.JsonPrimitive)?.content?.trim()?.takeIf { s -> s.isNotEmpty() }
+                (it as? JsonPrimitive)?.content?.trim()?.takeIf { s -> s.isNotEmpty() }
             }
-            is kotlinx.serialization.json.JsonPrimitive -> el.content.split(',', ';', '|')
+            is JsonPrimitive -> el.content.split(',', ';', '|')
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
             else -> emptyList()
+        }
+
+        private fun parseStatus(raw: String?): Int = when (raw?.trim()?.lowercase()) {
+            "ongoing", "publishing" -> Status.ONGOING
+            "completed", "publishing finished", "finished" -> Status.COMPLETED
+            "on hiatus", "hiatus" -> Status.HIATUS
+            "cancelled", "canceled", "dropped" -> Status.CANCELLED
+            else -> Status.UNKNOWN
         }
 
         fun item(url: String, baseUrl: String, sourceContent: SourceContent): SItem? {
@@ -90,8 +273,10 @@ internal class LnPluginRuntime(
                 url = url,
                 title = name,
                 author = author,
+                artist = artist,
                 description = summary,
                 genres = parsedGenres,
+                status = parseStatus(status),
                 thumbnailUrl = normalizeImageUrl(cover, baseUrl),
                 type = sourceContent,
                 language = language,
@@ -103,9 +288,31 @@ internal class LnPluginRuntime(
     }
 
     @Serializable
-    private data class Chapter(val path: String = "", val name: String = "")
+    private data class Chapter(
+        val path: String = "",
+        val name: String = "",
+        val releaseTime: String? = null,
+        val chapterNumber: Float? = null,
+    )
 
-    private companion object {
-        val json = Json { ignoreUnknownKeys = true }
+    companion object {
+        private const val MAX_CHAPTER_PAGES = 500
+        private const val CHAPTER_CACHE_TTL_MS = 7L * 24 * 60 * 60_000L
+        private const val DETAILS_DEDUPE_TTL_MS = 30_000L
+        private const val CHAPTER_CONTENT_TTL_MS = 15L * 60_000L
+        private const val MAX_CACHED_CHAPTER_TEXTS = 12
+        private const val PAGE_RETRY_DELAY_MS = 1_500L
+        private val json = Json { ignoreUnknownKeys = true }
+
+        internal fun parseReleaseTime(raw: String?): Long {
+            val s = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return 0L
+            s.toLongOrNull()?.let { num ->
+                return if (num in 1_000_000_000L..9_999_999_999L) num * 1000L else num
+            }
+            runCatching { Instant.parse(s).toEpochMilli() }.getOrNull()?.let { return it }
+            runCatching { LocalDate.parse(s.take(10)).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() }
+                .getOrNull()?.let { return it }
+            return 0L
+        }
     }
 }

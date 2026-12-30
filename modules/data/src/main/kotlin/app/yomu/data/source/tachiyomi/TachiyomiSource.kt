@@ -14,6 +14,7 @@ import app.yomu.source.Status
 import app.yomu.source.WebViewRequiredException
 import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.source.ConfigurableSource
+import eu.kanade.tachiyomi.source.NovelSource
 import eu.kanade.tachiyomi.source.model.MangasPage
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
@@ -33,7 +34,12 @@ class TachiyomiSource(val delegate: TCatalogueSource, val pkg: String) : Catalog
     override val id: Long = delegate.id
     override val name: String = delegate.name
     override val lang: String = delegate.lang
-    override val content: SourceContent = SourceContent.MANGA
+    val isNovel: Boolean =
+        runCatching { delegate.isNovelSource }.getOrDefault(false) ||
+            delegate is NovelSource ||
+            pkg.contains("novelextension.")
+
+    override val content: SourceContent = if (isNovel) SourceContent.NOVEL else SourceContent.MANGA
     override val supportsLatest: Boolean = delegate.supportsLatest
 
     private val http: THttpSource? = delegate as? THttpSource
@@ -60,7 +66,7 @@ class TachiyomiSource(val delegate: TCatalogueSource, val pkg: String) : Catalog
 
     override suspend fun getDetails(item: SItem): SItem = call {
         delegate.getMangaUpdate(item.toT(), emptyList(), fetchDetails = true, fetchChapters = false)
-            .manga.toItem(item, baseUrlHint()).copy(initialized = true)
+            .manga.toItem(item, baseUrlHint(), content).copy(initialized = true)
     }
 
     override suspend fun getChapters(item: SItem): List<SChapter> = call {
@@ -69,11 +75,16 @@ class TachiyomiSource(val delegate: TCatalogueSource, val pkg: String) : Catalog
 
     override suspend fun getDetailsAndChapters(item: SItem): Pair<SItem, List<SChapter>> = call {
         val update = delegate.getMangaUpdate(item.toT(), emptyList(), fetchDetails = true, fetchChapters = true)
-        update.manga.toItem(item, baseUrlHint()).copy(initialized = true) to update.chapters.mapNotNull { it.toYomu() }
+        update.manga.toItem(item, baseUrlHint(), content).copy(initialized = true) to update.chapters.mapNotNull { it.toYomu() }
     }
 
     override suspend fun getPages(chapter: SChapter): List<Page> = call {
         delegate.getPageList(chapter.toT()).mapIndexed { i, p -> Page(i, p.url, p.imageUrl?.takeIf { it.isNotBlank() }) }
+    }
+
+    override suspend fun getContent(chapter: SChapter): String = call {
+        if (!isNovel) throw UnsupportedOperationException("$name is not a novel source")
+        delegate.fetchPageText(TPage(0, chapter.url))
     }
 
     override suspend fun getImageUrl(page: Page): String = page.imageUrl ?: call {
@@ -127,7 +138,7 @@ class TachiyomiSource(val delegate: TCatalogueSource, val pkg: String) : Catalog
 
     private fun MangasPage.toItems(): ItemsPage {
         val base = baseUrlHint()
-        return ItemsPage(mangas.mapNotNull { m -> runCatching { m.toItem(null, base) }.getOrNull() }, hasNextPage)
+        return ItemsPage(mangas.mapNotNull { m -> runCatching { m.toItem(null, base, content) }.getOrNull() }, hasNextPage)
     }
 
     companion object {
@@ -135,7 +146,7 @@ class TachiyomiSource(val delegate: TCatalogueSource, val pkg: String) : Catalog
         private val WEBVIEW_CODES = setOf(403)
         private val json = Json { ignoreUnknownKeys = true }
 
-        fun TManga.toItem(fallback: SItem?, baseUrl: String? = null): SItem {
+        fun TManga.toItem(fallback: SItem?, baseUrl: String? = null, contentType: SourceContent = SourceContent.MANGA): SItem {
             val url = runCatching { url }.getOrNull() ?: fallback?.url ?: error("Manga without url")
             val title = runCatching { title }.getOrNull()?.takeIf { it.isNotBlank() } ?: fallback?.title.orEmpty()
             return SItem(
@@ -147,7 +158,7 @@ class TachiyomiSource(val delegate: TCatalogueSource, val pkg: String) : Catalog
                 genres = genre?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: fallback?.genres.orEmpty(),
                 status = statusFromT(status),
                 thumbnailUrl = normalizeImageUrl(thumbnail_url, baseUrl) ?: normalizeImageUrl(fallback?.thumbnailUrl, baseUrl),
-                type = SourceContent.MANGA,
+                type = contentType,
                 initialized = initialized,
                 memo = runCatching { memo }.getOrNull()?.takeIf { it.isNotEmpty() }?.toString() ?: fallback?.memo,
             )

@@ -517,7 +517,89 @@ class ReaderViewModel(
     private val _preview = MutableStateFlow(savedStateHandle.get<Boolean>("chapterPreview") ?: args.preview)
     val preview: StateFlow<Boolean> = _preview
 
-    private suspend fun recordsReading(): Boolean = !_preview.value && !settings.incognito.get()
+    /** Temporary peek mode entered via [ChapterJumpDialog] so history/progress stay untouched. */
+    private val _peekMode = MutableStateFlow(false)
+    val peekMode: StateFlow<Boolean> = _peekMode
+
+    /** Pending distant chapter jump awaiting user choice (Peek vs Move progress). */
+    val pendingChapterJump = MutableStateFlow<TocItem?>(null)
+
+    /** Active interactive sentence pick mode in text reader: `""`, `"tts"`, or `"highlight"`. */
+    val pickMode = MutableStateFlow("")
+
+    /** True when [EyeReminderClock] has reached the configured [CommonReaderSettings.eyeReminderMinutes]. */
+    val eyeReminderDue = MutableStateFlow(false)
+
+    private var peekReturnLocator: Locator? = null
+
+    private suspend fun recordsReading(): Boolean = !_preview.value && !_peekMode.value && !settings.incognito.get()
+
+    fun setPickMode(mode: String) {
+        val normalized = if (pickMode.value == mode) "" else mode
+        pickMode.value = normalized
+        (current() as? ReaderContent.Text)?.controller?.setPickMode(normalized)
+        if (normalized.isNotEmpty()) chromeVisible.value = false
+    }
+
+    fun clearPickMode() {
+        if (pickMode.value.isNotEmpty()) {
+            pickMode.value = ""
+            (current() as? ReaderContent.Text)?.controller?.setPickMode("")
+        }
+    }
+
+    fun confirmChapterJumpPeek(dontAskAgain: Boolean) {
+        val item = pendingChapterJump.value ?: return
+        pendingChapterJump.value = null
+        if (dontAskAgain) updateCommon { it.copy(confirmChapterJump = false) }
+        if (!_peekMode.value) {
+            peekReturnLocator = hereLocator
+            _peekMode.value = true
+        }
+        performGoToToc(item)
+    }
+
+    fun confirmChapterJumpMove(dontAskAgain: Boolean) {
+        val item = pendingChapterJump.value ?: return
+        pendingChapterJump.value = null
+        if (dontAskAgain) updateCommon { it.copy(confirmChapterJump = false) }
+        _peekMode.value = false
+        peekReturnLocator = null
+        performGoToToc(item)
+    }
+
+    fun dismissChapterJump() {
+        pendingChapterJump.value = null
+    }
+
+    fun exitPeekAndReturn() {
+        val back = peekReturnLocator
+        _peekMode.value = false
+        peekReturnLocator = null
+        if (back != null) navigate(back)
+    }
+
+    fun onEyeReminderTick(deltaMs: Long) {
+        val interval = common.value.eyeReminderMinutes
+        if (interval <= 0) {
+            eyeReminderDue.value = false
+            return
+        }
+        EyeReminderClock.tick(deltaMs)
+        if (EyeReminderClock.isDue(interval)) {
+            eyeReminderDue.value = true
+        }
+    }
+
+    fun dismissEyeReminderRested() {
+        EyeReminderClock.markRested()
+        eyeReminderDue.value = false
+    }
+
+    fun snoozeEyeReminder() {
+        EyeReminderClock.snooze(5)
+        eyeReminderDue.value = false
+    }
 
     fun continueFromPreview() {
         if (!_preview.value || current() == null) return
@@ -1863,6 +1945,38 @@ class ReaderViewModel(
         footnote.value = html
     }
 
+    override fun onSentencePick(pick: app.yomu.feature.reader.epub.EpubSentencePick) {
+        val c = (current() as? ReaderContent.Text)?.controller ?: return
+        when (pick.mode) {
+            "tts" -> {
+                clearPickMode()
+                _ttsActive.value = true
+                tts.language = c.document.language ?: book?.language
+                viewModelScope.launch(ScreenErrors) { speakTextFrom(c, pick.start) }
+                publishTts(true)
+                ReaderTtsService.start(context)
+            }
+            "highlight" -> {
+                if (args.bookId <= 0) {
+                    clearPickMode()
+                    events.trySend(ReaderEvent.Message(R.string.reader_online_no_annotations))
+                    return
+                }
+                val ch = if (pick.chapter >= 0) pick.chapter else c.chapter
+                val text = pick.text.trim()
+                if (text.isNotEmpty() && pick.end > pick.start) {
+                    selection.value = ReaderSelection(text, androidx.compose.ui.geometry.Rect.Zero, ch, pick.start, pick.end)
+                    highlight(app.yomu.domain.model.HighlightColor.YELLOW, app.yomu.domain.model.HighlightStyle.HIGHLIGHT)
+                }
+            }
+        }
+    }
+
+    override fun onPinchFontScale(ratio: Float) {
+        val step = if (ratio >= 1f) 5 else -5
+        updateText { it.copy(fontSizePercent = (it.fontSizePercent + step).coerceIn(60, 220)) }
+    }
+
     override fun onHighlightTap(id: Long, x: Float, y: Float) {
         val controller = (current() as? ReaderContent.Text)?.controller ?: return
         val h = highlights.value.firstOrNull { it.id == id } ?: return
@@ -2633,6 +2747,23 @@ class ReaderViewModel(
 
     // ================================================================== navigation
     fun goToToc(item: TocItem) {
+        val cur = currentChapterIndex()
+        val distant = cur != null && kotlin.math.abs(item.chapter - cur) > 1
+        if (distant && common.value.confirmChapterJump && !_peekMode.value && !_preview.value) {
+            pendingChapterJump.value = item
+            return
+        }
+        performGoToToc(item)
+    }
+
+    private fun currentChapterIndex(): Int? = when (val c = current()) {
+        is ReaderContent.Text -> if (isOnline) chapters.indexOfFirst { it.id == _chapterId.value }.takeIf { it >= 0 } else c.controller.chapter
+        is ReaderContent.Pdf -> c.controller.page
+        is ReaderContent.Manga -> if (isOnline) chapters.indexOfFirst { it.id == _chapterId.value }.takeIf { it >= 0 } else c.controller.page
+        null -> null
+    }
+
+    private fun performGoToToc(item: TocItem) {
         rememberJump()
         val anchor = item.anchor
         when (val c = current()) {
@@ -3913,20 +4044,34 @@ class ReaderViewModel(
         chromeVisible.value = false
         autoScrollJob?.cancel()
         autoScrollJob = viewModelScope.launch(ScreenErrors) {
-            while (isActive) {
-                val speed = common.value.autoScrollSpeed.coerceIn(1, 100)
-                when (val c = current()) {
-                    is ReaderContent.Text -> if (textSettings.value.paged && !textSettings.value.verticalText && !textSettings.value.longStrip) {
-                        delay(pageInterval(speed))
-                        c.controller.next()
-                    } else {
-                        delay(32)
-                        c.controller.scrollStep((speed / 12f).coerceAtLeast(1f).toInt().coerceAtLeast(1))
+            var lastNativeRate = -1f
+            try {
+                while (isActive) {
+                    val speed = common.value.autoScrollSpeed.coerceIn(1, 100)
+                    when (val c = current()) {
+                        is ReaderContent.Text -> if (textSettings.value.paged && !textSettings.value.verticalText && !textSettings.value.longStrip) {
+                            if (lastNativeRate > 0f) {
+                                c.controller.setAutoScroll(0f)
+                                lastNativeRate = 0f
+                            }
+                            delay(pageInterval(speed))
+                            c.controller.next()
+                        } else {
+                            // Sub-pixel smooth RAF auto-scroll inside reader.js with 2s touch grace period.
+                            val pxPerSec = 18f + speed * 2.4f
+                            if (pxPerSec != lastNativeRate) {
+                                c.controller.setAutoScroll(pxPerSec)
+                                lastNativeRate = pxPerSec
+                            }
+                            delay(200)
+                        }
+                        is ReaderContent.Pdf -> { delay(pageInterval(speed)); c.controller.turnPage(forward = true) }
+                        is ReaderContent.Manga -> { delay(pageInterval(speed)); c.controller.next() }
+                        null -> delay(500)
                     }
-                    is ReaderContent.Pdf -> { delay(pageInterval(speed)); c.controller.turnPage(forward = true) }
-                    is ReaderContent.Manga -> { delay(pageInterval(speed)); c.controller.next() }
-                    null -> delay(500)
                 }
+            } finally {
+                (current() as? ReaderContent.Text)?.controller?.setAutoScroll(0f)
             }
         }
     }
@@ -3936,6 +4081,7 @@ class ReaderViewModel(
     fun stopAutoScroll() {
         autoScroll.value = false
         autoScrollJob?.cancel()
+        (current() as? ReaderContent.Text)?.controller?.setAutoScroll(0f)
     }
 
     // ================================================================== translation

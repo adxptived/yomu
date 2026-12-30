@@ -309,7 +309,7 @@
     <string name="ext_none_installed">Keine Erweiterungen installiert</string>
     <string name="ext_none_installed_hint">Installiere Erweiterungen im Tab „Verfügbar“, nachdem du ein Repository hinzugefügt hast.</string>
     <string name="ext_no_repos">Noch keine Repositories</string>
-    <string name="ext_no_repos_hint">Yomu installiert Mihon/Tachiyomi-Erweiterungen aus Repositories, genau wie Mihon. Füge die Adresse eines vertrauenswürdigen Repositorys ein (z. B. seine index.min.json oder GitHub-Seite) oder öffne einen „Zu Mihon/Tachiyomi hinzufügen“-Link auf der Website des Repositorys.</string>
+    <string name="ext_no_repos_hint">Wähle unten ein beliebtes Repository oder füge den Link zu einem vertrauenswürdigen Mihon/Tachiyomi- (index.min.json) oder LNReader-Repository (plugins.min.json) ein.</string>
     <string name="ext_nothing_available">Nichts für die gewählten Sprachen verfügbar</string>
     <string name="ext_no_results">Nichts gefunden</string>
     <string name="ext_repo_warning">Erweiterungen sind Code von Drittanbietern, der innerhalb der App mit Netzwerkzugriff läuft. Füge nur Repositories hinzu, denen du vertraust. Yomu hostet oder prüft keine Erweiterungen und ist nicht für die Inhalte der geöffneten Websites verantwortlich.</string>
@@ -318,10 +318,12 @@
     <string name="ext_rec_title">Beliebte Repositories</string>
     <string name="ext_rec_note">Community-Repositories, nicht mit Yomu verbunden. Vor dem Hinzufügen zeigt Yomu Namen, Anzahl der Erweiterungen und Signaturschlüssel; Erweiterungen benötigen nach der Installation weiterhin dein Vertrauen.</string>
     <string name="ext_rec_keiyoushi">Das wichtigste Community-Repository: über tausend Manga-Quellen in jeder Sprache</string>
+    <string name="ext_rec_lnreader">Community-Novel-Repository: Hunderte Web-Novel-Quellen in vielen Sprachen</string>
     <string name="ext_rec_yuzono">Keiyoushi plus zusätzliche und korrigierte Erweiterungen, alle paar Stunden zusammengeführt</string>
     <string name="ext_rec_zosetsu">Zusätzliche Quellen, die nicht in Keiyoushi enthalten sind</string>
     <string name="ext_rec_kavita">Kavita: Von deinem eigenen Kavita-Server lesen</string>
     <string name="ext_rec_suwayomi">Suwayomi: Von deinem eigenen Suwayomi-Server lesen</string>
+    <string name="ext_quick_add_repo_title">%1$s-Repository hinzufügen</string>
     <string name="ext_remove_repo_text">Daraus installierte Erweiterungen bleiben installiert, erhalten aber keine Updates mehr.</string>
     <string name="ext_repo_url">Repository-Adresse</string>
     <string name="ext_repo_url_hint">https://…/index.min.json</string>
@@ -329,6 +331,17 @@
     <string name="ext_repo_check">Prüfen</string>
     <string name="ext_repo_checking">Repository wird geladen…</string>
     <string name="ext_repo_found">%1$s: %2$s Erweiterungen</string>
+    <plurals name="ext_repo_found_count">
+        <item quantity="one">%1$s: %2$d Erweiterung</item>
+        <item quantity="other">%1$s: %2$d Erweiterungen</item>
+    </plurals>
+    <string name="ext_repo_added_snackbar">%1$s hinzugefügt</string>
+    <string name="ext_repo_url_hint_ln">https://.../plugins.min.json</string>
+    <string name="ext_repo_url_help_ln">Ein Link zu plugins.min.json oder einem LNReader-Plugin-Repository</string>
+    <string name="ext_repo_url_hint_pack">https://.../catalog-pack.json</string>
+    <string name="ext_repo_url_help_pack">Ein Link zu catalog-pack.json mit OPDS- oder RSS-Feeds</string>
+    <string name="ext_repo_already_added">Dieses Repository wurde bereits hinzugefügt</string>
+    <string name="ext_repo_already_added_short">Bereits hinzugefügt</string>
     <string name="ext_repo_found_nsfw">davon %1$s als 18+ markiert</string>
     <string name="ext_repo_key">Signaturschlüssel %1$s…</string>
     <string name="ext_repo_no_key">Das Repository veröffentlicht keinen Signaturschlüssel: Du musst jeder Erweiterung einzeln vertrauen.</string>

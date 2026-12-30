@@ -627,4 +627,27 @@
     <string name="rs_pdf_export_epub_sum">Enregistrer ce PDF en livre EPUB fluide sans pages fixes</string>
     <string name="rs_pdf_export_epub_done">Enregistré en EPUB</string>
     <string name="rs_pdf_export_epub_scanned">Ce PDF ne contient pas de couche de texte (pages scannées)</string>
+    <string name="eye_reminder_title">Reposez vos yeux</string>
+    <string name="eye_reminder_body">Vous lisez depuis %1$d min. Regardez au loin pendant 20 secondes.</string>
+    <string name="eye_reminder_rested">Terminé</string>
+    <string name="eye_reminder_snooze">5 min</string>
+    <string name="chapter_jump_title">Aller au chapitre ?</string>
+    <string name="chapter_jump_body">Ouvrir « %1$s » sans modifier votre progression, ou déplacer votre progression ici ?</string>
+    <string name="chapter_jump_peek">Aperçu</string>
+    <string name="chapter_jump_move">Déplacer la progression</string>
+    <string name="chapter_jump_dont_ask">Ne plus demander</string>
+    <string name="reader_peeking_banner">Aperçu · progression en pause</string>
+    <string name="reader_peeking_return">Retour</string>
+    <string name="rs_custom_css">CSS personnalisé</string>
+    <string name="rs_custom_css_summary">Ajouter des règles de style aux livres et romans web</string>
+    <string name="rs_confirm_chapter_jump">Confirmer les sauts de chapitre</string>
+    <string name="rs_confirm_chapter_jump_summary">Proposer un aperçu sans écraser la progression lors d\'un grand saut</string>
+    <string name="rs_eye_reminder">Rappel de pause visuelle</string>
+    <string name="rs_eye_reminder_summary">Rappeler de faire une courte pause lors des longues lectures</string>
+    <string name="rs_eye_reminder_off">Désactivé</string>
+    <string name="rs_eye_reminder_minutes">%1$d min</string>
+    <string name="tts_pick_sentence">Lire depuis une phrase</string>
+    <string name="reader_pick_tts_hint">Touchez une phrase pour lancer la lecture audio</string>
+    <string name="reader_pick_highlight">Surlignage en un geste</string>
+    <string name="reader_pick_highlight_hint">Touchez des phrases pour les surligner</string>
 </resources>

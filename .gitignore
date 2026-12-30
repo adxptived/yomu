@@ -8,6 +8,9 @@ local.properties
 __pycache__/
 *.py[cod]
 
+# Node / Bun tooling
+node_modules/
+
 # Personal AI assistant and local planning docs
 AGENTS.md
 CLAUDE.md

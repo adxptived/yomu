@@ -623,6 +623,22 @@ private fun TextSettings(s: TextReaderSettings, vm: ReaderViewModel, query: Stri
             { v -> vm.updateText { it.copy(publisherStyles = v) } },
             summary = stringResource(R.string.rs_publisher_summary),
         )
+        var showCustomCss by remember { mutableStateOf(false) }
+        PreferenceItem(
+            title = stringResource(R.string.rs_custom_css),
+            summary = if (s.customCss.isBlank()) stringResource(R.string.rs_custom_css_summary) else s.customCss.lines().first().take(48),
+            onClick = { showCustomCss = true },
+        )
+        if (showCustomCss) {
+            CustomCssDialog(
+                initialCss = s.customCss,
+                onSave = { css ->
+                    vm.updateText { it.copy(customCss = css) }
+                    showCustomCss = false
+                },
+                onDismiss = { showCustomCss = false },
+            )
+        }
         PreferenceSwitch(
             stringResource(R.string.rs_vertical), s.verticalText,
             { v -> vm.updateText { it.copy(verticalText = v) } },
@@ -1466,6 +1482,23 @@ private fun ControlSettings(
             stringResource(R.string.rs_autoscroll_speed), c.autoScrollSpeed.toFloat(), 1f..100f,
             { v -> vm.updateCommon { it.copy(autoScrollSpeed = v.toInt()) } },
             { it.toInt().toString() }, summary = stringResource(R.string.rs_autoscroll_speed_summary),
+        )
+        PreferenceSwitch(
+            stringResource(R.string.rs_confirm_chapter_jump), c.confirmChapterJump,
+            { v -> vm.updateCommon { it.copy(confirmChapterJump = v) } },
+            summary = stringResource(R.string.rs_confirm_chapter_jump_summary),
+        )
+        PreferenceChoice(
+            stringResource(R.string.rs_eye_reminder),
+            listOf(
+                0 to stringResource(R.string.rs_eye_reminder_off),
+                20 to stringResource(R.string.rs_eye_reminder_minutes, 20),
+                30 to stringResource(R.string.rs_eye_reminder_minutes, 30),
+                45 to stringResource(R.string.rs_eye_reminder_minutes, 45),
+                60 to stringResource(R.string.rs_eye_reminder_minutes, 60),
+            ),
+            c.eyeReminderMinutes,
+            { v -> vm.updateCommon { it.copy(eyeReminderMinutes = v) } },
         )
     }
 }

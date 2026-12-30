@@ -14,3 +14,116 @@ body { -webkit-tap-highlight-color: transparent; }
 .yomu-tr { opacity: .75; font-style: italic; margin-top: .2em !important; margin-bottom: .9em !important; text-indent: 0 !important; }
 .yomu-nav { display: block; margin: 2.5em auto; padding: 14px 20px; text-align: center; border: 1px solid currentColor; border-radius: 24px; opacity: .7; font-family: sans-serif; font-size: 15px; text-indent: 0; max-width: 320px; }
 ::selection { background: rgba(103, 80, 164, .35); }
+
+/* Novel & EPUB enhancements: status/system cards, adaptive tables, scene breaks, footnote hit-slop. */
+table.yomu-status-card {
+  display: block !important;
+  width: 100% !important;
+  margin: 1.1em 0 !important;
+  padding: .75em 1em !important;
+  border: 1px solid color-mix(in srgb, currentColor 24%, transparent) !important;
+  border-radius: 12px !important;
+  background-color: color-mix(in srgb, currentColor 6%, transparent) !important;
+  box-sizing: border-box !important;
+  break-inside: avoid;
+}
+table.yomu-status-card tbody,
+table.yomu-status-card tr,
+table.yomu-status-card td,
+table.yomu-status-card th {
+  display: block !important;
+  width: 100% !important;
+  border: none !important;
+  padding: .18em 0 !important;
+  text-indent: 0 !important;
+}
+table.yomu-table-compact {
+  width: 100% !important;
+  border-collapse: collapse !important;
+  margin: 1em 0 !important;
+  font-size: .92em;
+}
+table.yomu-table-compact th,
+table.yomu-table-compact td {
+  padding: .4em .5em !important;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 18%, transparent) !important;
+  text-indent: 0 !important;
+  vertical-align: top;
+}
+table.yomu-table-compact td.yomu-num {
+  font-variant-numeric: tabular-nums;
+  text-align: end !important;
+  white-space: nowrap;
+}
+table.yomu-table-stacked,
+table.yomu-table-stacked tbody,
+table.yomu-table-stacked tr,
+table.yomu-table-stacked td {
+  display: block !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
+}
+table.yomu-table-stacked thead { display: none !important; }
+table.yomu-table-stacked tr {
+  margin: .75em 0 !important;
+  padding: .55em .8em !important;
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent) !important;
+  border-radius: 10px !important;
+  break-inside: avoid;
+}
+table.yomu-table-stacked td {
+  padding: .15em 0 !important;
+  border: none !important;
+  text-indent: 0 !important;
+}
+table.yomu-table-stacked td[data-label]::before {
+  content: attr(data-label) ": ";
+  font-weight: 600;
+  opacity: .8;
+}
+
+/* Scene-break ornaments: preserve underlying text nodes so character offsets remain exact. */
+hr,
+.yomu-scene-break {
+  border: none !important;
+  text-align: center !important;
+  text-indent: 0 !important;
+  margin: 1.4em auto !important;
+  height: 2px !important;
+  width: min(42%, 148px) !important;
+  background: color-mix(in srgb, currentColor 32%, transparent) !important;
+  border-radius: 999px !important;
+  overflow: hidden !important;
+  font-size: 0 !important;
+  line-height: 0 !important;
+  color: transparent !important;
+}
+
+/* Generous tap target (~16dp slop) for tiny superscript footnote references. */
+sup a[href],
+a[epub\:type="noteref"],
+a[role="doc-noteref"],
+a.yomu-noteref {
+  display: inline-block;
+  padding: 6px 8px;
+  margin: -6px -8px;
+  border-radius: 6px;
+}
+
+/* Semantic callouts / blockquotes & code blocks. */
+blockquote {
+  margin: 1em 0 !important;
+  padding: .35em 0 .35em .95em !important;
+  border-inline-start: 3px solid color-mix(in srgb, var(--yomu-accent, #6750A4) 65%, currentColor 35%) !important;
+  opacity: .92;
+}
+pre {
+  margin: 1em 0 !important;
+  padding: .75em .9em !important;
+  border-radius: 10px !important;
+  background-color: color-mix(in srgb, currentColor 6%, transparent) !important;
+  overflow-x: auto !important;
+  font-size: .88em !important;
+  line-height: 1.4 !important;
+  text-indent: 0 !important;
+}

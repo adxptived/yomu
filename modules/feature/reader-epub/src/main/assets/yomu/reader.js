@@ -7,7 +7,17 @@
   var B = window.YomuBridge || { onReady: function () {}, onProgress: function () {}, onTap: function () {}, onSelection: function () {},
     onSelectionCleared: function () {}, onWord: function () {}, onLink: function () {}, onImage: function () {}, onFootnote: function () {},
     onEdge: function () {}, onPull: function () {}, onPullCommit: function () {}, onChapterEdge: function () {}, onStripRange: function () {}, onLayout: function () {}, onHighlightTap: function () {},
+    onSentencePick: function () {}, onPinchFontScale: function () {},
     footnote: function () { return ''; }, log: function () {} };
+  var pickMode = '';
+  var pinchStartDist = 0;
+  var pinchLastEmitDist = 0;
+  var autoScrollRate = 0;
+  var autoScrollRaf = null;
+  var autoScrollLastTs = 0;
+  var autoScrollCarry = 0;
+  var autoScrollPauseUntil = 0;
+  var autoScrollTouching = false;
   var cfg = window.__yomuConfig || {};
   var SKIP = 'data-yomu-skip';
   var BLOCK = { P: 1, H1: 1, H2: 1, H3: 1, H4: 1, H5: 1, H6: 1, LI: 1, BLOCKQUOTE: 1, DD: 1, DT: 1, TD: 1, FIGCAPTION: 1, DIV: 1, PRE: 1 };
@@ -975,6 +985,7 @@
     var all = document.querySelectorAll('section[data-yomu-chapter]');
     var last = all.length ? all[all.length - 1] : null;
     if (last) document.body.insertBefore(sec, last.nextSibling); else document.body.appendChild(sec);
+    enhanceNovelHtml(sec);
     if (cfg.bionic) setBionic(true, sec);
     invalidate();
     drawAll();
@@ -986,6 +997,7 @@
     var before = se.scrollHeight, top = se.scrollTop;
     var first = document.querySelector('section[data-yomu-chapter]');
     document.body.insertBefore(sec, first || document.body.firstChild);
+    enhanceNovelHtml(sec);
     if (cfg.bionic) setBionic(true, sec);
     invalidate();
     // The content above pushes everything down: keep the reader looking at the same line.
@@ -1342,18 +1354,187 @@
     } catch (err) { /* ignore */ }
   }
 
+  function enhanceNovelHtml(root) {
+    if (!root || cfg.fixed) return;
+    // 1. Classify tables: 1-column status windows, compact numeric tables, and wide stacked tables.
+    var tables = root.querySelectorAll ? root.querySelectorAll('table:not([data-yomu-tbl])') : [];
+    for (var ti = 0; ti < tables.length; ti++) {
+      var tbl = tables[ti];
+      tbl.setAttribute('data-yomu-tbl', '1');
+      if (tbl.querySelector('table')) continue;
+      var rows = tbl.querySelectorAll('tr');
+      if (!rows.length) continue;
+      var maxCols = 0, totalRowChars = 0;
+      for (var ri = 0; ri < rows.length; ri++) {
+        var cells = rows[ri].children;
+        if (cells.length > maxCols) maxCols = cells.length;
+        totalRowChars += (rows[ri].textContent || '').trim().length;
+      }
+      if (maxCols <= 1) {
+        tbl.classList.add('yomu-status-card');
+      } else {
+        var avgRowChars = totalRowChars / Math.max(1, rows.length);
+        if (maxCols >= 3 && (maxCols > 4 || avgRowChars > 46)) {
+          var headers = [];
+          var headerRow = tbl.querySelector('thead tr') || rows[0];
+          if (headerRow) {
+            for (var hi = 0; hi < headerRow.children.length; hi++) {
+              headers.push((headerRow.children[hi].textContent || '').trim());
+            }
+          }
+          for (var sri = 0; sri < rows.length; sri++) {
+            var scells = rows[sri].children;
+            for (var sci = 0; sci < scells.length; sci++) {
+              if (headers[sci] && scells[sci].tagName === 'TD') scells[sci].setAttribute('data-label', headers[sci]);
+            }
+          }
+          tbl.classList.add('yomu-table-stacked');
+        } else {
+          tbl.classList.add('yomu-table-compact');
+          var numCells = tbl.querySelectorAll('td');
+          for (var ni = 0; ni < numCells.length; ni++) {
+            var nt = (numCells[ni].textContent || '').trim();
+            if (nt && /^[+\-]?[\d,.\s%$€¥£]+$/.test(nt)) numCells[ni].classList.add('yomu-num');
+          }
+        }
+      }
+    }
+    // 2. Scene-break paragraphs (***, ---, ━━━, ◆ ◆ ◆) -> visual rule preserving text offsets.
+    var paras = root.querySelectorAll ? root.querySelectorAll('p:not([data-yomu-sb]), div:not([data-yomu-sb])') : [];
+    for (var pi = 0; pi < paras.length; pi++) {
+      var p = paras[pi];
+      if (p.children.length > 0) continue;
+      var pt = (p.textContent || '').trim();
+      if (pt.length >= 2 && pt.length <= 24 && /^(?:\*{2,}|-{3,}|—{2,}|━{2,}|={3,}|~{3,}|[◆◇✦✧❖•·▪▫*★☆\s]{3,})$/.test(pt) && pt.replace(/\s+/g, '').length >= 2) {
+        p.setAttribute('data-yomu-sb', '1');
+        p.classList.add('yomu-scene-break');
+      }
+    }
+    // 3. Monochrome dark SVG chapter ornaments -> auto-tint in dark/AMOLED themes.
+    var svgs = root.querySelectorAll ? root.querySelectorAll('svg:not([data-yomu-orn])') : [];
+    for (var si = 0; si < svgs.length; si++) {
+      var svg = svgs[si];
+      svg.setAttribute('data-yomu-orn', '1');
+      if (svg.querySelector('image')) continue;
+      var colored = false;
+      var shapes = svg.querySelectorAll('[fill],[stroke]');
+      for (var fi = 0; fi < shapes.length; fi++) {
+        var f = (shapes[fi].getAttribute('fill') || '').trim().toLowerCase();
+        var s = (shapes[fi].getAttribute('stroke') || '').trim().toLowerCase();
+        var check = function (v) { return v && v !== 'none' && v !== 'currentcolor' && v !== 'black' && v !== '#000' && v !== '#000000' && v !== '#111' && v !== '#222' && v !== '#333' && v !== 'rgb(0,0,0)'; };
+        if (check(f) || check(s)) { colored = true; break; }
+      }
+      if (!colored) svg.classList.add('yomu-dark-ornament');
+    }
+    var imgs = root.querySelectorAll ? root.querySelectorAll('img:not([data-yomu-orn])') : [];
+    for (var ii = 0; ii < imgs.length; ii++) {
+      var im = imgs[ii];
+      im.setAttribute('data-yomu-orn', '1');
+      var src = (im.getAttribute('src') || '').toLowerCase();
+      if (src.endsWith('.svg') || src.indexOf('data:image/svg+xml') === 0) {
+        im.classList.add('yomu-dark-ornament');
+      }
+    }
+    // 4. Mark footnote reference links for generous tap targets.
+    var links = root.querySelectorAll ? root.querySelectorAll('a[href*="#"]:not(.yomu-noteref)') : [];
+    for (var li = 0; li < links.length; li++) {
+      var lk = links[li];
+      var lt = (lk.textContent || '').trim();
+      var ltype = (lk.getAttribute('epub:type') || '') + ' ' + (lk.getAttribute('role') || '');
+      if (/noteref/i.test(ltype) || lk.closest('sup') || /^\[?(?:note\s*)?\d{1,3}\]?$/i.test(lt)) {
+        lk.classList.add('yomu-noteref');
+      }
+    }
+  }
+
+  function stripBacklinksFromHtml(html) {
+    if (!html) return '';
+    var tmp = document.createElement('div');
+    tmp.innerHTML = html;
+    var as = tmp.querySelectorAll('a[href]');
+    for (var i = 0; i < as.length; i++) {
+      var a = as[i];
+      var t = (a.textContent || '').trim().toLowerCase();
+      var role = ((a.getAttribute('epub:type') || '') + ' ' + (a.getAttribute('role') || '')).toLowerCase();
+      if (role.indexOf('backlink') >= 0 || t === '↩' || t === '↩︎' || t === '↑' || t === '⤴' || t === 'back' || t === '[back]' || t === 'return' || t === 'назад' || t === '[назад]' || t.indexOf('↩') === 0) {
+        a.remove();
+      }
+    }
+    return tmp.innerHTML.trim();
+  }
+
+  function sentenceAtPoint(x, y) {
+    var w = wordAt(x, y);
+    if (!w) return null;
+    var sec = currentSection();
+    var base = isSectioned() && sec ? sec.start : 0;
+    var local = w.start;
+    var list = sentences(0);
+    for (var i = 0; i < list.length; i++) {
+      if (local >= list[i].start && local <= list[i].end) {
+        return { chapter: w.chapter != null ? w.chapter : currentChapter(), start: list[i].start, end: list[i].end, text: list[i].text };
+      }
+    }
+    return { chapter: w.chapter != null ? w.chapter : currentChapter(), start: w.start, end: w.end, text: w.sentence || w.word };
+  }
+
+  function autoScrollTick(ts) {
+    if (!autoScrollRate || autoScrollRate <= 0 || cfg.paged) { autoScrollRaf = null; return; }
+    if (!autoScrollLastTs) autoScrollLastTs = ts;
+    var dt = Math.min(64, Math.max(0, ts - autoScrollLastTs));
+    autoScrollLastTs = ts;
+    var now = Date.now();
+    if (!autoScrollTouching && now >= autoScrollPauseUntil && se) {
+      var ramp = Math.min(1, (now - autoScrollPauseUntil) / 600);
+      autoScrollCarry += (autoScrollRate * ramp * dt) / 1000;
+      var step = Math.trunc(autoScrollCarry);
+      if (step >= 1) {
+        autoScrollCarry -= step;
+        if (cfg.vertical) {
+          var bx = se.scrollLeft; se.scrollLeft -= step;
+          if (se.scrollLeft === bx) B.onEdge('next'); else reportLater();
+        } else {
+          var by = se.scrollTop; se.scrollTop += step;
+          if (se.scrollTop === by) B.onEdge('next'); else reportLater();
+        }
+      }
+    }
+    autoScrollRaf = requestAnimationFrame(autoScrollTick);
+  }
+
+  function touchDist(t0, t1) {
+    var dx = t0.clientX - t1.clientX, dy = t0.clientY - t1.clientY;
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+
   // ---------------------------------------------------------------- touch, taps, links
   var touch = null, tapTimer = null, lastTapAt = 0, pullState = null;
   function clearPull() { if (pullState) { pullState = null; B.onPull('', 0); } }
   // Forgets the first tap of a possible double tap: a page turn or another action happened instead.
   function dropPendingTap() { if (tapTimer) { clearTimeout(tapTimer); tapTimer = null; } lastTapAt = 0; }
   function onTouchStart(e) {
+    autoScrollTouching = true;
+    if (e.touches.length === 2 && !cfg.fixed) {
+      touch = null; clearPull();
+      pinchStartDist = touchDist(e.touches[0], e.touches[1]);
+      pinchLastEmitDist = pinchStartDist;
+      return;
+    }
     if (e.touches.length !== 1) { touch = null; clearPull(); return; }
     var t = e.touches[0];
     touch = { x: t.clientX, y: t.clientY, at: Date.now() };
     pullState = null;
   }
   function onTouchMove(e) {
+    if (e.touches.length === 2 && pinchStartDist > 20 && !cfg.fixed) {
+      var d = touchDist(e.touches[0], e.touches[1]);
+      var ratio = d / Math.max(1, pinchLastEmitDist);
+      if (ratio >= 1.12 || ratio <= 0.89) {
+        pinchLastEmitDist = d;
+        if (B.onPinchFontScale) B.onPinchFontScale(ratio);
+      }
+      return;
+    }
     if (e.touches.length !== 1) { touch = null; clearPull(); return; }
     if (!touch) return;
     if (!cfg.overscrollPull || cfg.book || cfg.strip || cfg.vertical) return;
@@ -1385,6 +1566,12 @@
     }
   }
   function onTouchEnd(e) {
+    if (!e.touches || e.touches.length === 0) {
+      autoScrollTouching = false;
+      if (autoScrollRate > 0) autoScrollPauseUntil = Date.now() + 2000;
+      pinchStartDist = 0;
+      pinchLastEmitDist = 0;
+    }
     if (!touch) return;
     var activePull = pullState;
     clearPull();
@@ -1431,10 +1618,10 @@
       if (el) {
         var holder = el;
         if (el.tagName === 'A' && el.parentNode && el.parentNode !== document.body) holder = el.closest('li,p,aside,div,dd') || el.parentNode;
-        html = holder.innerHTML;
+        html = stripBacklinksFromHtml(holder.innerHTML);
       }
     } else {
-      html = B.footnote(href) || '';
+      html = stripBacklinksFromHtml(B.footnote(href) || '');
     }
     return html ? html : null;
   }
@@ -1461,6 +1648,15 @@
     var img = e.target.closest ? e.target.closest('img,image') : null;
     if (img && !cfg.paged && !cfg.fixed) { dropPendingTap(); B.onImage(img.currentSrc || img.src || img.getAttribute('xlink:href') || img.getAttribute('href') || ''); return; }
     var x = e.clientX, y = e.clientY;
+    if (pickMode) {
+      dropPendingTap();
+      var picked = sentenceAtPoint(x, y);
+      if (picked && B.onSentencePick) {
+        picked.mode = pickMode;
+        B.onSentencePick(json(picked));
+      }
+      return;
+    }
     var h = hitHighlight(x, y);
     if (h) { dropPendingTap(); B.onHighlightTap(json({ id: h.id, left: x, top: y, right: x, bottom: y })); return; }
     if (img && !cfg.fixed) { dropPendingTap(); B.onImage(img.currentSrc || img.src || img.getAttribute('xlink:href') || img.getAttribute('href') || ''); return; }
@@ -1712,10 +1908,25 @@
       if (cfg.paged) return;
       var before = se.scrollTop; se.scrollTop += px; if (se.scrollTop === before && px > 0) B.onEdge('next'); else reportLater();
     },
+    setPickMode: function (mode) { pickMode = mode ? String(mode) : ''; },
+    setAutoScroll: function (pxPerSec) {
+      autoScrollRate = Number(pxPerSec) || 0;
+      autoScrollCarry = 0;
+      autoScrollLastTs = 0;
+      autoScrollPauseUntil = 0;
+      if (autoScrollRate > 0 && !autoScrollRaf) {
+        autoScrollRaf = requestAnimationFrame(autoScrollTick);
+      } else if (autoScrollRate <= 0 && autoScrollRaf) {
+        cancelAnimationFrame(autoScrollRaf);
+        autoScrollRaf = null;
+      }
+    },
+    enhanceRoot: function () { enhanceNovelHtml(document.body); },
     state: function () { return json({ page: currentPage(), pages: pageCount(), progression: progression(), offset: firstVisibleOffset(), total: nodes().total }); }
   };
 
   function start() {
+    enhanceNovelHtml(document.body);
     applyLayout();
     if (cfg.bionic) setBionic(true);
     var go = function () {
