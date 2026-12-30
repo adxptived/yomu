@@ -1,0 +1,14 @@
+<resources>
+    <string name="workspace_mine">Мои</string>
+    <string name="workspace_add">Добавить</string>
+    <string name="workspace_update">Обновить</string>
+    <string name="workspace_manage">Настроить</string>
+    <string name="workspace_import">Импорт</string>
+    <string name="workspace_select">Выбрать</string>
+    <string name="workspace_check">Проверить</string>
+    <string name="workspace_name_link">Имя или ссылка</string>
+    <string name="workspace_enable">Какие источники включить</string>
+    <string name="workspace_installed">Установленные расширения</string>
+    <string name="workspace_excluded">Показать исключённые источники</string>
+    <string name="workspace_current">Нет доступных обновлений</string>
+</resources>

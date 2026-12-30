@@ -1677,9 +1677,10 @@ class TitleViewModel(
     )
 
     private val initialSummary: ChapterSummary = initialChapters?.let { list ->
+        val stats = ChapterStats.of(list)
         ChapterSummary(
-            stats = ChapterStats.of(list),
-            total = list.size,
+            stats = stats,
+            total = stats.total,
             missing = ChapterNavigation.missingNumbers(ChapterOrder.reading(list)),
             scanlators = ChapterDisplay().scanlatorsOf(list),
         )
@@ -1688,12 +1689,15 @@ class TitleViewModel(
     private val chapterSummary: StateFlow<ChapterSummary> = allChapters
         .map { list ->
             if (list == null) ChapterSummary()
-            else ChapterSummary(
-                stats = ChapterStats.of(list),
-                total = list.size,
-                missing = ChapterNavigation.missingNumbers(ChapterOrder.reading(list)),
-                scanlators = ChapterDisplay().scanlatorsOf(list),
-            )
+            else {
+                val stats = ChapterStats.of(list)
+                ChapterSummary(
+                    stats = stats,
+                    total = stats.total,
+                    missing = ChapterNavigation.missingNumbers(ChapterOrder.reading(list)),
+                    scanlators = ChapterDisplay().scanlatorsOf(list),
+                )
+            }
         }
         .flowOn(Dispatchers.Default)
         .state(this, initialSummary)

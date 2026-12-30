@@ -307,6 +307,7 @@ fun YomuSheet(
     onDismiss: () -> Unit,
     skipPartial: Boolean = true,
     previewBackground: Color? = null,
+    maxHeightFraction: Float = 0.68f,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = skipPartial)
@@ -368,10 +369,12 @@ fun YomuSheet(
             LocalSheetDismiss provides dismiss,
             LocalInsideSheet provides true,
         ) {
+            val maxSheetHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * maxHeightFraction).dp
             GlassOverlayHost {
                 Column(
                     Modifier
                         .fillMaxWidth()
+                        .heightIn(max = maxSheetHeight)
                         .glassSheetFinish(sheetShape, blurredWindow = windowBlurred)
                         .yomuAnimateContentSize(YomuMotion.EXPAND_MS)
                         .nestedScroll(SheetFlingBoundary)

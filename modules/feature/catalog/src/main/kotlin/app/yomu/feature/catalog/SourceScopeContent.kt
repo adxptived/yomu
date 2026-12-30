@@ -46,7 +46,9 @@ import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.FilterAltOff
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material.icons.outlined.ViewAgenda
@@ -728,6 +730,9 @@ private fun SourceScopeFeedList(
                     onOpenBrowser = browserUrl?.let { url -> { onOpenWebView(url) } },
                     onOpenSourcesManager = onOpenSourcesManager,
                     onSearchOtherSources = if (hasQuery) onSearchOtherSources else null,
+                    errorLog = remember(refresh.error, context) {
+                        app.yomu.core.ui.components.formatErrorLog(context, refresh.error)
+                    },
                 )
             }
         }
@@ -1244,55 +1249,193 @@ private fun SourceUnavailableCard(
     onOpenSourcesManager: () -> Unit,
     onSearchOtherSources: (() -> Unit)?,
     isError: Boolean = true,
+    errorLog: String? = null,
 ) {
+    var showLog by rememberSaveable(errorLog) { mutableStateOf(false) }
+    var copied by remember { mutableStateOf(false) }
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    LaunchedEffect(copied) {
+        if (copied) {
+            kotlinx.coroutines.delay(1500)
+            copied = false
+        }
+    }
     Surface(
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+        ),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(Dimens.l),
-            verticalArrangement = Arrangement.spacedBy(Dimens.s),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Dimens.xl, vertical = Dimens.xl),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(Dimens.m),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+            Surface(
+                shape = CircleShape,
+                color = if (isError) {
+                    MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
+                } else {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                },
+                modifier = Modifier.size(56.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.CloudOff,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-                Text(text = title, style = MaterialTheme.typography.titleMedium)
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Outlined.CloudOff,
+                        contentDescription = null,
+                        modifier = Modifier.size(26.dp),
+                        tint = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
-            Text(
-                text = detail,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(Dimens.xs),
             ) {
-                GlassButton(onClick = onRetry) {
-                    Text(stringResource(CoreR.string.retry))
-                }
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+                Text(
+                    text = detail,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+            }
+            GlassButton(
+                onClick = onRetry,
+                accent = true,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(ActionIcons.Refresh, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(Dimens.xs))
+                Text(stringResource(CoreR.string.retry))
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+                verticalAlignment = Alignment.Top,
+            ) {
                 if (browserLabel != null && onOpenBrowser != null) {
-                    YomuSecondaryButton(onClick = onOpenBrowser) {
-                        Icon(Icons.Outlined.Language, null, Modifier.size(16.dp))
-                        Spacer(Modifier.size(6.dp))
-                        Text(browserLabel)
-                    }
+                    SourceErrorSecondaryAction(
+                        icon = Icons.Outlined.Language,
+                        label = browserLabel,
+                        onClick = onOpenBrowser,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
-                YomuSecondaryButton(onClick = onOpenSourcesManager) {
-                    Text(stringResource(R.string.catalog_other_sources))
-                }
+                SourceErrorSecondaryAction(
+                    icon = Icons.Outlined.Explore,
+                    label = stringResource(R.string.catalog_other_sources),
+                    onClick = onOpenSourcesManager,
+                    modifier = Modifier.weight(1f),
+                )
                 if (onSearchOtherSources != null) {
-                    YomuTextButton(onClick = onSearchOtherSources) {
-                        Text(stringResource(R.string.catalog_search_all_sources))
+                    SourceErrorSecondaryAction(
+                        icon = ActionIcons.Search,
+                        label = stringResource(R.string.catalog_search_all_sources),
+                        onClick = onSearchOtherSources,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (!errorLog.isNullOrBlank()) {
+                    SourceErrorSecondaryAction(
+                        icon = Icons.Outlined.Info,
+                        label = stringResource(if (showLog) CoreR.string.error_hide_details else CoreR.string.error_details),
+                        selected = showLog,
+                        onClick = { showLog = !showLog },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+            if (!errorLog.isNullOrBlank()) {
+                androidx.compose.animation.AnimatedVisibility(visible = showLog) {
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            Modifier.padding(start = Dimens.m, end = Dimens.xs, top = Dimens.xs, bottom = Dimens.m),
+                            verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    stringResource(CoreR.string.error_details),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                YomuTextButton(
+                                    onClick = {
+                                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(errorLog))
+                                        copied = true
+                                    },
+                                ) {
+                                    Text(stringResource(if (copied) CoreR.string.copied else CoreR.string.copy))
+                                }
+                            }
+                            androidx.compose.foundation.text.selection.SelectionContainer {
+                                Text(
+                                    text = errorLog,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 12,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(end = Dimens.s),
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SourceErrorSecondaryAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+) {
+    val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+    Column(
+        modifier = modifier
+            .heightIn(min = Dimens.touch)
+            .clip(MaterialTheme.shapes.medium)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = Dimens.xxs, vertical = Dimens.xs),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = tint)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = tint,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

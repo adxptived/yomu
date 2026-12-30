@@ -429,8 +429,28 @@ class ExtensionsViewModel(
         runCatchingApp { extensions.refreshStores() }.onFailure { _events.send(CatalogEvent.Failure(it)) }
     }
 
-    fun install(ext: AvailableExtension) = viewModelScope.launch(ScreenErrors) {
-        run(ext.name) { extensions.install(ext) }?.let { _events.send(CatalogEvent.Message(R.string.ext_installed, ext.name)) }
+    private val pendingLanguages = mutableMapOf<String, Set<String>>()
+    internal val installedPackage = MutableStateFlow<String?>(null)
+
+    // Match the loaded package, never arbitrary source IDs from a remote index.
+    private suspend fun applyLanguages(ext: InstalledExtension) {
+        val chosen = pendingLanguages[ext.pkg] ?: return
+        if (ext.status != ExtensionStatus.LOADED) return
+        pendingLanguages.remove(ext.pkg)
+        val (visible, hidden) = ext.sources.partition { it.lang in chosen }
+        if (visible.isEmpty()) return
+        val show = visible.map { it.id.toString() }.toSet()
+        val hide = hidden.map { it.id.toString() }.toSet()
+        settings.hiddenSources.update { (it + hide) - show }
+    }
+
+    fun install(ext: AvailableExtension, selected: Set<String> = emptySet()) = viewModelScope.launch(ScreenErrors) {
+        run(ext.name) { extensions.install(ext) }?.let { pkg ->
+            if (selected.isNotEmpty()) pendingLanguages[pkg] = selected
+            extensions.installed.value.firstOrNull { it.pkg == pkg }?.let { applyLanguages(it) }
+            installedPackage.value = pkg
+            _events.send(CatalogEvent.Message(R.string.ext_installed, ext.name))
+        }
     }
 
     fun update(update: ExtensionUpdate) = viewModelScope.launch(ScreenErrors) {
@@ -449,12 +469,14 @@ class ExtensionsViewModel(
 
     fun installFromFile(uri: Uri) = viewModelScope.launch(ScreenErrors) {
         run(null) { extensions.installFromUri(uri) }?.let { pkg ->
+            installedPackage.value = pkg
             val ext = extensions.installed.value.firstOrNull { it.pkg == pkg }
             _events.send(CatalogEvent.Message(R.string.ext_installed, ext?.name ?: pkg))
         }
     }
 
     fun uninstall(ext: InstalledExtension) = viewModelScope.launch(ScreenErrors) {
+        pendingLanguages.remove(ext.pkg)
         if (!extensions.uninstall(ext)) {
             runCatching {
                 context.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${ext.pkg}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -467,6 +489,7 @@ class ExtensionsViewModel(
     fun trust(ext: InstalledExtension) = viewModelScope.launch(ScreenErrors) {
         extensions.trust(ext)
         val now = extensions.installed.value.firstOrNull { it.pkg == ext.pkg }
+        if (now != null) applyLanguages(now)
         when (now?.status) {
             ExtensionStatus.LOADED -> _events.send(CatalogEvent.Message(R.string.ext_trusted_one, now.name))
             ExtensionStatus.BROKEN -> _events.send(CatalogEvent.Message(R.string.ext_broken_after_trust, now.error ?: now.name))
@@ -479,6 +502,7 @@ class ExtensionsViewModel(
         if (list.isEmpty()) return@launch
         extensions.trust(list)
         val pkgs = list.map { it.pkg }.toSet()
+        extensions.installed.value.filter { it.pkg in pkgs }.forEach { applyLanguages(it) }
         val failed = extensions.installed.value.filter { it.pkg in pkgs && it.status == ExtensionStatus.BROKEN }
         if (failed.isEmpty()) {
             _events.send(CatalogEvent.Message(R.string.ext_trusted_all))

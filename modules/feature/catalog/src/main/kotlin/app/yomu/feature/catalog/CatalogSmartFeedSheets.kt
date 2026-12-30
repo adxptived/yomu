@@ -143,16 +143,12 @@ internal fun SourcesManagerContent(
     onShowLanguages: (Boolean) -> Unit,
     onAtTopChanged: (Boolean) -> Unit,
     onSelectGroup: (GroupedSource) -> Unit,
-    onConnect: (String?, ConnectionMethod?) -> Unit,
-    snackbar: SnackbarHostState,
     onPickFolder: () -> Unit,
     onReviewUpdates: (String?) -> Unit,
-    addRepository: Boolean,
-    onRepositoryShown: () -> Unit,
+    manage: Boolean = false,
     onOpenExtensions: () -> Unit,
     onOpenWebView: (String) -> Unit,
     onOpenSourceSettings: (Long) -> Unit,
-    onOpenGuide: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val query by viewModel.sourceQuery.collectAsStateWithLifecycle()
@@ -171,15 +167,6 @@ internal fun SourcesManagerContent(
 
     var removeFor by remember { mutableStateOf<SourceInfo?>(null) }
     val listState = rememberLazyListState()
-    var linkKind by rememberSaveable { mutableStateOf("auto") }
-    var linkText by remember { mutableStateOf("") }
-    LaunchedEffect(addRepository, query, editing, state.ready) {
-        if (addRepository && query.isBlank() && !editing && state.ready) {
-            linkKind = "repo"
-            listState.scrollToItem(0)
-            onRepositoryShown()
-        }
-    }
     LaunchedEffect(listState) {
         snapshotFlow { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0 }
             .distinctUntilChanged()
@@ -214,11 +201,6 @@ internal fun SourcesManagerContent(
         }
     }
 
-    val listingCompat = CatalogSourceListing(
-        sources = groups.map { it.active },
-        excludedCount = state.excludedGroupsCount,
-        showingExcluded = state.showingExcludedGroups,
-    )
     val filtered = !state.showingExcludedGroups && state.excludedGroupsCount > 0
     val sheetWheel = rememberRadialWheelController()
     val sheetHaptic = rememberHaptic()
@@ -351,8 +333,8 @@ internal fun SourcesManagerContent(
                 return@Column
             }
             val pinned = remember(groups) { groups.filter { it.pinned } }
-            val recent = remember(groups, query, editing) {
-                if (editing || query.isNotBlank()) {
+            val recent = remember(groups, query, editing, manage) {
+                if (editing || manage || query.isNotBlank()) {
                     emptyList()
                 } else {
                     groups
@@ -380,49 +362,6 @@ internal fun SourcesManagerContent(
                         bottom = app.yomu.core.ui.components.navBarBottomPadding(Dimens.l),
                     ),
                 ) {
-                    if (!editing && query.isBlank()) {
-                        item(key = "add-sources") {
-                            SourceActions(
-                                kind = linkKind,
-                                setKind = { linkKind = it },
-                                link = linkText,
-                                setLink = { linkText = it },
-                                onConnect = onConnect,
-                                snackbar = snackbar,
-                                onOpenExtensions = onOpenExtensions,
-                                onPickFolder = onPickFolder,
-                                onOpenGuide = onOpenGuide,
-                            )
-                        }
-                    }
-                    item(key = "source-visibility") {
-                        if (!editing) {
-                            SourceFilterBar(
-                                filter = filter,
-                                langs = langs,
-                                onOpenFilters = { onShowFilters(true) },
-                                onOpenLanguages = { onShowLanguages(true) },
-                                onUpdate = viewModel::updateSourceFilter,
-                                listing = listingCompat,
-                                searching = query.isNotBlank(),
-                                onToggleExcluded = { viewModel.showExcludedSources(!state.showingExcludedGroups) },
-                                compact = true,
-                                layoutAction = null,
-                                quickAction = {
-                                    app.yomu.core.ui.components.ToolbarPill(
-                                        icon = if (state.extensionUpdates > 0) ActionIcons.Download else ActionIcons.Refresh,
-                                        label = stringResource(if (refreshing) R.string.source_check_running else R.string.catalog_tab_updates),
-                                        badge = state.extensionUpdates,
-                                        onClick = {
-                                            if (!refreshing) {
-                                                if (state.extensionUpdates > 0) onReviewUpdates(null) else viewModel.refreshSources()
-                                            }
-                                        },
-                                    )
-                                },
-                            )
-                        }
-                    }
                     if (groups.isEmpty() && query.isNotEmpty()) {
                         item(key = "not-found") {
                             EmptyState(
@@ -455,7 +394,7 @@ internal fun SourcesManagerContent(
                     }
 
                     fun LazyListScope.groupEntries(sectionKey: String, list: List<GroupedSource>) {
-                        when (sourcesLayout) {
+                        when (if (manage) SourcesListLayout.LIST else sourcesLayout) {
                             SourcesListLayout.LIST -> {
                                 itemsIndexed(list, key = { _, g -> "list-$sectionKey-${g.groupKey}" }) { index, group ->
                                     val shape = sectionCardShape(index, list.lastIndex)
@@ -474,6 +413,7 @@ internal fun SourcesManagerContent(
                                         Column {
                                             if (index > 0) SheetRowDivider()
                                             GroupedSourceRow(
+                                                manage = manage,
                                                 group = group,
                                                 health = health[group.active.id],
                                                 checking = group.active.id in checkingSources,
@@ -638,7 +578,7 @@ internal fun SourcesManagerContent(
                     }
                     @Composable
                     fun SourceSectionRow(title: String, count: Int, sectionKey: String, accentBadge: Boolean = false) {
-                        if (sectionKey == firstSection) {
+                        if (sectionKey == firstSection && !manage) {
                             Row(
                                 Modifier.fillMaxWidth().padding(top = Dimens.s, end = Dimens.m),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -797,6 +737,13 @@ internal fun SourcesManagerContent(
             layout = sourcesLayout,
             onLayout = viewModel::setSourcesLayout,
             visibilityOptions = {
+                SheetAction(Icons.Filled.Translate, stringResource(R.string.sources_languages_chip)) {
+                    onShowFilters(false)
+                    onShowLanguages(true)
+                }
+                CheckRow(stringResource(R.string.workspace_excluded), state.showingExcludedGroups) {
+                    viewModel.showExcludedSources(it)
+                }
                 if (state.allowAdultSearch) {
                     val conceal by viewModel.concealAdultTags.collectAsStateWithLifecycle(initialValue = true)
                     SheetRowDivider()
@@ -859,14 +806,14 @@ internal fun SourcesManagerContent(
 }
 
 @Composable
-private fun SourceActions(
+internal fun SourceActions(
     kind: String,
     setKind: (String) -> Unit,
     link: String,
     setLink: (String) -> Unit,
     onConnect: (String?, ConnectionMethod?) -> Unit,
     snackbar: SnackbarHostState,
-    onOpenExtensions: () -> Unit,
+    onOpenExtensions: (String) -> Unit,
     onPickFolder: () -> Unit,
     onOpenGuide: () -> Unit = {},
 ) {
@@ -926,7 +873,7 @@ private fun SourceActions(
                     model.connected.value = null
                     edit("")
                     setKind("auto")
-                    onOpenExtensions()
+                    onOpenExtensions(address)
                 }
             }
             fun dismiss() {
@@ -961,42 +908,6 @@ private fun SourceActions(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-internal fun SourcesMenu(
-    expanded: Boolean,
-    onRefresh: () -> Unit,
-    onInstalled: () -> Unit,
-    onAvailable: () -> Unit,
-    onRepositories: () -> Unit,
-    onInstallFile: () -> Unit,
-    onEdit: (() -> Unit)?,
-    onLanguages: () -> Unit,
-    onDisplay: () -> Unit,
-    onGuide: (() -> Unit)? = null,
-    onDismiss: () -> Unit,
-) {
-    fun open(action: () -> Unit) {
-        onDismiss()
-        action()
-    }
-    YomuDropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        YomuMenuItem(stringResource(R.string.ext_refresh), { open(onRefresh) }, icon = ActionIcons.Refresh)
-        YomuMenuItem(stringResource(R.string.ext_installed_tab), { open(onInstalled) }, icon = Icons.Filled.Extension)
-        YomuMenuItem(stringResource(R.string.ext_available_tab), { open(onAvailable) }, icon = ActionIcons.Download)
-        YomuMenuItem(stringResource(R.string.ext_repos_tab), { open(onRepositories) }, icon = Icons.Filled.Language)
-        YomuMenuItem(stringResource(R.string.ext_install_file), { open(onInstallFile) }, icon = Icons.Outlined.FileOpen)
-        SheetRowDivider()
-        if (onGuide != null) {
-            YomuMenuItem(stringResource(R.string.sources_guide_menu), { open(onGuide) }, icon = Icons.AutoMirrored.Outlined.HelpOutline)
-        }
-        YomuMenuItem(stringResource(R.string.source_filters_title), { open(onDisplay) }, icon = Icons.Filled.FilterList)
-        YomuMenuItem(stringResource(R.string.sources_languages_chip), { open(onLanguages) }, icon = Icons.Filled.Translate)
-        if (onEdit != null) {
-            YomuMenuItem(stringResource(R.string.source_bulk_edit), { open(onEdit) }, icon = ActionIcons.Edit)
         }
     }
 }

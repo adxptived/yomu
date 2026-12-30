@@ -40,10 +40,34 @@ fun ExpandableText(
     expandLabel: String? = null,
     collapseLabel: String? = null,
     selectableWhenExpanded: Boolean = false,
+    header: (@Composable () -> Unit)? = null,
 ) {
     var expanded by rememberSaveable(text) { mutableStateOf(false) }
     var overflows by rememberSaveable(text) { mutableStateOf(false) }
     val selectable = expanded && selectableWhenExpanded
+    val toggle: @Composable () -> Unit = {
+        Row(
+            Modifier.then(
+                if (selectable) {
+                    Modifier
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button) { expanded = false }
+                        .heightIn(min = 36.dp)
+                        .padding(horizontal = Dimens.s, vertical = Dimens.xxs)
+                } else {
+                    Modifier
+                },
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Dimens.xxs),
+        ) {
+            val label = if (expanded) collapseLabel else expandLabel
+            if (label != null) {
+                Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            }
+            ExpandChevronIcon(expanded = expanded, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+        }
+    }
     Column(
         modifier
             .fillMaxWidth()
@@ -56,7 +80,18 @@ fun ExpandableText(
                     Modifier
                 },
             ),
+        verticalArrangement = Arrangement.spacedBy(Dimens.xs),
     ) {
+        if (header != null) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                header()
+                if (overflows || expanded) toggle()
+            }
+        }
         val body: @Composable () -> Unit = {
             Text(
                 text = text,
@@ -70,31 +105,8 @@ fun ExpandableText(
         Box(Modifier.yomuAnimateContentSize(YomuMotion.ICON_MORPH_MS)) {
             if (selectable) SelectionContainer { body() } else body()
         }
-        if (overflows || expanded) {
-            Row(
-                Modifier
-                    .padding(top = Dimens.xs)
-                    .align(Alignment.End)
-                    .then(
-                        if (selectable) {
-                            Modifier
-                                .clip(CircleShape)
-                                .clickable(role = Role.Button) { expanded = false }
-                                .heightIn(min = 36.dp)
-                                .padding(horizontal = Dimens.s, vertical = Dimens.xxs)
-                        } else {
-                            Modifier
-                        },
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Dimens.xxs),
-            ) {
-                val label = if (expanded) collapseLabel else expandLabel
-                if (label != null) {
-                    Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                }
-                ExpandChevronIcon(expanded = expanded, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-            }
+        if (header == null && (overflows || expanded)) {
+            Box(Modifier.align(Alignment.Start)) { toggle() }
         }
     }
 }

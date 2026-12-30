@@ -321,6 +321,7 @@ internal fun GroupedSourceRow(
     health: SourceHealth?,
     checking: Boolean,
     editing: Boolean,
+    manage: Boolean = false,
     selected: Boolean,
     onOpen: () -> Unit,
     onSwitchLanguage: (SourceInfo) -> Unit,
@@ -411,7 +412,7 @@ internal fun GroupedSourceRow(
                 YomuCheckbox(checked = selected, onCheckedChange = null)
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (group.variants.size > 1) {
+                    if (!manage && group.variants.size > 1) {
                         Box(Modifier.padding(end = Dimens.xxs)) {
                             CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 36.dp) {
                                 GlassPill(onClick = { langMenuOpen = true }) {
@@ -446,8 +447,15 @@ internal fun GroupedSourceRow(
                             tint = if (group.pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    if (manage) {
+                        app.yomu.core.ui.components.YomuSwitch(
+                            checked = s.enabled,
+                            onCheckedChange = { onToggleEnabled() },
+                            modifier = Modifier.semantics { contentDescription = group.title },
+                        )
+                    }
                     Box {
-                        GlassIconButton(onClick = { rowMenuOpen = true }) {
+                        if (!manage) GlassIconButton(onClick = { rowMenuOpen = true }) {
                             MoreActionIcon(expanded = rowMenuOpen, contentDescription = stringResource(CoreR.string.more))
                         }
                         SourceGroupActionsMenu(
@@ -476,7 +484,7 @@ internal fun GroupedSourceRow(
             .fillMaxWidth()
             .heightIn(min = Dimens.touch)
             .alpha(if (s.enabled && !s.hidden) 1f else 0.55f)
-            .combinedClickable(onClick = onOpen, onLongClick = if (editing) onOpen else onLongClick)
+            .combinedClickable(onClick = if (manage && !editing) ({ rowMenuOpen = true }) else onOpen, onLongClick = if (editing) onOpen else onLongClick)
             .catalogCardSwipe(),
     )
 }
@@ -719,30 +727,6 @@ internal fun GroupedSourceCard(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            val pinInteraction = remember { MutableInteractionSource() }
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .glassBarControl(
-                                        source = pinInteraction,
-                                        role = GlassFinishRole.Tool,
-                                        accent = group.pinned,
-                                    )
-                                    .clickable(
-                                        interactionSource = pinInteraction,
-                                        indication = glassIndication(),
-                                        role = Role.Button,
-                                        onClick = onPin,
-                                    ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                PinTiltIcon(
-                                    pinned = group.pinned,
-                                    contentDescription = stringResource(if (group.pinned) R.string.source_unpin else R.string.source_pin),
-                                    modifier = Modifier.size(17.dp).actionIconPress(pinInteraction),
-                                    tint = if (group.pinned) glassAccentContentColor() else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
                             Box {
                                 val menuInteraction = remember { MutableInteractionSource() }
                                 Box(
@@ -760,10 +744,10 @@ internal fun GroupedSourceCard(
                                         ),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    MoreActionIcon(
-                                        rowMenuOpen,
-                                        stringResource(CoreR.string.more),
-                                        modifier = Modifier.size(17.dp).actionIconPress(menuInteraction),
+                                    Icon(
+                                        ActionIcons.Adjust,
+                                        stringResource(R.string.source_settings),
+                                        modifier = Modifier.size(18.dp).actionIconPress(menuInteraction),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }

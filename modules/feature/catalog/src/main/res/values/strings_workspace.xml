@@ -1,0 +1,14 @@
+<resources>
+    <string name="workspace_mine">Mine</string>
+    <string name="workspace_add">Add</string>
+    <string name="workspace_update">Update</string>
+    <string name="workspace_manage">Manage</string>
+    <string name="workspace_import">Import</string>
+    <string name="workspace_select">Select</string>
+    <string name="workspace_check">Check</string>
+    <string name="workspace_name_link">Name or link</string>
+    <string name="workspace_enable">Sources to enable</string>
+    <string name="workspace_installed">Installed extensions</string>
+    <string name="workspace_excluded">Show excluded sources</string>
+    <string name="workspace_current">No pending updates</string>
+</resources>

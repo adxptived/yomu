@@ -439,9 +439,11 @@ class CatalogSmartFeedScreensTest {
         awaitText("Sources")
         compose.mainClock.advanceTimeBy(500)
         compose.onNodeWithContentDescription("Sources", substring = true).performClick()
-        awaitText("2 languages")
+        awaitText("Fixture Books")
         compose.mainClock.advanceTimeBy(500)
-        compose.onNodeWithText("Updates").performClick()
+        compose.onNodeWithText("Update").performClick()
+        awaitText("Update all")
+        compose.onNodeWithText("Update all").performClick()
         compose.awaitText("Fixture Books Ext · 2.0", timeoutMillis = 8_000)
         compose.onNodeWithText("Update · 1").assertIsDisplayed()
         compose.onNodeWithText("Cancel").performClick()
@@ -472,7 +474,7 @@ class CatalogSmartFeedScreensTest {
         compose.mainClock.advanceTimeBy(500)
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Sources", substring = true).performClick()
-        awaitText("2 languages")
+        awaitText("Fixture Books")
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/catalog_sources_tab.png")
         compose.onNodeWithText("Hide 18+ in Pinned Rail & Discover").assertDoesNotExist()
 
@@ -487,7 +489,7 @@ class CatalogSmartFeedScreensTest {
         covers[covers.fetchSemanticsNodes().lastIndex].performTouchInput {
             swipe(Offset(width * 0.9f, centerY), Offset(width * 0.9f - 80.dp.toPx(), centerY))
         }
-        compose.awaitNode(hasText("Repository"), timeoutMillis = 8_000)
+        compose.awaitNode(hasText("Mine"), timeoutMillis = 8_000)
         compose.mainClock.advanceTimeBy(500)
         compose.onNodeWithContentDescription("Discover", substring = true).performTouchInput {
             swipe(center, center + Offset(140.dp.toPx(), 0f))
@@ -497,23 +499,21 @@ class CatalogSmartFeedScreensTest {
         compose.onRoot().performTouchInput {
             swipe(Offset(width * 0.82f, height * 0.03f), Offset(width * 0.18f, height * 0.03f))
         }
-        compose.awaitNode(hasText("Repository"), timeoutMillis = 8_000)
+        compose.awaitNode(hasText("Mine"), timeoutMillis = 8_000)
         compose.mainClock.advanceTimeBy(500)
-        val toolbar = compose.onNodeWithText("Updates")
-        val initialTop = toolbar.getUnclippedBoundsInRoot().top
-        compose.onNodeWithText("Repository").assertIsDisplayed().performClick()
-        assertEquals(initialTop, toolbar.getUnclippedBoundsInRoot().top)
-        compose.onNodeWithText("LNReader").assertDoesNotExist()
-        compose.onNodeWithText("Check").assertDoesNotExist()
+        compose.onNodeWithText("Add").performClick()
+        awaitText("Import")
+        compose.onNodeWithText("Import").performClick()
+        awaitText("Source link")
+        compose.onNodeWithText("Repository").performClick()
         compose.onNodeWithText("Auto").performClick()
         compose.onNodeWithText("OPDS").performClick()
         compose.onNodeWithContentDescription("Continue").assertIsDisplayed()
-        assertEquals(initialTop, toolbar.getUnclippedBoundsInRoot().top)
-        compose.onNodeWithText("Auto").performClick()
         assertTrue(!linkOpened)
-        compose.onNodeWithTag("sources-more-button").performClick()
-        awaitText("Repositories")
-        compose.onNodeWithText("Installed").performClick()
+        dialogBack()
+        compose.mainClock.advanceTimeBy(600)
+        compose.onNodeWithText("Manage").performClick()
+        compose.onNodeWithContentDescription("Installed extensions").performClick()
         compose.awaitNode(hasText("Manga", substring = true))
         compose.mainClock.advanceTimeBy(600)
         compose.onNodeWithText("Repositories").assertDoesNotExist()
@@ -856,8 +856,8 @@ class CatalogSmartFeedScreensTest {
         compose.mainClock.advanceTimeBy(500)
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Sources", substring = true).performClick()
-        awaitText("Repository")
-        awaitText("2 languages")
+        awaitText("Mine")
+        awaitText("Fixture Books")
         compose.onNodeWithText("Fixture Books").performTouchInput {
             longClick(Offset(left + 80f, centerY))
         }
@@ -889,15 +889,9 @@ class CatalogSmartFeedScreensTest {
         compose.mainClock.advanceTimeBy(500)
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Sources", substring = true).performClick()
-        awaitText("2 languages")
-        fun selectLayout(label: String, layout: SourcesListLayout, viaMenu: Boolean = false) {
-            if (viaMenu) {
-                compose.onNodeWithTag("sources-more-button").performClick()
-                awaitText("Sort and filter sources")
-                compose.onNodeWithText("Sort and filter sources").performClick()
-            } else {
-                compose.onNodeWithContentDescription("Filters").performClick()
-            }
+        awaitText("Fixture Books")
+        fun selectLayout(label: String, layout: SourcesListLayout) {
+            compose.onNodeWithContentDescription("Sort and filter sources").performClick()
             awaitText("View")
             compose.onNodeWithText(label).performClick()
             compose.waitUntil(5_000) {
@@ -927,7 +921,7 @@ class CatalogSmartFeedScreensTest {
             compose.waitForIdle()
         }
         selectLayout("Compact", SourcesListLayout.COMPACT)
-        selectLayout("Cards", SourcesListLayout.CARDS, viaMenu = true)
+        selectLayout("Cards", SourcesListLayout.CARDS)
         selectLayout("Grid", SourcesListLayout.GRID)
         selectLayout("List", SourcesListLayout.LIST)
         compose.onNodeWithText("2 languages", substring = true).assertIsDisplayed()
@@ -951,7 +945,7 @@ class CatalogSmartFeedScreensTest {
         compose.awaitText("Источники", timeoutMillis = 10_000)
         compose.onNodeWithContentDescription("Источники", substring = true).performClick()
         compose.mainClock.advanceTimeBy(700)
-        compose.onNodeWithContentDescription("Фильтры").performClick()
+        compose.onNodeWithContentDescription("Сортировка и фильтры источников").performClick()
         compose.awaitText("Готово", timeoutMillis = 10_000)
         val done = compose.onNodeWithText("Готово").assertIsDisplayed()
         val before = done.getUnclippedBoundsInRoot().top

@@ -49,7 +49,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.platform.testTag
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -299,7 +298,11 @@ fun CatalogSmartFeedScreen(
     var sourcesShowBulk by remember { mutableStateOf(false) }
     var sourcesShowFilters by remember { mutableStateOf(false) }
     var sourcesShowLanguages by remember { mutableStateOf(false) }
-    var sourcesShowMenu by remember { mutableStateOf(false) }
+    var sourcePane by rememberSaveable { mutableStateOf(SourcePane.MINE) }
+    var connectedRepo by remember { mutableStateOf<String?>(null) }
+    var importing by rememberSaveable { mutableStateOf(false) }
+    var importAddress by remember { mutableStateOf("") }
+    var importKind by rememberSaveable { mutableStateOf("auto") }
     var showSourcesGuide by rememberSaveable { mutableStateOf(false) }
     val sourceVisibleIds = remember(state.allGroups) { state.allGroups.mapTo(HashSet()) { it.active.id } }
     val sourcesSelectedVisible = remember(sourcesSelected, sourceVisibleIds) { sourcesSelected.intersect(sourceVisibleIds) }
@@ -583,7 +586,7 @@ fun CatalogSmartFeedScreen(
     val imeOpen by remember(density, imeInsets) {
         androidx.compose.runtime.derivedStateOf { imeInsets.getBottom(density) > 0 }
     }
-    val sourcesSearching = managingSources && (imeOpen || sourceQuery.isNotBlank())
+    val sourcesSearching = managingSources && (imeOpen || (sourcePane.showsSources && sourceQuery.isNotBlank()))
     val compactAllowed = density.fontScale < 1.5f && configuration.screenWidthDp >= 340
     val header = rememberCatalogHeader(
         when (activeTab) {
@@ -592,12 +595,10 @@ fun CatalogSmartFeedScreen(
             CatalogTab.DISCOVER -> state.mode
         },
     )
-    val headerCompact = compactAllowed && header.compact && !hasActiveSearch && !sourcesEditing && !sourcesSearching &&
+    val headerCompact = !managingSources && compactAllowed && header.compact && !hasActiveSearch && !sourcesEditing && !sourcesSearching &&
         !recShowSourcePicker && !recShowStream &&
         !(state.mode is CatalogMode.SourceScope && state.searchActive)
-    val sourceSearchFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     val scopeSearchFocus = remember { androidx.compose.ui.focus.FocusRequester() }
-    var focusSourceSearch by remember { mutableStateOf(false) }
     var focusScopeSearch by remember { mutableStateOf(false) }
     var discoverExpandedPx by remember(density, state.isIncognito) { mutableIntStateOf(0) }
     var sourceScopeExpandedPx by remember(density, state.isIncognito) { mutableIntStateOf(0) }
@@ -651,6 +652,7 @@ fun CatalogSmartFeedScreen(
         when {
             recommendationsSelected -> recommendationsSelected = false
             managingSources && sourcesEditing && !sourcesShowBulk -> sourcesEditing = false
+            managingSources && sourcePane != SourcePane.MINE -> sourcePane = SourcePane.MINE
             state.activeSheet !is CatalogSheet.None -> viewModel.closeSheet()
             hasActiveSearch -> {
                 focusManager.clearFocus()
@@ -674,11 +676,27 @@ fun CatalogSmartFeedScreen(
         }
     }
 
-    var addRepository by remember { mutableStateOf(false) }
+
     var tools by rememberSaveable(managingSources) { mutableStateOf<String?>(null) }
+    if (managingSources && importing) {
+        SourceImportSheet(
+            kind = importKind, onKind = { importKind = it },
+            address = importAddress, onAddress = { importAddress = it },
+            onDismiss = { importing = false },
+            onConnect = { address, method -> importing = false; onConnect(address, method) },
+            onFolder = { importing = false; pickFolder.launch(null) },
+            onFile = { importing = false; tools = "file" },
+            onGuide = { importing = false; showSourcesGuide = true },
+            onConnected = { url ->
+                importing = false
+                sourcePane = SourcePane.ADD
+                connectedRepo = url
+            },
+        )
+    }
     if (managingSources && tools != null) {
         YomuSheet(onDismiss = { tools = null }) {
-            Box(Modifier.fillMaxWidth().height(LocalConfiguration.current.screenHeightDp.dp * 0.82f)) {
+            Box(Modifier.fillMaxWidth().height(LocalConfiguration.current.screenHeightDp.dp * 0.62f)) {
                 ExtensionsScreen(
                     viewModel = koinViewModel(key = "source-tools"),
                     embedded = true,
@@ -692,7 +710,8 @@ fun CatalogSmartFeedScreen(
                         sourcesEditing = false
                         viewModel.sourceQuery.value = ""
                         header.expand()
-                        addRepository = true
+                        importKind = "repo"
+                        importing = true
                     },
                     onOpenSourceSettings = onOpenSourceSettings,
                     onOpenSource = { id -> tools = null; viewModel.selectSourceById(id) },
@@ -717,7 +736,7 @@ fun CatalogSmartFeedScreen(
     )
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val canSwipe = if (managingSources) {
-        !sourcesEditing && !sourcesSearching && !sourcesShowMenu && !sourcesShowFilters && !sourcesShowLanguages
+        !sourcesEditing && !sourcesSearching && !importing && tools == null && !sourcesShowFilters && !sourcesShowLanguages
     } else {
         !hasActiveSearch && !showMenu && state.activeSheet == CatalogSheet.None
     }
@@ -939,39 +958,61 @@ fun CatalogSmartFeedScreen(
                                     )
                                 },
                                 sources = {
-                                    SourcesManagerContent(
-                                        state = state,
-                                        viewModel = viewModel,
-                                        topInset = sourcesTopInset,
-                                        editing = sourcesEditing,
-                                        selected = sourcesSelected,
-                                        showBulk = sourcesShowBulk,
-                                        showFilters = sourcesShowFilters,
-                                        showLanguages = sourcesShowLanguages,
-                                        onToggleSelect = { id ->
-                                            sourcesSelected = if (id in sourcesSelected) sourcesSelected - id else sourcesSelected + id
-                                        },
-                                        onClearSelection = { sourcesSelected = emptySet() },
-                                        onShowBulk = { sourcesShowBulk = it },
-                                        onShowFilters = { sourcesShowFilters = it },
-                                        onShowLanguages = { sourcesShowLanguages = it },
-                                        onAtTopChanged = { atTop -> if (atTop && managingSources) header.expand() },
-                                        onSelectGroup = viewModel::selectSource,
-                                        onConnect = onConnect,
-                                        snackbar = snackbar,
-                                        onPickFolder = { pickFolder.launch(null) },
-                                        onReviewUpdates = { pkg ->
-                                            updatePackage = pkg
-                                            reviewUpdates = true
-                                        },
-                                        addRepository = addRepository,
-                                        onRepositoryShown = { addRepository = false },
-                                        onOpenExtensions = { tools = "available" },
-                                        onOpenWebView = onOpenWebView,
-                                        onOpenSourceSettings = onOpenSourceSettings,
-                                        onOpenGuide = { showSourcesGuide = true },
-                                        onDismiss = viewModel::closeSheet,
-                                    )
+                                    when (sourcePane) {
+                                        SourcePane.ADD -> if (tools == null) {
+                                            ExtensionsScreen(
+                                                viewModel = koinViewModel(key = "source-tools"),
+                                                embedded = true, openAvailable = true,
+                                                inlineTop = sourcesTopInset,
+                                                connectedRepo = connectedRepo,
+                                                onRepoConsumed = { connectedRepo = null },
+                                                onBack = { sourcePane = SourcePane.MINE },
+                                                onImport = { address ->
+                                                    importKind = "auto"
+                                                    importAddress = address
+                                                    importing = true
+                                                },
+                                                onRepositories = { tools = "repositories" },
+                                                onGuide = { showSourcesGuide = true },
+                                                onOpenSourceSettings = onOpenSourceSettings,
+                                                onOpenSource = viewModel::selectSourceById,
+                                            )
+                                        }
+                                        SourcePane.UPDATES -> SourceUpdatesPane(
+                                            viewModel, sourcesTopInset,
+                                            onInstalled = { tools = "installed" },
+                                            onReview = { pkg -> updatePackage = pkg; reviewUpdates = true },
+                                        )
+                                        else -> SourcesManagerContent(
+                                            state = state,
+                                            viewModel = viewModel,
+                                            topInset = sourcesTopInset,
+                                            editing = sourcesEditing,
+                                            selected = sourcesSelected,
+                                            showBulk = sourcesShowBulk,
+                                            showFilters = sourcesShowFilters,
+                                            showLanguages = sourcesShowLanguages,
+                                            onToggleSelect = { id ->
+                                                sourcesSelected = if (id in sourcesSelected) sourcesSelected - id else sourcesSelected + id
+                                            },
+                                            onClearSelection = { sourcesSelected = emptySet() },
+                                            onShowBulk = { sourcesShowBulk = it },
+                                            onShowFilters = { sourcesShowFilters = it },
+                                            onShowLanguages = { sourcesShowLanguages = it },
+                                            onAtTopChanged = { atTop -> if (atTop && managingSources) header.expand() },
+                                            onSelectGroup = viewModel::selectSource,
+                                            onPickFolder = { pickFolder.launch(null) },
+                                            onReviewUpdates = { pkg ->
+                                                updatePackage = pkg
+                                                reviewUpdates = true
+                                            },
+                                            manage = sourcePane == SourcePane.MANAGE,
+                                            onOpenExtensions = { sourcePane = SourcePane.ADD },
+                                            onOpenWebView = onOpenWebView,
+                                            onOpenSourceSettings = onOpenSourceSettings,
+                                            onDismiss = viewModel::closeSheet,
+                                        )
+                                    }
                                 },
                                 discover = {
                                     AnimatedContent(
@@ -1161,7 +1202,7 @@ fun CatalogSmartFeedScreen(
                                 ) {
                                     CatalogHeaderRows(
                                         activeTab = activeTab,
-                                        updates = state.extensionUpdates,
+                                        updates = if (managingSources) 0 else state.extensionUpdates,
                                         compact = headerCompact,
                                         showTabs = !recShowSourcePicker && !recShowStream &&
                                             (activeTab != CatalogTab.DISCOVER || state.mode == CatalogMode.Discover || !hasActiveSearch),
@@ -1170,7 +1211,25 @@ fun CatalogSmartFeedScreen(
                                         collapsedButtonsWidth = collapsedButtonsWidth,
                                         onSelectTab = selectCatalogTab,
                                     ) { collapsed, hintModifier ->
-                                        if (activeTab == CatalogTab.RECOMMENDATIONS && !recShowSourcePicker && !recShowStream) {
+                                        if (managingSources) {
+                                            SourcePaneHeader(
+                                                pane = sourcePane, updates = state.extensionUpdates,
+                                                onPane = {
+                                                    focusManager.clearFocus()
+                                                    keyboard?.hide()
+                                                    sourcesEditing = false
+                                                    sourcesShowBulk = false
+                                                    sourcePane = it
+                                                    header.expand()
+                                                },
+                                                query = sourceQuery,
+                                                onQuery = { viewModel.sourceQuery.value = it },
+                                                onFilters = { sourcesShowFilters = true },
+                                                editing = sourcesEditing,
+                                                onEdit = { sourcesEditing = !sourcesEditing },
+                                                onInstalled = { tools = "installed" },
+                                            )
+                                        } else if (activeTab == CatalogTab.RECOMMENDATIONS && !recShowSourcePicker && !recShowStream) {
                                             val totalSources = recState.sourcePickerEntries.size
                                             val selectedCount = if (recState.profileSummary.manualSourceSelectionActive) {
                                                 recState.profileSummary.selectedSourceIds.size +
@@ -1189,12 +1248,6 @@ fun CatalogSmartFeedScreen(
                                                 onOpenSettings = onOpenRecommendationsSettings,
                                             )
                                         } else {
-                                            LaunchedEffect(focusSourceSearch, collapsed, managingSources) {
-                                                if (focusSourceSearch && !collapsed && managingSources) {
-                                                    sourceSearchFocus.requestFocus()
-                                                    focusSourceSearch = false
-                                                }
-                                            }
                                             LaunchedEffect(focusScopeSearch, collapsed, managingSources) {
                                                 if (focusScopeSearch && !collapsed && !managingSources && state.mode is CatalogMode.SourceScope) {
                                                     scopeSearchFocus.requestFocus()
@@ -1202,56 +1255,22 @@ fun CatalogSmartFeedScreen(
                                                 }
                                             }
                                             CatalogCompactTopBar(
-                                            managingSources = managingSources,
                                             collapsed = collapsed,
                                             hintModifier = hintModifier,
-                                            query = if (managingSources) sourceQuery else state.searchQuery,
+                                            query = state.searchQuery,
                                             placeholder = placeholder,
                                             searchActive = !managingSources && state.searchActive,
                                             launchSearch = !managingSources && state.mode == CatalogMode.Discover,
-                                            searchFocusRequester = if (managingSources) sourceSearchFocus else scopeSearchFocus,
+                                            searchFocusRequester = scopeSearchFocus,
                                             showFilterButton = filterActionVisible,
-                                            filterCount = if (managingSources) sourceFilter.activeCount else activeSourceFilterCount + resultRules.count,
-                                            onFilterClick = {
-                                                if (managingSources) {
-                                                    viewModel.showExcludedSources(false)
-                                                    sourcesShowFilters = true
-                                                } else {
-                                                    viewModel.openFilterSheet()
-                                                }
-                                            },
+                                            filterCount = activeSourceFilterCount + resultRules.count,
+                                            onFilterClick = { viewModel.openFilterSheet() },
                                             isIncognito = state.isIncognito,
                                             showMenu = showMenu,
                                             onToggleMenu = { showMenu = it },
-                                            sourcesEditing = sourcesEditing,
-                                            sourcesMenuExpanded = sourcesShowMenu,
-                                            onToggleSourcesMenu = { sourcesShowMenu = it },
-                                            sourcesMenu = {
-                                                SourcesMenu(
-                                                    expanded = sourcesShowMenu,
-                                                    onInstalled = { tools = "installed" },
-                                                    onAvailable = { tools = "available" },
-                                                    onRepositories = { tools = "repositories" },
-                                                    onInstallFile = { tools = "file" },
-                                                    onEdit = if (state.allGroups.isEmpty()) null else ({ sourcesEditing = true }),
-                                                    onLanguages = { sourcesShowLanguages = true },
-                                                    onDisplay = { sourcesShowFilters = true },
-                                                    onGuide = { showSourcesGuide = true },
-                                                    onRefresh = { viewModel.refreshSources() },
-                                                    onDismiss = { sourcesShowMenu = false },
-                                                )
-                                            },
-                                            onSetSourcesEditing = { sourcesEditing = it },
-                                            onQueryChange = {
-                                                if (managingSources) viewModel.sourceQuery.value = it
-                                                else viewModel.setSearchQuery(it)
-                                            },
+                                            onQueryChange = { viewModel.setSearchQuery(it) },
                                             onFocusSearch = {
                                                 when {
-                                                    managingSources -> {
-                                                        header.expand()
-                                                        focusSourceSearch = true
-                                                    }
                                                     state.mode is CatalogMode.SourceScope -> {
                                                         if (collapsed) {
                                                             header.expand()
@@ -1268,12 +1287,9 @@ fun CatalogSmartFeedScreen(
                                             onSubmitSearch = {
                                                 focusManager.clearFocus()
                                                 keyboard?.hide()
-                                                if (!managingSources) viewModel.submitSearch()
+                                                viewModel.submitSearch()
                                             },
-                                            onClearQuery = {
-                                                if (managingSources) viewModel.sourceQuery.value = ""
-                                                else viewModel.setSearchQuery("")
-                                            },
+                                            onClearQuery = { viewModel.setSearchQuery("") },
                                             onCloseSearch = {
                                                 focusManager.clearFocus()
                                                 keyboard?.hide()
@@ -1408,7 +1424,7 @@ fun CatalogSmartFeedScreen(
                                         }
                                     }
                                 }
-                                if (managingSources) {
+                                if (managingSources && sourcePane.showsSources) {
                                     SourceActiveFilterChips(
                                         filter = sourceFilter,
                                         showingExcluded = state.showingExcludedGroups,
@@ -1503,7 +1519,7 @@ fun CatalogSmartFeedScreen(
             onOpenAudiobookshelf = { onConnect(null, ConnectionMethod.AUDIOBOOKSHELF) },
             onOpenAudio = { onConnect(null, ConnectionMethod.AUDIO_LINK) },
             onOpenRepositories = { tools = "repositories" },
-            onOpenAvailable = { tools = "available" },
+            onOpenAvailable = { sourcePane = SourcePane.ADD },
         )
     }
 
@@ -2252,7 +2268,6 @@ private fun CatalogSearchScope.labelRes(): Int = when (this) {
 
 @Composable
 private fun CatalogCompactTopBar(
-    managingSources: Boolean,
     collapsed: Boolean,
     hintModifier: Modifier,
     query: String,
@@ -2266,11 +2281,6 @@ private fun CatalogCompactTopBar(
     isIncognito: Boolean,
     showMenu: Boolean,
     onToggleMenu: (Boolean) -> Unit,
-    sourcesEditing: Boolean,
-    sourcesMenuExpanded: Boolean,
-    onToggleSourcesMenu: (Boolean) -> Unit,
-    sourcesMenu: @Composable () -> Unit,
-    onSetSourcesEditing: (Boolean) -> Unit,
     onQueryChange: (String) -> Unit,
     onFocusSearch: () -> Unit,
     onSubmitSearch: () -> Unit,
@@ -2359,7 +2369,7 @@ private fun CatalogCompactTopBar(
                         modifier = Modifier
                             .fillMaxWidth()
                             .focusRequester(searchFocusRequester)
-                            .onFocusChanged { if (it.isFocused && !managingSources) onFocusSearch() },
+                            .onFocusChanged { if (it.isFocused) onFocusSearch() },
                     )
                 }
                 if (query.isNotEmpty()) {
@@ -2395,12 +2405,10 @@ private fun CatalogCompactTopBar(
         }
 
         val trailingMode = when {
-            !managingSources && (searchActive || query.isNotEmpty()) -> "close"
-            managingSources && sourcesEditing -> "check"
-            managingSources -> "sources_more"
+            (searchActive || query.isNotEmpty()) -> "close"
             else -> "discover_more"
         }
-        if (!searchActive && !managingSources && !collapsed) {
+        if (!searchActive && !collapsed) {
             UpdateTopBarBadge()
         }
         Box {
@@ -2424,26 +2432,13 @@ private fun CatalogCompactTopBar(
                                 tint = MaterialTheme.colorScheme.onSurface,
                             )
                         }
-                        "check" -> GlassIconButton(
-                            onClick = { onSetSourcesEditing(false) },
-                            modifier = Modifier.testTag("sources-more-button"),
-                        ) {
-                            Icon(ActionIcons.Check, stringResource(R.string.source_bulk_done))
-                        }
-                        "sources_more" -> GlassIconButton(
-                            onClick = { onToggleSourcesMenu(true) },
-                            modifier = Modifier.testTag("sources-more-button"),
-                        ) {
-                            MoreActionIcon(expanded = sourcesMenuExpanded, contentDescription = stringResource(CoreR.string.more))
-                        }
                         else -> GlassIconButton(onClick = { onToggleMenu(true) }) {
                             MoreActionIcon(expanded = showMenu, contentDescription = stringResource(CoreR.string.more))
                         }
                     }
                 }
             }
-            if (managingSources) sourcesMenu()
-            YomuDropdownMenu(expanded = !managingSources && showMenu, onDismissRequest = { onToggleMenu(false) }) {
+            YomuDropdownMenu(expanded = showMenu, onDismissRequest = { onToggleMenu(false) }) {
                 YomuMenuItem(
                     text = stringResource(R.string.catalog_tab_history),
                     icon = Icons.Outlined.History,

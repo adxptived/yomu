@@ -358,7 +358,7 @@ class AppSettings(
 
     /** Preferred display mode on the Sources tab (list, compact rows, 2-column cards, icon grid). */
     val sourceViews = json("source_views", SourceViews(), SourceViews.serializer())
-    val catalogSourcesLayout = enum("catalog_sources_layout", SourcesListLayout.LIST)
+    val catalogSourcesLayout = enum("catalog_sources_layout", SourcesListLayout.CARDS)
 
     /** Preferred layout for Genres and tags in catalog search filters (groups, grid, chips, list). */
     val catalogSearchTagsLayout = enum("catalog_search_tags_layout", SearchTagsLayout.GROUPS)

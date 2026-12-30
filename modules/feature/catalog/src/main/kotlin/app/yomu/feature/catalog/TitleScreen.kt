@@ -923,14 +923,17 @@ private fun TitleContent(
         }
         val renderChaptersHeader: @Composable (Modifier) -> Unit = { headerModifier ->
             val list = displayedChapters
+            val shownCount = remember(list, stats.positions) {
+                list?.mapTo(HashSet(list.size)) { stats.positions[it.id]?.toLong() ?: -it.id }?.size
+            }
             TitleActionRow(
                 modifier = headerModifier.fillMaxWidth().padding(start = Dimens.l, end = Dimens.s, top = Dimens.s),
                 details = {
                     Text(
                         when {
-                            list == null -> stringResource(R.string.chapters)
-                            list.size != total -> stringResource(R.string.chapters_shown_of, list.size, total)
-                            else -> pluralStringResource(R.plurals.chapters_count, list.size, list.size)
+                            shownCount == null -> stringResource(R.string.chapters)
+                            shownCount != total -> stringResource(R.string.chapters_shown_of, shownCount, total)
+                            else -> pluralStringResource(R.plurals.chapters_count, shownCount, shownCount)
                         },
                         style = MaterialTheme.typography.titleMedium,
                     )
@@ -2482,20 +2485,20 @@ private fun MissingSourceCard(onMigrate: () -> Unit) {
 
 @Composable
 private fun Description(text: String) {
-    Column(
-        Modifier.fillMaxWidth().padding(Dimens.l),
-        verticalArrangement = Arrangement.spacedBy(Dimens.s),
-    ) {
-        Text(stringResource(R.string.title_about_heading), style = MaterialTheme.typography.titleMedium)
-        ExpandableText(
-            text = text.trim(),
-            collapsedMaxLines = 3,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            expandLabel = stringResource(R.string.show_more),
-            collapseLabel = stringResource(R.string.show_less),
-            selectableWhenExpanded = true,
-        )
-    }
+    ExpandableText(
+        text = text.trim(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = Dimens.l, end = Dimens.l, top = Dimens.m, bottom = Dimens.xs),
+        collapsedMaxLines = 3,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        expandLabel = stringResource(R.string.show_more),
+        collapseLabel = stringResource(R.string.show_less),
+        selectableWhenExpanded = true,
+        header = {
+            Text(stringResource(R.string.title_about_heading), style = MaterialTheme.typography.titleMedium)
+        },
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)

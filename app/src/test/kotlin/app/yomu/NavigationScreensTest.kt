@@ -84,7 +84,7 @@ class NavigationScreensTest {
         val sources = hasContentDescription("Sources", substring = true) and hasClickAction()
         compose.awaitNode(sources)
         compose.onNode(sources).assertIsDisplayed().performClick()
-        awaitText("Source link")
+        awaitText("Mine")
         compose.awaitNode(hasSetTextAction())
     }
 

@@ -324,6 +324,13 @@ private fun errorDetails(e: AppError, message: String): String? = when (e) {
         }
 }
 
+/** Structured, redacted diagnostic log for expandable error details on inline/source error cards. */
+fun formatErrorLog(context: android.content.Context, error: Throwable): String {
+    val e = AppError.from(error)
+    val message = errorMessage(context, e)
+    return buildDiagnosticDetails(error, e, errorDetails(e, message))
+}
+
 private fun buildDiagnosticDetails(error: Throwable, appError: AppError, details: String?): String = ErrorRedaction.redact(
     buildString {
         val now = Instant.now()
