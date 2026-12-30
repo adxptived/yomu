@@ -14,6 +14,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -37,10 +38,20 @@ class LibriVoxSource(private val api: String = "https://librivox.org") : HttpSou
             values = LANGUAGE_LABELS,
             keys = LANGUAGE_KEYS,
         ),
+        Filter.Select(
+            name = "Genre",
+            values = GENRE_LABELS,
+            keys = GENRE_KEYS,
+        ),
     )
 
     private fun selectedLanguage(filters: FilterList): String? {
         val select = filters.filterIsInstance<Filter.Select>().firstOrNull() ?: return null
+        return select.keys.getOrNull(select.state)?.takeIf { it.isNotBlank() }
+    }
+
+    private fun selectedGenre(filters: FilterList): String? {
+        val select = filters.filterIsInstance<Filter.Select>().getOrNull(1) ?: return null
         return select.keys.getOrNull(select.state)?.takeIf { it.isNotBlank() }
     }
 
@@ -59,12 +70,17 @@ class LibriVoxSource(private val api: String = "https://librivox.org") : HttpSou
     override suspend fun getPopular(page: Int) = list(feed("", page))
     override suspend fun getLatest(page: Int) = list(feed("sort_field=id&sort_order=desc", page))
 
-    /** The API matches title prefixes ("^") and exact author surnames; supports optional language filter (incl. Russian). */
+    /** The API matches title prefixes ("^") and exact author surnames; supports optional language & genre filters. */
     override suspend fun search(query: String, filters: FilterList, page: Int): ItemsPage = coroutineScope {
         val q = query.trim()
         val langFilter = selectedLanguage(filters)
+        val genreFilter = selectedGenre(filters)
         if (q.isEmpty()) {
-            if (langFilter != null) return@coroutineScope list(feed("language=${enc(langFilter)}", page))
+            val parts = listOfNotNull(
+                langFilter?.let { "language=${enc(it)}" },
+                genreFilter?.let { "genre=${enc(it)}" },
+            )
+            if (parts.isNotEmpty()) return@coroutineScope list(feed(parts.joinToString("&"), page))
             return@coroutineScope getPopular(page)
         }
         val failure = AtomicReference<Exception?>(null)
@@ -88,10 +104,10 @@ class LibriVoxSource(private val api: String = "https://librivox.org") : HttpSou
         val byTitle = titleDef.await()
         val byAuthor = authorDef.await()
         val merged = (byTitle + byAuthor).distinctBy { it.url }
-        val items = if (langFilter != null) {
-            merged.filter { it.language.equals(langFilter, ignoreCase = true) }
-        } else {
-            merged
+        val items = merged.filter { item ->
+            val langOk = langFilter == null || item.language.equals(langFilter, ignoreCase = true)
+            val genreOk = genreFilter == null || item.genres.any { it.contains(genreFilter, ignoreCase = true) }
+            langOk && genreOk
         }
         if (merged.isEmpty()) failure.get()?.let { throw it }
         ItemsPage(items, byTitle.size >= PAGE || byAuthor.size >= PAGE)
@@ -99,16 +115,47 @@ class LibriVoxSource(private val api: String = "https://librivox.org") : HttpSou
 
     override suspend fun getDetails(item: SItem): SItem {
         if (item.links.isNotEmpty()) return item
-        val id = item.memo?.let { Regex(""""id"\s*:\s*"?(\d+)""").find(it)?.groupValues?.get(1) } ?: return item
+        val id = extractId(item) ?: return item
         return parse(getJsonText("$api/api/feed/audiobooks/?format=json&coverart=1&id=$id")).firstOrNull() ?: item
     }
+
+    override suspend fun getDownloadLinks(book: SItem): List<SBookLink> {
+        if (book.links.isNotEmpty()) return book.links
+        decodeMemo(book.memo)?.links?.takeIf { it.isNotEmpty() }?.let { return it }
+        val id = extractId(book) ?: return emptyList()
+        val fetched = runCatching { getDetails(book).links }.getOrNull().orEmpty()
+        if (fetched.isNotEmpty()) return fetched
+        return listOf(SBookLink("${api.trimEnd('/')}/rss/$id", MIME_AUDIO_FEED))
+    }
+
+    private fun extractId(item: SItem): String? {
+        decodeMemo(item.memo)?.id?.takeIf { it.isNotBlank() }?.let { return it }
+        item.memo?.let { Regex(""""id"\s*:\s*"?(\d+)""").find(it)?.groupValues?.get(1) }?.let { return it }
+        return Regex("""[?&]p=(\d+)""").find(item.url)?.groupValues?.get(1)
+    }
+
+    @Serializable
+    private data class LibriVoxMemo(val id: String, val links: List<SBookLink> = emptyList())
 
     companion object {
         private const val PAGE = 30
         private val LANGUAGE_LABELS = listOf("All", "Russian", "English", "German", "French", "Spanish", "Italian")
         private val LANGUAGE_KEYS = listOf("", "Russian", "English", "German", "French", "Spanish", "Italian")
+        private val GENRE_LABELS = listOf(
+            "All", "Action & Adventure", "Fantasy", "Science Fiction", "Detective & Mystery",
+            "Horror & Supernatural", "Romance", "Historical Fiction", "Humor", "Drama",
+            "Children's Fiction", "Biography", "Philosophy", "Poetry",
+        )
+        private val GENRE_KEYS = listOf(
+            "", "Action & Adventure Fiction", "Fantasy Fiction", "Science Fiction", "Detective Fiction",
+            "Horror & Supernatural Fiction", "Romance", "Historical Fiction", "Humorous Fiction", "Dramatic Readings",
+            "Children's Fiction", "Biography & Autobiography", "Philosophy", "Poetry",
+        )
         private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
         private val TAGS = Regex("<[^>]+>")
+
+        private fun decodeMemo(memo: String?): LibriVoxMemo? =
+            memo?.let { runCatching { app.yomu.source.SourceNetwork.json.decodeFromString(LibriVoxMemo.serializer(), it) }.getOrNull() }
 
         /** Books of an API answer; `{"error": …}` (nothing found) is an empty list. */
         internal fun parse(text: String): List<SItem> {
@@ -145,7 +192,7 @@ class LibriVoxSource(private val api: String = "https://librivox.org") : HttpSou
                 language = o.str("language"),
                 links = links,
                 initialized = true,
-                memo = """{"id":"$id"}""",
+                memo = app.yomu.source.SourceNetwork.json.encodeToString(LibriVoxMemo.serializer(), LibriVoxMemo(id, links)),
             )
         }
 

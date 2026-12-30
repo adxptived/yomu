@@ -1266,14 +1266,16 @@ private fun TitleContent(
                 }
 
                 if (isBook) {
-                    item(key = "links-title") {
-                        Text(
-                            stringResource(R.string.title_files),
-                            style = MaterialTheme.typography.titleMedium,
-                            modifier = tabBodyModifier.padding(horizontal = Dimens.l, vertical = Dimens.m),
-                        )
-                    }
                     val l = links
+                    if (!(l != null && l.isEmpty() && loadError != null && !refreshing)) {
+                        item(key = "links-title") {
+                            Text(
+                                stringResource(R.string.title_files),
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = tabBodyModifier.padding(horizontal = Dimens.l, vertical = Dimens.m),
+                            )
+                        }
+                    }
                     when {
                         l == null -> item(key = "links-loading") {
                             Box(tabBodyModifier.fillMaxWidth().padding(Dimens.l), contentAlignment = Alignment.Center) { ExpressiveLoadingIndicator() }

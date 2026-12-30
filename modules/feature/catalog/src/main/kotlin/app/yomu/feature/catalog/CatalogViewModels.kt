@@ -1987,7 +1987,7 @@ class TitleViewModel(
 
     init {
         viewModelScope.launch(ScreenErrors) {
-            val e = initialEntry ?: catalog.entry(entryId) ?: return@launch
+            val e = initialEntry ?: catalog.entry(entryId) ?: entry.first { it != null } ?: return@launch
             if (e.type == ContentType.BOOK || e.type == ContentType.AUDIO) {
                 loadLinks()
             } else if (!catalog.hasChapters(entryId)) {
@@ -2179,20 +2179,31 @@ class TitleViewModel(
     fun refresh() = viewModelScope.launch(ScreenErrors) {
         refreshing.value = true
         loadError.value = null
-        runCatchingApp {
-            val added = catalog.refresh(entryId)
-            // "Added" counts notifications, which exclude the first sync. Room may still be
-            // delivering the previous empty snapshot when the transaction returns.
-            _emptyChaptersConfirmed.value = added == 0 && allChapters.value.isNullOrEmpty() &&
-                !catalog.hasChapters(entryId)
-            added
-        }
-            .onSuccess { n ->
-                titleRefreshStamps[entryId] = System.currentTimeMillis()
-                if (n > 0) _events.send(CatalogEvent.Message(R.string.title_new_chapters, n.toString()))
+        val isBookOrAudio = entry.value?.type == ContentType.BOOK || entry.value?.type == ContentType.AUDIO
+        if (isBookOrAudio) {
+            loadLinks(forceRefresh = true)
+            runCatchingApp { catalog.refresh(entryId) }
+                .onSuccess { titleRefreshStamps[entryId] = System.currentTimeMillis() }
+                .onFailure { err ->
+                    if (loadError.value == null && links.value.isNullOrEmpty()) {
+                        loadError.value = err
+                    }
+                }
+        } else {
+            runCatchingApp {
+                val added = catalog.refresh(entryId)
+                // "Added" counts notifications, which exclude the first sync. Room may still be
+                // delivering the previous empty snapshot when the transaction returns.
+                _emptyChaptersConfirmed.value = added == 0 && allChapters.value.isNullOrEmpty() &&
+                    !catalog.hasChapters(entryId)
+                added
             }
-            .onFailure { loadError.value = it }
-        if (entry.value?.type == ContentType.BOOK || entry.value?.type == ContentType.AUDIO) loadLinks()
+                .onSuccess { n ->
+                    titleRefreshStamps[entryId] = System.currentTimeMillis()
+                    if (n > 0) _events.send(CatalogEvent.Message(R.string.title_new_chapters, n.toString()))
+                }
+                .onFailure { loadError.value = it }
+        }
         if (externalMetadata.value != null && (
                 _trackerDetails.value == null ||
                 _trackerCharacters.value is TrackerSectionState.Failed ||
@@ -2206,10 +2217,22 @@ class TitleViewModel(
     }
 
     /** Download links of a catalog book: preferred formats first, duplicates removed. */
-    private suspend fun loadLinks() {
+    private suspend fun loadLinks(forceRefresh: Boolean = false) {
+        if (forceRefresh) catalog.invalidateBookLinks(entryId)
+        val previous = links.value
+        if (previous.isNullOrEmpty()) {
+            links.value = null
+        }
         runCatchingApp { catalog.bookLinks(entryId) }
-            .onSuccess { links.value = it }
-            .onFailure { loadError.value = it; links.value = emptyList() }
+            .onSuccess {
+                loadError.value = null
+                links.value = it
+            }
+            .onFailure {
+                loadError.value = it
+                // Keep previously loaded links usable on transient refresh errors instead of wiping them out.
+                links.value = previous?.takeIf { it.isNotEmpty() } ?: emptyList()
+            }
     }
 
     /** Adds the title to a tab or takes it out. */

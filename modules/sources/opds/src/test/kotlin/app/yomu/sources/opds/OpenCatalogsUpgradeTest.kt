@@ -110,4 +110,73 @@ class OpenCatalogsUpgradeTest {
             assertTrue(path.contains("filter=free-ebooks"), "Expected filter=free-ebooks in $path")
         }
     }
+
+    @Test
+    fun `GutenbergSource getDownloadLinks uses persisted memo offline and falls back to gutenberg direct links when Gutendex fails`() = runBlocking {
+        MockWebServer().use { gutendex ->
+            MockWebServer().use { opdsServer ->
+                val listJson = """
+                    {"results":[{"id":2554,"title":"Crime and Punishment","authors":[{"name":"Dostoevsky, Fyodor"}],
+                    "subjects":["Crime -- Psychological aspects -- Fiction"],
+                    "languages":["en"],
+                    "formats":{"application/epub+zip":"https://www.gutenberg.org/ebooks/2554.epub3.images","text/plain; charset=utf-8":"https://www.gutenberg.org/files/2554/2554-0.txt"}}]}
+                """.trimIndent()
+                gutendex.enqueue(MockResponse().setBody(listJson).setHeader("Content-Type", "application/json"))
+                val fallback = OpdsSource("Project Gutenberg", opdsServer.url("/opds").toString())
+                val src = GutenbergSource(gutendex.url("").toString().trimEnd('/'), fallbackOpds = fallback)
+
+                val page = src.getPopular(1)
+                val item = page.items.single()
+                assertEquals("https://www.gutenberg.org/ebooks/2554", src.webUrl(item))
+
+                // Simulate DB round-trip (transient links dropped, memo preserved): resolves offline without hitting Gutendex!
+                val fromDb = item.copy(links = emptyList())
+                val memoLinks = src.getDownloadLinks(fromDb)
+                assertEquals(2, memoLinks.size)
+                assertEquals(1, gutendex.requestCount)
+
+                // Simulate legacy DB item with no memo while Gutendex is down (500): falls back to direct gutenberg.org links!
+                gutendex.enqueue(MockResponse().setResponseCode(500))
+                val legacyFromDb = item.copy(links = emptyList(), memo = null)
+                val fallbackLinks = src.getDownloadLinks(legacyFromDb)
+                assertTrue(fallbackLinks.any { it.url == "https://www.gutenberg.org/ebooks/2554.epub3.images" })
+            }
+        }
+    }
+
+    @Test
+    fun `LibriVoxSource and GoogleBooksSource persist links in memo across DB round-trip`() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(
+                MockResponse().setBody(
+                    """{"books":[{"id":"42","title":"Война и мир","language":"Russian","url_librivox":"https://librivox.org/42","url_rss":"https://librivox.org/rss/42","url_zip_file":"https://archive.org/download/42.zip"}]}""",
+                ).setHeader("Content-Type", "application/json"),
+            )
+            val lv = LibriVoxSource(server.url("").toString().trimEnd('/'))
+            val item = lv.getPopular(1).items.single()
+            // Drop transient links (simulating DB reload) — must resolve from memo without extra HTTP request.
+            val links = lv.getDownloadLinks(item.copy(links = emptyList()))
+            assertEquals(2, links.size)
+            assertEquals(1, server.requestCount)
+
+            // Legacy DB item with only {"id":"42"} and server down — still derives RSS feed link.
+            server.enqueue(MockResponse().setResponseCode(500))
+            val legacyLinks = lv.getDownloadLinks(item.copy(links = emptyList(), memo = """{"id":"42"}"""))
+            assertTrue(legacyLinks.any { it.url.endsWith("/rss/42") })
+        }
+
+        MockWebServer().use { server ->
+            server.enqueue(
+                MockResponse().setBody(
+                    """{"totalItems":1,"items":[{"id":"abc123","volumeInfo":{"title":"Test Book","language":"en"},"accessInfo":{"publicDomain":true,"epub":{"downloadLink":"https://books.google.com/dl/abc123.epub"}}}]}""",
+                ).setHeader("Content-Type", "application/json"),
+            )
+            val gb = GoogleBooksSource(server.url("/volumes").toString())
+            val item = gb.getPopular(1).items.single()
+            val links = gb.getDownloadLinks(item.copy(links = emptyList()))
+            assertEquals(1, links.size)
+            assertEquals("https://books.google.com/dl/abc123.epub", links.single().url)
+            assertEquals(1, server.requestCount)
+        }
+    }
 }

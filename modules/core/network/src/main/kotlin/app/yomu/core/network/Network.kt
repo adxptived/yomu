@@ -525,7 +525,7 @@ class NetworkMonitor(context: Context) {
 
     private fun current(): NetworkCapabilities? = cm?.activeNetwork?.let { cm.getNetworkCapabilities(it) }
 
-    val isOnline: Boolean get() = current().isUsableOnline()
+    val isOnline: Boolean get() = current().isUsableOnline() || activeNetworks.isNotEmpty()
     val isUnmetered: Boolean get() = current()?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true
 
     /** True when Android's system-wide Data Saver restricts background data on the active metered network. */

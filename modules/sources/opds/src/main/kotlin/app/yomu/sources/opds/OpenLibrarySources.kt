@@ -42,11 +42,26 @@ class GutenbergSource(
             values = listOf("All", "Russian", "English", "German", "French", "Spanish"),
             keys = listOf("", "ru", "en", "de", "fr", "es"),
         ),
+        Filter.Select(
+            name = "Genre",
+            values = TOPIC_LABELS,
+            keys = TOPIC_KEYS,
+        ),
     )
 
     private fun selectedLanguage(filters: FilterList): String? {
         val select = filters.filterIsInstance<Filter.Select>().firstOrNull() ?: return null
         return select.keys.getOrNull(select.state)?.takeIf { it.isNotBlank() }
+    }
+
+    private fun selectedTopic(filters: FilterList): String? {
+        val select = filters.filterIsInstance<Filter.Select>().getOrNull(1) ?: return null
+        return select.keys.getOrNull(select.state)?.takeIf { it.isNotBlank() }
+    }
+
+    override fun webUrl(item: SItem): String? {
+        val id = extractGutenbergId(item.url) ?: return super.webUrl(item)
+        return "https://www.gutenberg.org/ebooks/$id"
     }
 
     private fun parseLinks(o: JsonObject): List<SBookLink> {
@@ -62,11 +77,12 @@ class GutenbergSource(
     }
 
     private suspend fun list(url: String): ItemsPage {
-        val root = json.parseToJsonElement(getText(url)) as? JsonObject ?: return ItemsPage(emptyList(), false)
+        val root = json.parseToJsonElement(getJsonText(url)) as? JsonObject ?: return ItemsPage(emptyList(), false)
         val items = (root["results"] as? JsonArray).orEmpty().mapNotNull { r ->
             val o = r as? JsonObject ?: return@mapNotNull null
             val id = (o["id"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             val formats = (o["formats"] as? JsonObject).orEmpty()
+            val links = parseLinks(o)
             SItem(
                 url = "$api/books/$id",
                 title = o.str("title").orEmpty(),
@@ -75,8 +91,9 @@ class GutenbergSource(
                 thumbnailUrl = (formats["image/jpeg"] as? JsonPrimitive)?.contentOrNull,
                 type = SourceContent.BOOK,
                 language = (o["languages"] as? JsonArray)?.firstOrNull()?.let { (it as? JsonPrimitive)?.contentOrNull },
-                links = parseLinks(o),
+                links = links,
                 initialized = true,
+                memo = if (links.isEmpty()) null else json.encodeToString(OpdsSource.AcquisitionMemo.serializer(), OpdsSource.AcquisitionMemo(links)),
             )
         }
         return ItemsPage(items, root.str("next") != null)
@@ -84,9 +101,58 @@ class GutenbergSource(
 
     override suspend fun getDownloadLinks(book: SItem): List<SBookLink> {
         if (book.links.isNotEmpty()) return book.links
-        val url = book.url.takeIf { it.startsWith("http") } ?: return emptyList()
-        val o = json.parseToJsonElement(getText(url)) as? JsonObject ?: return emptyList()
-        return parseLinks(o)
+        // Fast offline path: links saved in memo (either from Gutendex or from OPDS fallback).
+        book.memo?.let { raw ->
+            val cached = runCatching {
+                json.decodeFromString(OpdsSource.AcquisitionMemo.serializer(), raw).links
+            }.getOrNull()
+            if (!cached.isNullOrEmpty()) return cached
+        }
+        val url = book.url.takeIf { it.startsWith("http") }
+        val id = extractGutenbergId(book.url)
+        val opds = fallbackOpds
+        val isGutendexUrl = url != null && url.startsWith(api.trimEnd('/'))
+        val now = System.currentTimeMillis()
+        val inCooldown = opds != null && gutendexFailedAt > 0L && now - gutendexFailedAt < GUTENDEX_COOLDOWN_MS
+        var primaryError: Throwable? = null
+
+        if (isGutendexUrl && !inCooldown) {
+            try {
+                val root = withTimeout(GUTENDEX_TIMEOUT_MS) {
+                    json.parseToJsonElement(getJsonText(url)) as? JsonObject
+                }
+                if (root != null) {
+                    gutendexFailedAt = 0L
+                    val parsed = parseLinks(root)
+                    if (parsed.isNotEmpty()) return parsed
+                }
+            } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                gutendexFailedAt = System.currentTimeMillis()
+                primaryError = e
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                gutendexFailedAt = System.currentTimeMillis()
+                primaryError = e
+            }
+        }
+
+        if (opds != null) {
+            val opdsLinks = runCatching { opds.getDownloadLinks(book) }.getOrNull().orEmpty()
+            if (opdsLinks.isNotEmpty()) return opdsLinks
+            if (id != null && opds.baseUrl.contains("gutenberg.org", ignoreCase = true)) {
+                val entryOpdsUrl = "https://www.gutenberg.org/ebooks/$id.opds"
+                val fetchedFromOpds = runCatching {
+                    withTimeout(GUTENDEX_TIMEOUT_MS) {
+                        OpdsParser.parse(getText(entryOpdsUrl), entryOpdsUrl).items.flatMap { it.links }
+                    }
+                }.getOrNull().orEmpty()
+                if (fetchedFromOpds.isNotEmpty()) return fetchedFromOpds
+            }
+            if (id != null) return gutenbergDirectLinks(id)
+        }
+        primaryError?.let { throw it }
+        return if (id != null && !isGutendexUrl) gutenbergDirectLinks(id) else emptyList()
     }
 
     @Volatile
@@ -119,6 +185,26 @@ class GutenbergSource(
     companion object {
         private const val GUTENDEX_TIMEOUT_MS = 8_000L
         private const val GUTENDEX_COOLDOWN_MS = 5 * 60_000L
+        private val GUTENBERG_ID_REGEX = Regex("""/(?:e?books)/(\d+)(?:[/?#.]|$)""")
+        private val TOPIC_LABELS = listOf(
+            "All", "Fiction", "Fantasy", "Science Fiction", "Mystery", "Detective",
+            "Adventure", "Horror", "Romance", "Historical", "Drama", "Comedy",
+            "Psychological", "Thriller", "Biography", "Philosophy", "Poetry", "Children",
+        )
+        private val TOPIC_KEYS = listOf(
+            "", "fiction", "fantasy", "science fiction", "mystery", "detective",
+            "adventure", "horror", "romance", "historical", "drama", "humor",
+            "psychological", "thriller", "biography", "philosophy", "poetry", "children",
+        )
+
+        internal fun extractGutenbergId(url: String): String? =
+            GUTENBERG_ID_REGEX.find(url)?.groupValues?.getOrNull(1)
+
+        internal fun gutenbergDirectLinks(id: String): List<SBookLink> = listOf(
+            SBookLink("https://www.gutenberg.org/ebooks/$id.epub3.images", "application/epub+zip", "EPUB3"),
+            SBookLink("https://www.gutenberg.org/ebooks/$id.epub.images", "application/epub+zip", "EPUB"),
+            SBookLink("https://www.gutenberg.org/ebooks/$id.txt.utf-8", "text/plain", "TXT"),
+        )
     }
 
     override suspend fun getPopular(page: Int) = withFallback(
@@ -133,15 +219,18 @@ class GutenbergSource(
 
     override suspend fun search(query: String, filters: FilterList, page: Int): ItemsPage {
         val langParam = selectedLanguage(filters)?.let { "&languages=${enc(it)}" }.orEmpty()
+        val topic = selectedTopic(filters)
+        val topicParam = topic?.let { "&topic=${enc(it)}" }.orEmpty()
         val q = query.trim()
         val url = if (q.isEmpty()) {
-            "$api/books/?sort=popular$langParam&page=$page"
+            "$api/books/?sort=popular$langParam$topicParam&page=$page"
         } else {
-            "$api/books/?search=${enc(q)}$langParam&page=$page"
+            "$api/books/?search=${enc(q)}$langParam$topicParam&page=$page"
         }
+        val fallbackQuery = listOfNotNull(q.takeIf { it.isNotEmpty() }, topic).joinToString(" ")
         return withFallback(
             primary = { list(url) },
-            fallback = { if (q.isEmpty()) it.getPopular(page) else it.search(q, FilterList(), page) },
+            fallback = { if (fallbackQuery.isEmpty()) it.getPopular(page) else it.search(fallbackQuery, FilterList(), page) },
         )
     }
 }
@@ -156,19 +245,25 @@ class InternetArchiveSource(private val api: String = "https://archive.org") : H
 
     private suspend fun query(q: String, sort: String, page: Int): ItemsPage {
         val url = "$api/advancedsearch.php?q=${enc("($q) AND mediatype:(texts) AND format:(EPUB)")}" +
-            "&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=language&fl[]=description&sort[]=${enc(sort)}&rows=30&page=$page&output=json"
-        val resp = (json.parseToJsonElement(getText(url)) as? JsonObject)?.get("response") as? JsonObject
+            "&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=language&fl[]=description&fl[]=subject&sort[]=${enc(sort)}&rows=30&page=$page&output=json"
+        val resp = (json.parseToJsonElement(getJsonText(url)) as? JsonObject)?.get("response") as? JsonObject
             ?: return ItemsPage(emptyList(), false)
         val docs = (resp["docs"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
         val total = resp["numFound"]?.jsonPrimitive?.intOrNull ?: 0
         val items = docs.mapNotNull { d ->
             val id = d.str("identifier")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             fun first(k: String) = d.str(k) ?: (d[k] as? JsonArray)?.firstNotNullOfOrNull { (it as? JsonPrimitive)?.contentOrNull }
+            val subjects = when (val s = d["subject"]) {
+                is JsonArray -> s.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { t -> t.isNotEmpty() } }.take(8)
+                is JsonPrimitive -> s.contentOrNull?.split(';')?.map { it.trim() }?.filter { it.isNotEmpty() }?.take(8).orEmpty()
+                else -> emptyList()
+            }
             SItem(
                 url = "$api/details/$id",
                 title = first("title") ?: id,
                 author = first("creator"),
                 description = first("description"),
+                genres = subjects,
                 thumbnailUrl = "$api/services/img/$id",
                 type = SourceContent.BOOK,
                 language = first("language"),
@@ -182,7 +277,7 @@ class InternetArchiveSource(private val api: String = "https://archive.org") : H
     override suspend fun search(query: String, filters: FilterList, page: Int) = query(query, "downloads desc", page)
 
     override suspend fun getDownloadLinks(book: SItem): List<SBookLink> =
-        fetchInternetArchiveLinks(api, book, json, ::getText)
+        fetchInternetArchiveLinks(api, book, json, ::getJsonText)
 }
 
 internal suspend fun fetchInternetArchiveLinks(
@@ -192,9 +287,23 @@ internal suspend fun fetchInternetArchiveLinks(
     fetchText: suspend (String) -> String,
 ): List<SBookLink> {
     val id = book.url.substringAfterLast("/details/").substringBefore('/')
-    // Fetch only /files sub-endpoint (5-10x smaller and faster than full /metadata/$id)
-    val root = runCatching { json.parseToJsonElement(fetchText("$api/metadata/$id/files")).jsonObject }
-        .getOrElse { json.parseToJsonElement(fetchText("$api/metadata/$id")).jsonObject }
+    // Fetch only /files sub-endpoint (5-10x smaller and faster than full /metadata/$id).
+    // Never mask cancellation or transport/DNS failures with a redundant second request to the same host.
+    val root = try {
+        json.parseToJsonElement(fetchText("$api/metadata/$id/files")).jsonObject
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: java.net.UnknownHostException) {
+        throw e
+    } catch (e: java.net.ConnectException) {
+        throw e
+    } catch (e: java.net.SocketTimeoutException) {
+        throw e
+    } catch (e: javax.net.ssl.SSLException) {
+        throw e
+    } catch (_: Exception) {
+        json.parseToJsonElement(fetchText("$api/metadata/$id")).jsonObject
+    }
     val files = (root["result"] as? JsonArray) ?: (root["files"] as? JsonArray) ?: return emptyList()
     return files.filterIsInstance<JsonObject>().filter { f ->
         val format = f.str("format").orEmpty()
@@ -224,6 +333,11 @@ class OpenLibrarySource(private val api: String = "https://openlibrary.org") : H
             values = listOf("All", "Russian", "English", "German", "French", "Spanish"),
             keys = listOf("", "rus", "eng", "ger", "fre", "spa"),
         ),
+        Filter.Select(
+            name = "Genre",
+            values = SUBJECT_LABELS,
+            keys = SUBJECT_KEYS,
+        ),
     )
 
     private fun selectedLanguage(filters: FilterList): String? {
@@ -231,11 +345,22 @@ class OpenLibrarySource(private val api: String = "https://openlibrary.org") : H
         return select.keys.getOrNull(select.state)?.takeIf { it.isNotBlank() }
     }
 
-    private suspend fun list(q: String, page: Int, language: String? = null): ItemsPage {
+    private fun selectedSubject(filters: FilterList): String? {
+        val select = filters.filterIsInstance<Filter.Select>().getOrNull(1) ?: return null
+        return select.keys.getOrNull(select.state)?.takeIf { it.isNotBlank() }
+    }
+
+    private suspend fun list(q: String, page: Int, language: String? = null, subject: String? = null): ItemsPage {
         val langParam = language?.let { "&language=${enc(it)}" }.orEmpty()
-        val effectiveQuery = q.trim().ifEmpty { "subject:classics" }
+        val trimmed = q.trim()
+        val effectiveQuery = when {
+            trimmed.isNotEmpty() && subject != null -> "$trimmed subject:\"$subject\""
+            trimmed.isNotEmpty() -> trimmed
+            subject != null -> "subject:\"$subject\""
+            else -> "subject:classics"
+        }
         val root = json.parseToJsonElement(
-            getText("$api/search.json?q=${enc(effectiveQuery)}&has_fulltext=true&ebook_access=public$langParam&fields=key,title,author_name,cover_i,ia,language,first_publish_year,subject&limit=20&page=$page"),
+            getJsonText("$api/search.json?q=${enc(effectiveQuery)}&has_fulltext=true&ebook_access=public$langParam&fields=key,title,author_name,cover_i,ia,language,first_publish_year,subject&limit=20&page=$page"),
         ) as? JsonObject ?: return ItemsPage(emptyList(), false)
         val docs = (root["docs"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
         val total = root["numFound"]?.jsonPrimitive?.intOrNull ?: 0
@@ -256,9 +381,23 @@ class OpenLibrarySource(private val api: String = "https://openlibrary.org") : H
 
     override suspend fun getPopular(page: Int) = list("subject:classics", page)
     override suspend fun getLatest(page: Int) = getPopular(page)
-    override suspend fun search(query: String, filters: FilterList, page: Int) = list(query, page, selectedLanguage(filters))
+    override suspend fun search(query: String, filters: FilterList, page: Int) =
+        list(query, page, selectedLanguage(filters), selectedSubject(filters))
     override suspend fun getDownloadLinks(book: SItem): List<SBookLink> =
-        fetchInternetArchiveLinks("https://archive.org", book, json, ::getText)
+        fetchInternetArchiveLinks("https://archive.org", book, json, ::getJsonText)
+
+    companion object {
+        private val SUBJECT_LABELS = listOf(
+            "All", "Classics", "Fantasy", "Science Fiction", "Mystery", "Detective",
+            "Adventure", "Horror", "Romance", "Historical", "Drama", "Comedy",
+            "Psychological", "Thriller", "Biography", "Philosophy", "Poetry", "Children",
+        )
+        private val SUBJECT_KEYS = listOf(
+            "", "classics", "fantasy", "science_fiction", "mystery", "detective",
+            "adventure", "horror", "romance", "historical_fiction", "drama", "humor",
+            "psychological", "thriller", "biography", "philosophy", "poetry", "children",
+        )
+    }
 }
 
 /** Wikisource texts exported to EPUB by the official WS Export tool. */
@@ -274,7 +413,7 @@ class WikisourceSource(override val lang: String = "en", private val apiBase: St
 
     override fun imageHeaders(): Map<String, String> = mapOf("User-Agent" to WIKISOURCE_USER_AGENT)
 
-    private suspend fun apiGetText(url: String): String = getText(url)
+    private suspend fun apiGetText(url: String): String = getJsonText(url)
 
     private fun featuredCategories(): List<String> = when (lang.lowercase()) {
         "ru" -> listOf("Категория:Романы", "Категория:Повести")

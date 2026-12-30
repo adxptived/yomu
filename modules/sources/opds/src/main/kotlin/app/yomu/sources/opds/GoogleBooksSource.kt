@@ -1,6 +1,7 @@
 package app.yomu.sources.opds
 
 import app.yomu.source.ConfigurableSource
+import app.yomu.source.Filter
 import app.yomu.source.FilterList
 import app.yomu.source.HttpSource
 import app.yomu.source.HttpStatusException
@@ -8,6 +9,7 @@ import app.yomu.source.ItemsPage
 import app.yomu.source.SBookLink
 import app.yomu.source.SItem
 import app.yomu.source.SourceContent
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -81,24 +83,64 @@ class GoogleBooksSource(private val api: String = "https://www.googleapis.com/bo
         return ItemsPage(items, start + items.size < total && items.size == PAGE)
     }
 
+    override fun getFilterList(): FilterList = FilterList(
+        Filter.Select(
+            name = "Genre",
+            values = GENRE_LABELS,
+            keys = GENRE_KEYS,
+        ),
+    )
+
+    private fun selectedGenre(filters: FilterList): String? {
+        val select = filters.filterIsInstance<Filter.Select>().firstOrNull() ?: return null
+        return select.keys.getOrNull(select.state)?.takeIf { it.isNotBlank() }
+    }
+
     override suspend fun getPopular(page: Int): ItemsPage = list("subject:fiction", page, "relevance")
 
     override suspend fun getLatest(page: Int): ItemsPage = list("subject:fiction", page, "newest")
 
-    override suspend fun search(query: String, filters: FilterList, page: Int): ItemsPage = list(query, page)
+    override suspend fun search(query: String, filters: FilterList, page: Int): ItemsPage {
+        val genre = selectedGenre(filters)
+        val trimmed = query.trim()
+        val effective = when {
+            trimmed.isNotEmpty() && genre != null -> "$trimmed subject:$genre"
+            trimmed.isNotEmpty() -> trimmed
+            genre != null -> "subject:$genre"
+            else -> ""
+        }
+        return list(effective, page)
+    }
 
     override suspend fun getDownloadLinks(book: SItem): List<SBookLink> {
-        // Search items already carry the links.  A persisted title can omit transient links, so
-        // fetch one volume only when its URL contains a Google volume ID.
+        // Search items already carry the links; persisted titles also keep them in memo so reopening never
+        // burns the daily Google Books quota or fails on transient network errors.
         if (book.links.isNotEmpty()) return book.links
+        book.memo?.let { raw ->
+            val cached = runCatching {
+                json.decodeFromString(GoogleBooksMemo.serializer(), raw).links
+            }.getOrNull()
+            if (!cached.isNullOrEmpty()) return cached
+        }
         val id = book.url.substringAfter("?id=", "").substringBefore('&').takeIf { it.isNotBlank() } ?: return emptyList()
         val root = fetchJson("$api/${enc(id)}")
         return links(root["accessInfo"] as? JsonObject)
     }
 
+    @Serializable
+    private data class GoogleBooksMemo(val volumeId: String, val links: List<SBookLink> = emptyList())
+
     companion object {
         const val KEY_API_KEY = "api_key"
         private const val PAGE = 40
+        private val GENRE_LABELS = listOf(
+            "All", "Fiction", "Fantasy", "Science Fiction", "Mystery", "Thriller",
+            "Horror", "Romance", "History", "Biography", "Philosophy", "Poetry", "Drama", "Humor",
+        )
+        private val GENRE_KEYS = listOf(
+            "", "fiction", "fantasy", "science fiction", "mystery", "thriller",
+            "horror", "romance", "history", "biography", "philosophy", "poetry", "drama", "humor",
+        )
 
         internal fun parse(items: JsonArray): List<SItem> = items.mapNotNull { (it as? JsonObject)?.let(::item) }
 
@@ -122,7 +164,7 @@ class GoogleBooksSource(private val api: String = "https://www.googleapis.com/bo
                 language = info["language"]?.jsonPrimitive?.contentOrNull,
                 links = links,
                 initialized = true,
-                memo = "{\"volumeId\":\"$id\"}",
+                memo = app.yomu.source.SourceNetwork.json.encodeToString(GoogleBooksMemo.serializer(), GoogleBooksMemo(id, links)),
             )
         }
 

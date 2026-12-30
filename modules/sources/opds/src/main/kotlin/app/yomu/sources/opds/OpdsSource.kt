@@ -191,7 +191,7 @@ class OpdsSource(
     }
 
     @Serializable
-    private data class AcquisitionMemo(val links: List<SBookLink>)
+    internal data class AcquisitionMemo(val links: List<SBookLink>)
 
     companion object {
         const val DEFAULT_API_KEY_HEADER = "X-API-Key"

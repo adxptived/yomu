@@ -23,7 +23,8 @@ class LibriVoxSourceTest {
         assertTrue(item.links.first().isAudioStream)
         assertTrue(" " !in item.links[1].url)
         assertEquals(listOf("Detective Fiction"), item.genres)
-        assertEquals("""{"id":"314"}""", item.memo)
+        assertTrue(item.memo!!.contains("\"id\":\"314\""), "Expected id in memo: ${item.memo}")
+        assertTrue(item.memo!!.contains("https://librivox.org/rss/314"), "Expected persisted RSS link in memo: ${item.memo}")
     }
 
     @Test
