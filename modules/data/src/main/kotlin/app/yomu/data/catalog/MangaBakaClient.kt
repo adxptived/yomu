@@ -2,12 +2,19 @@ package app.yomu.data.catalog
 
 import app.yomu.domain.model.ExternalMetadata
 import app.yomu.domain.model.MetadataProvider
+import app.yomu.domain.model.TrackerPage
+import app.yomu.domain.model.TrackerPerson
+import app.yomu.domain.model.TrackerSection
+import app.yomu.domain.model.TrackerTitleDetails
+import app.yomu.domain.tracking.TrackService
 import app.yomu.source.await
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.floatOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -39,6 +46,73 @@ object MangaBakaClient {
             if (!response.isSuccessful) throw IOException("MangaBaka HTTP ${response.code}")
             parse(response.body.string())
         }
+    }
+
+    data class SeriesDetails(
+        val details: TrackerTitleDetails,
+        val anilistId: Long? = null,
+    )
+
+    suspend fun details(id: Long, client: () -> OkHttpClient): SeriesDetails? = withContext(Dispatchers.IO) {
+        val url = "$API/series/$id".toHttpUrl()
+        val request = Request.Builder().url(url).header("Accept", "application/json").header("User-Agent", "Yomu").build()
+        client().newCall(request).await().use { response ->
+            if (!response.isSuccessful) return@withContext null
+            parseDetails(response.body.string(), id)
+        }
+    }
+
+    internal fun parseDetails(text: String, fallbackId: Long): SeriesDetails? {
+        val root = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return null
+        val d = root["data"] as? JsonObject ?: return null
+        val id = d["id"]?.jsonPrimitive?.longOrNull?.takeIf { it > 0 } ?: fallbackId
+        val titles = d["titles"]?.jsonArray.orEmpty().mapNotNull { it as? JsonObject }
+        val main = pickTitle(titles) ?: return null
+        val alt = titles.mapNotNull { it["title"]?.jsonPrimitive?.contentOrNull?.takeIf { s -> s.isNotBlank() && s != main } }.distinct()
+        val cover = d["cover"] as? JsonObject
+        val type = d["type"]?.jsonPrimitive?.contentOrNull
+        val start = (d["published"] as? JsonObject)?.get("start_date")?.jsonPrimitive?.contentOrNull
+        val score = d["rating"]?.jsonPrimitive?.floatOrNull?.takeIf { it > 0f }?.coerceIn(0f, 100f)
+        val chapters = d["total_chapters"]?.jsonPrimitive?.intOrNull?.takeIf { it > 0 }
+        val volumes = d["final_volume"]?.jsonPrimitive?.intOrNull?.takeIf { it > 0 }
+        val authors = d["authors"]?.jsonArray.orEmpty().mapNotNull { it.jsonPrimitive.contentOrNull?.trim()?.ifBlank { null } }
+        val artists = d["artists"]?.jsonArray.orEmpty().mapNotNull { it.jsonPrimitive.contentOrNull?.trim()?.ifBlank { null } }
+        val staffMap = LinkedHashMap<String, MutableList<String>>()
+        authors.forEach { staffMap.getOrPut(it) { mutableListOf() }.add("Story") }
+        artists.forEach { staffMap.getOrPut(it) { mutableListOf() }.add("Art") }
+        val staff = staffMap.entries.mapIndexed { idx, (personName, roles) ->
+            TrackerPerson(
+                id = -(idx + 1L),
+                name = personName,
+                role = roles.distinct().joinToString(" & "),
+            )
+        }
+        val anilistId = ((d["source"] as? JsonObject)?.get("anilist") as? JsonObject)?.get("id")?.jsonPrimitive?.longOrNull?.takeIf { it > 0 }
+        val sections = if (staff.isNotEmpty()) setOf(TrackerSection.STAFF) else emptySet()
+        return SeriesDetails(
+            details = TrackerTitleDetails(
+                service = TrackService.ANILIST,
+                id = id,
+                title = main,
+                altTitles = alt,
+                coverUrl = cover?.let {
+                    it["x250"]?.jsonPrimitive?.contentOrNull
+                        ?: it["x150"]?.jsonPrimitive?.contentOrNull
+                        ?: it["raw"]?.jsonPrimitive?.contentOrNull
+                },
+                description = d["description"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() },
+                url = d["canonical_url"]?.jsonPrimitive?.contentOrNull ?: "https://mangabaka.org/$id",
+                format = type?.uppercase(),
+                status = d["status"]?.jsonPrimitive?.contentOrNull?.uppercase(),
+                year = start?.take(4)?.toIntOrNull(),
+                score = score,
+                sections = sections,
+                chapters = chapters,
+                volumes = volumes,
+                initialStaff = TrackerPage(staff, hasMore = false).takeIf { staff.isNotEmpty() },
+            ),
+            anilistId = anilistId,
+        )
     }
 
     /** Reads a search answer; a malformed record is skipped instead of failing the whole search. */

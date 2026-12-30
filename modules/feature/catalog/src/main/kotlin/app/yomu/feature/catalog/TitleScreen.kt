@@ -371,8 +371,9 @@ private fun TitleContent(
     val externalMetadata by viewModel.externalMetadata.collectAsStateWithLifecycle()
     val related by viewModel.related.collectAsStateWithLifecycle()
     val loadedDetails by viewModel.trackerDetails.collectAsStateWithLifecycle()
+    val expectedTrackerService = MetadataRepository.trackServiceOf(externalMetadata?.providerKind)
     val trackerDetails = loadedDetails?.takeIf {
-        it.id == externalMetadata?.id && it.service == MetadataRepository.trackServiceOf(externalMetadata?.providerKind)
+        it.id == externalMetadata?.id && (expectedTrackerService == null || it.service == expectedTrackerService)
     }
     val trackerCharacters by viewModel.trackerCharacters.collectAsStateWithLifecycle()
     val trackerStaff by viewModel.trackerStaff.collectAsStateWithLifecycle()

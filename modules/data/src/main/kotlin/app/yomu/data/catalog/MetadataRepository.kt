@@ -63,6 +63,9 @@ class MetadataRepository(
     private val detailsCache = object : LinkedHashMap<Pair<TrackService, Long>, TimedCache<TrackerTitleDetails>>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<TrackService, Long>, TimedCache<TrackerTitleDetails>>?): Boolean = size > 64
     }
+    private val mangaBakaDetailsCache = object : LinkedHashMap<Long, TimedCache<TrackerTitleDetails>>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, TimedCache<TrackerTitleDetails>>?): Boolean = size > 32
+    }
     private val inFlightDetails = java.util.concurrent.ConcurrentHashMap<Pair<TrackService, Long>, kotlinx.coroutines.CompletableDeferred<TrackerTitleDetails?>>()
     private val dedupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -253,6 +256,58 @@ class MetadataRepository(
                 runCatching { metadataJson.decodeFromString(ExternalMetadata.serializer(), it) }.getOrNull()
             }
         }
+    }
+
+    /** Synchronous cache peek for any external metadata provider (including MangaBaka). */
+    fun peekDetailsFor(meta: ExternalMetadata): TrackerTitleDetails? {
+        val service = trackServiceOf(meta.providerKind)
+        if (service != null) return peekTrackerTitle(service, meta.id)
+        if (meta.providerKind == MetadataProvider.MANGABAKA) {
+            val now = System.currentTimeMillis()
+            return synchronized(mangaBakaDetailsCache) {
+                mangaBakaDetailsCache[meta.id]?.takeIf { it.expiresAtMs > now }?.value
+            }
+        }
+        return null
+    }
+
+    /** Rich public details for any matched metadata provider (AniList, Shikimori, MyAnimeList, MangaBaka). */
+    suspend fun detailsFor(meta: ExternalMetadata): TrackerTitleDetails? {
+        val service = trackServiceOf(meta.providerKind)
+        if (service != null) return trackerTitle(service, meta.id)
+        if (meta.providerKind != MetadataProvider.MANGABAKA) return null
+        peekDetailsFor(meta)?.let { return it }
+        val mb = runCatching { MangaBakaClient.details(meta.id, client) }.getOrNull() ?: return null
+        val enriched = mb.anilistId?.let { alId ->
+            runCatching { trackerTitle(TrackService.ANILIST, alId) }.getOrNull()
+        }
+        val merged = if (enriched != null) {
+            val staff = enriched.initialStaff?.takeIf { it.items.isNotEmpty() } ?: mb.details.initialStaff
+            val sections = buildSet {
+                addAll(mb.details.sections)
+                addAll(enriched.sections)
+                if (staff != null && staff.items.isNotEmpty()) add(TrackerSection.STAFF)
+            }
+            mb.details.copy(
+                score = mb.details.score ?: enriched.score,
+                chapters = mb.details.chapters ?: enriched.chapters,
+                volumes = mb.details.volumes ?: enriched.volumes,
+                popularity = enriched.popularity,
+                favourites = enriched.favourites,
+                relatedAnime = enriched.relatedAnime,
+                initialRelated = enriched.initialRelated,
+                initialCharacters = enriched.initialCharacters,
+                initialStaff = staff,
+                initialRecommendations = enriched.initialRecommendations,
+                sections = sections,
+            )
+        } else {
+            mb.details
+        }
+        synchronized(mangaBakaDetailsCache) {
+            mangaBakaDetailsCache[meta.id] = TimedCache(merged, System.currentTimeMillis() + DETAILS_CACHE_TTL_MS)
+        }
+        return merged
     }
 
     /** Synchronous cache peek so ViewModels can populate UI on frame 0 without layout jump or spinner. */

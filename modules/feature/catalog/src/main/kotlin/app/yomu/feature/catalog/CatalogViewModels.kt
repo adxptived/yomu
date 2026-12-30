@@ -2023,7 +2023,7 @@ class TitleViewModel(
                 if (meta == null) return@collectLatest
                 val service = MetadataRepository.trackServiceOf(meta.providerKind)
                 // Instant zero-delay hydration when tracker details are already cached in memory
-                val cached = service?.let { metadata.peekTrackerTitle(it, meta.id) }
+                val cached = if (service != null) metadata.peekTrackerTitle(service, meta.id) else metadata.peekDetailsFor(meta)
                 if (cached != null) {
                     _trackerDetails.value = cached
                     cached.initialRelated?.let { _related.value = it.distinctBy { r -> r.relation to r.id } }
@@ -2034,7 +2034,7 @@ class TitleViewModel(
                         return@collectLatest
                     }
                 }
-                if (service == TrackService.ANILIST) {
+                if (service == TrackService.ANILIST || service == TrackService.SHIKIMORI || meta.providerKind == app.yomu.domain.model.MetadataProvider.MANGABAKA) {
                     if (_trackerCharacters.value == null) _trackerCharacters.value = TrackerSectionState.Loading
                     if (_trackerStaff.value == null) _trackerStaff.value = TrackerSectionState.Loading
                     if (_trackerRecommendations.value == null) _trackerRecommendations.value = TrackerSectionState.Loading
@@ -2042,82 +2042,82 @@ class TitleViewModel(
                 kotlinx.coroutines.delay(TRANSITION_SETTLE_MS)
                 network.online.first { it }
                 coroutineScope {
-                    if (service != null) {
-                        val detailsResult = try {
-                            Result.success(
-                                kotlinx.coroutines.withTimeout(TRACKER_SECTION_TIMEOUT_MS) {
-                                    metadata.trackerTitle(service, meta.id)
-                                },
-                            )
-                        } catch (ce: CancellationException) {
-                            throw ce
-                        } catch (t: Throwable) {
-                            Result.failure(t)
-                        }
-                        ensureActive()
-                        val details = detailsResult.getOrNull()
-                        if (details != null) {
-                            _trackerDetails.value = details
-                            val bundledRelated = details.initialRelated
-                            if (bundledRelated != null) {
-                                _related.value = bundledRelated.distinctBy { it.relation to it.id }
-                            } else {
-                                launch {
-                                    val related = runCatchingTracker {
-                                        kotlinx.coroutines.withTimeout(TRACKER_SECTION_TIMEOUT_MS) {
-                                            metadata.related(meta)
-                                        }
+                    val detailsResult = try {
+                        Result.success(
+                            kotlinx.coroutines.withTimeout(TRACKER_SECTION_TIMEOUT_MS) {
+                                if (service != null) metadata.trackerTitle(service, meta.id) else metadata.detailsFor(meta)
+                            },
+                        )
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (t: Throwable) {
+                        Result.failure(t)
+                    }
+                    ensureActive()
+                    val details = detailsResult.getOrNull()
+                    if (details != null) {
+                        _trackerDetails.value = details
+                        val bundledRelated = details.initialRelated
+                        if (bundledRelated != null) {
+                            _related.value = bundledRelated.distinctBy { it.relation to it.id }
+                        } else {
+                            launch {
+                                val related = runCatchingTracker {
+                                    kotlinx.coroutines.withTimeout(TRACKER_SECTION_TIMEOUT_MS) {
+                                        metadata.related(meta)
                                     }
-                                    ensureActive()
-                                    _related.value = related.orEmpty().distinctBy { it.id }
                                 }
+                                ensureActive()
+                                _related.value = related.orEmpty().distinctBy { it.id }
                             }
-                            if (TrackerSection.CHARACTERS in details.sections) {
-                                val bundled = details.initialCharacters
-                                if (bundled != null) {
-                                    _trackerCharacters.value = TrackerSectionState.Ready(bundled.items, 1, bundled.hasMore)
-                                } else {
-                                    fetchTrackerSection(service, meta.id, TrackerSection.CHARACTERS, append = false)
-                                }
+                        }
+                        if (TrackerSection.CHARACTERS in details.sections) {
+                            val bundled = details.initialCharacters
+                            if (bundled != null) {
+                                _trackerCharacters.value = TrackerSectionState.Ready(bundled.items, 1, bundled.hasMore)
+                            } else if (service != null) {
+                                fetchTrackerSection(service, meta.id, TrackerSection.CHARACTERS, append = false)
                             } else {
                                 _trackerCharacters.value = null
                             }
-                            if (TrackerSection.STAFF in details.sections) {
-                                val bundled = details.initialStaff
-                                if (bundled != null) {
-                                    _trackerStaff.value = TrackerSectionState.Ready(bundled.items, 1, bundled.hasMore)
-                                } else {
-                                    fetchTrackerSection(service, meta.id, TrackerSection.STAFF, append = false)
-                                }
+                        } else {
+                            _trackerCharacters.value = null
+                        }
+                        if (TrackerSection.STAFF in details.sections) {
+                            val bundled = details.initialStaff
+                            if (bundled != null) {
+                                _trackerStaff.value = TrackerSectionState.Ready(bundled.items, 1, bundled.hasMore)
+                            } else if (service != null) {
+                                fetchTrackerSection(service, meta.id, TrackerSection.STAFF, append = false)
                             } else {
                                 _trackerStaff.value = null
                             }
-                            if (TrackerSection.RECOMMENDATIONS in details.sections) {
-                                val bundled = details.initialRecommendations
-                                if (bundled != null) {
-                                    _trackerRecommendations.value = TrackerSectionState.Ready(bundled.items, 1, bundled.hasMore)
-                                } else {
-                                    fetchTrackerSection(service, meta.id, TrackerSection.RECOMMENDATIONS, append = false)
-                                }
+                        } else {
+                            _trackerStaff.value = null
+                        }
+                        if (TrackerSection.RECOMMENDATIONS in details.sections) {
+                            val bundled = details.initialRecommendations
+                            if (bundled != null) {
+                                _trackerRecommendations.value = TrackerSectionState.Ready(bundled.items, 1, bundled.hasMore)
+                            } else if (service != null) {
+                                fetchTrackerSection(service, meta.id, TrackerSection.RECOMMENDATIONS, append = false)
                             } else {
                                 _trackerRecommendations.value = null
                             }
                         } else {
-                            // Details failed: still attempt individual sections for AniList so characters/staff/recs never silently vanish
-                            if (service == TrackService.ANILIST) {
-                                fetchTrackerSection(service, meta.id, TrackerSection.CHARACTERS, append = false)
-                                fetchTrackerSection(service, meta.id, TrackerSection.STAFF, append = false)
-                                fetchTrackerSection(service, meta.id, TrackerSection.RECOMMENDATIONS, append = false)
-                            }
-                            val related = runCatchingTracker {
-                                kotlinx.coroutines.withTimeout(TRACKER_SECTION_TIMEOUT_MS) {
-                                    metadata.related(meta)
-                                }
-                            }
-                            ensureActive()
-                            _related.value = related.orEmpty().distinctBy { it.id }
+                            _trackerRecommendations.value = null
                         }
                     } else {
+                        // Details failed: still attempt individual sections for AniList so characters/staff/recs never silently vanish
+                        if (service == TrackService.ANILIST) {
+                            fetchTrackerSection(service, meta.id, TrackerSection.CHARACTERS, append = false)
+                            fetchTrackerSection(service, meta.id, TrackerSection.STAFF, append = false)
+                            fetchTrackerSection(service, meta.id, TrackerSection.RECOMMENDATIONS, append = false)
+                        } else {
+                            _trackerCharacters.value = null
+                            _trackerStaff.value = null
+                            _trackerRecommendations.value = null
+                        }
                         val related = runCatchingTracker {
                             kotlinx.coroutines.withTimeout(TRACKER_SECTION_TIMEOUT_MS) {
                                 metadata.related(meta)

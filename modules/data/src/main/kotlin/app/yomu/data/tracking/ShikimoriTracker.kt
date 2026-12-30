@@ -1,7 +1,11 @@
 package app.yomu.data.tracking
 
 import app.yomu.domain.catalog.DiscoverOrder
+import app.yomu.domain.model.RelatedTitle
 import app.yomu.domain.model.TrackerPage
+import app.yomu.domain.model.TrackerPerson
+import app.yomu.domain.model.TrackerRecommendation
+import app.yomu.domain.model.TrackerSection
 import app.yomu.domain.model.TrackerTitleDetails
 import app.yomu.domain.tracking.TrackEntry
 import app.yomu.domain.tracking.TrackSearchResult
@@ -144,9 +148,9 @@ class ShikimoriTracker(
         return TrackerPage(items, hasMore = items.size >= DISCOVER_PAGE_SIZE)
     }
 
-    /** Public manga/ranobe details without an account for titles opened from fallback Discover. */
+    /** Public manga/ranobe details without an account, including characters, staff, related titles and recommendations. */
     suspend fun titleDetails(remoteId: Long): TrackerTitleDetails? {
-        val m = details(remoteId) ?: return null
+        val (kind, m) = detailsWithKind(remoteId) ?: return null
         val id = m["id"].long() ?: remoteId
         val russian = m["russian"].str()?.ifBlank { null }
         val name = m["name"].str()?.ifBlank { null }.orEmpty()
@@ -159,6 +163,142 @@ class ShikimoriTracker(
             r ?: g["name"].str()?.ifBlank { null }
         }.distinct()
         val score = m["score"].str()?.toFloatOrNull()?.takeIf { it > 0f }?.let { (it * 10f).coerceIn(0f, 100f) }
+        val chapters = m["chapters"].int()?.takeIf { it > 0 }
+        val volumes = m["volumes"].int()?.takeIf { it > 0 }
+        val popularity = m["rates_statuses_stats"].list().sumOf { it["value"].int() ?: 0 }.takeIf { it > 0 }
+
+        val (rolesJson, similarJson, relatedJson) = coroutineScope {
+            val rolesDef = async {
+                runCatching {
+                    get("$baseUrl/api/$kind/$id/roles", allowNotFound = true, authorized = false)
+                        ?.let(json::parseToJsonElement)
+                }.getOrNull()
+            }
+            val similarDef = async {
+                runCatching {
+                    get("$baseUrl/api/$kind/$id/similar", allowNotFound = true, authorized = false)
+                        ?.let(json::parseToJsonElement)
+                }.getOrNull()
+            }
+            val relatedDef = async {
+                runCatching {
+                    get("$baseUrl/api/$kind/$id/related", allowNotFound = true, authorized = false)
+                        ?.let(json::parseToJsonElement)
+                }.getOrNull()
+            }
+            Triple(rolesDef.await(), similarDef.await(), relatedDef.await())
+        }
+
+        val characters = mutableListOf<TrackerPerson>()
+        val staff = mutableListOf<TrackerPerson>()
+        rolesJson?.list().orEmpty().forEach { entry ->
+            val roleList = if (preferRu) {
+                entry["roles_russian"].list().mapNotNull { it.str()?.ifBlank { null } }
+                    .ifEmpty { entry["roles"].list().mapNotNull { it.str()?.ifBlank { null } } }
+            } else {
+                entry["roles"].list().mapNotNull { it.str()?.ifBlank { null } }
+            }
+            val role = roleList.joinToString(", ").ifBlank { null }
+            val ch = entry["character"]
+            val chId = ch["id"].long()
+            if (chId != null) {
+                val chRu = ch["russian"].str()?.ifBlank { null }
+                val chEn = ch["name"].str()?.ifBlank { null }
+                val chName = if (preferRu) (chRu ?: chEn) else (chEn ?: chRu)
+                if (!chName.isNullOrBlank()) {
+                    val img = ch["image"]["original"].str() ?: ch["image"]["preview"].str()
+                    characters += TrackerPerson(
+                        id = chId,
+                        name = chName,
+                        imageUrl = img?.let(::absolute),
+                        role = role,
+                        nativeName = chEn.takeIf { it != chName },
+                        siteUrl = ch["url"].str()?.let(::absolute),
+                    )
+                }
+            }
+            val p = entry["person"]
+            val pId = p["id"].long()
+            if (pId != null) {
+                val pRu = p["russian"].str()?.ifBlank { null }
+                val pEn = p["name"].str()?.ifBlank { null }
+                val pName = if (preferRu) (pRu ?: pEn) else (pEn ?: pRu)
+                if (!pName.isNullOrBlank()) {
+                    val img = p["image"]["original"].str() ?: p["image"]["preview"].str()
+                    staff += TrackerPerson(
+                        id = pId,
+                        name = pName,
+                        imageUrl = img?.let(::absolute),
+                        role = role,
+                        nativeName = pEn.takeIf { it != pName },
+                        siteUrl = p["url"].str()?.let(::absolute),
+                    )
+                }
+            }
+        }
+
+        val recommendations = similarJson?.list().orEmpty().take(24).mapNotNull { s ->
+            val sid = s["id"].long() ?: return@mapNotNull null
+            val sRu = s["russian"].str()?.ifBlank { null }
+            val sEn = s["name"].str()?.ifBlank { null }
+            val sTitle = if (preferRu) (sRu ?: sEn) else (sEn ?: sRu)
+            if (sTitle.isNullOrBlank()) return@mapNotNull null
+            val img = s["image"]["original"].str() ?: s["image"]["preview"].str()
+            TrackerRecommendation(
+                id = sid,
+                title = sTitle,
+                coverUrl = img?.let(::absolute),
+                url = absolute(s["url"].str() ?: "/mangas/$sid"),
+            )
+        }
+
+        val relatedManga = mutableListOf<RelatedTitle>()
+        val relatedAnime = mutableListOf<RelatedTitle>()
+        relatedJson?.list().orEmpty().forEach { rel ->
+            val relation = (if (preferRu) rel["relation_russian"].str()?.ifBlank { null } else null)
+                ?: rel["relation"].str()?.ifBlank { null }
+                ?: return@forEach
+            val mangaNode = rel["manga"]
+            val mangaId = mangaNode["id"].long()
+            if (mangaId != null) {
+                val rRu = mangaNode["russian"].str()?.ifBlank { null }
+                val rEn = mangaNode["name"].str()?.ifBlank { null }
+                val rTitle = if (preferRu) (rRu ?: rEn) else (rEn ?: rRu)
+                if (!rTitle.isNullOrBlank()) {
+                    val img = mangaNode["image"]["original"].str() ?: mangaNode["image"]["preview"].str()
+                    relatedManga += RelatedTitle(
+                        relation = relation,
+                        id = mangaId,
+                        title = rTitle,
+                        coverUrl = img?.let(::absolute),
+                        url = absolute(mangaNode["url"].str() ?: "/mangas/$mangaId"),
+                    )
+                }
+            }
+            val animeNode = rel["anime"]
+            val animeId = animeNode["id"].long()
+            if (animeId != null) {
+                val aRu = animeNode["russian"].str()?.ifBlank { null }
+                val aEn = animeNode["name"].str()?.ifBlank { null }
+                val aTitle = if (preferRu) (aRu ?: aEn) else (aEn ?: aRu)
+                if (!aTitle.isNullOrBlank()) {
+                    val img = animeNode["image"]["original"].str() ?: animeNode["image"]["preview"].str()
+                    relatedAnime += RelatedTitle(
+                        relation = relation,
+                        id = animeId,
+                        title = aTitle,
+                        coverUrl = img?.let(::absolute),
+                        url = absolute(animeNode["url"].str() ?: "/animes/$animeId"),
+                    )
+                }
+            }
+        }
+
+        val sections = buildSet {
+            if (characters.isNotEmpty()) add(TrackerSection.CHARACTERS)
+            if (staff.isNotEmpty()) add(TrackerSection.STAFF)
+            if (recommendations.isNotEmpty()) add(TrackerSection.RECOMMENDATIONS)
+        }
         return TrackerTitleDetails(
             service = service,
             id = id,
@@ -166,12 +306,21 @@ class ShikimoriTracker(
             altTitles = alt,
             coverUrl = m["image"]["original"].str()?.let(::absolute),
             description = cleanShikimoriDescription(m["description"].str()),
-            url = absolute(m["url"].str() ?: "/mangas/$id"),
+            url = absolute(m["url"].str() ?: "/$kind/$id"),
             format = m["kind"].str()?.uppercase(),
             status = m["status"].str()?.uppercase(),
             year = m["aired_on"].str()?.take(4)?.toIntOrNull(),
             score = score,
             tags = tags,
+            sections = sections,
+            chapters = chapters,
+            volumes = volumes,
+            popularity = popularity,
+            relatedAnime = relatedAnime.distinctBy { it.id },
+            initialRelated = relatedManga.distinctBy { it.id },
+            initialCharacters = TrackerPage(characters.distinctBy { it.id }, hasMore = false).takeIf { characters.isNotEmpty() },
+            initialStaff = TrackerPage(staff.distinctBy { it.id }, hasMore = false).takeIf { staff.isNotEmpty() },
+            initialRecommendations = TrackerPage(recommendations.distinctBy { it.id }, hasMore = false).takeIf { recommendations.isNotEmpty() },
         )
     }
 
@@ -196,10 +345,12 @@ class ShikimoriTracker(
     }
 
     /** Title and chapter count; ranobe ids answer on their own endpoint. */
-    private suspend fun details(remoteId: Long): JsonElement? {
+    private suspend fun details(remoteId: Long): JsonElement? = detailsWithKind(remoteId)?.second
+
+    private suspend fun detailsWithKind(remoteId: Long): Pair<String, JsonElement>? {
         for (kind in listOf("mangas", "ranobe")) {
             val text = runCatching { get("$baseUrl/api/$kind/$remoteId", allowNotFound = true, authorized = false) }.getOrNull() ?: continue
-            return json.parseToJsonElement(text)
+            return kind to json.parseToJsonElement(text)
         }
         return null
     }

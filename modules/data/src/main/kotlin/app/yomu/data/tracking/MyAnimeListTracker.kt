@@ -1,5 +1,10 @@
 package app.yomu.data.tracking
 
+import app.yomu.domain.model.RelatedTitle
+import app.yomu.domain.model.TrackerPage
+import app.yomu.domain.model.TrackerPerson
+import app.yomu.domain.model.TrackerRecommendation
+import app.yomu.domain.model.TrackerSection
 import app.yomu.domain.model.TrackerTitleDetails
 import app.yomu.domain.tracking.TrackEntry
 import app.yomu.domain.tracking.TrackSearchResult
@@ -174,7 +179,7 @@ class MyAnimeListTracker(
      * MAL's v2 has no characters, staff or recommendations, so those sections are simply absent for this provider.
      */
     suspend fun details(remoteId: Long): TrackerTitleDetails? {
-        val fields = "id,title,alternative_titles,synopsis,main_picture,media_type,status,start_date,mean,genres"
+        val fields = "id,title,alternative_titles,synopsis,main_picture,media_type,status,start_date,mean,genres,num_volumes,num_chapters,num_list_users,related_manga,related_anime,recommendations,authors{first_name,last_name}"
         val url = "$apiUrl/manga/$remoteId".toHttpUrl().newBuilder()
             .addQueryParameter("fields", fields)
             .build().toString()
@@ -192,6 +197,65 @@ class MyAnimeListTracker(
             alternative["ja"].str()?.let(::add)
             alternative["synonyms"].list().mapNotNullTo(this) { it.str() }
         }.filter { it.isNotBlank() && it != title }.distinct()
+        val staff = n["authors"].list().mapNotNull { entry ->
+            val node = entry["node"]
+            val pid = node["id"].long() ?: return@mapNotNull null
+            val fullName = listOfNotNull(
+                node["first_name"].str()?.ifBlank { null },
+                node["last_name"].str()?.ifBlank { null },
+            ).joinToString(" ").ifBlank { return@mapNotNull null }
+            TrackerPerson(
+                id = pid,
+                name = fullName,
+                role = entry["role"].str()?.ifBlank { null },
+                siteUrl = "https://myanimelist.net/people/$pid",
+            )
+        }.distinctBy { it.id }
+        val relatedManga = n["related_manga"].list().mapNotNull { rel ->
+            val node = rel["node"]
+            val rid = node["id"].long() ?: return@mapNotNull null
+            val rTitle = node["title"].str()?.ifBlank { null } ?: return@mapNotNull null
+            val relation = rel["relation_type_formatted"].str()?.ifBlank { null }
+                ?: rel["relation_type"].str()?.ifBlank { null }
+                ?: return@mapNotNull null
+            RelatedTitle(
+                relation = relation,
+                id = rid,
+                title = rTitle,
+                coverUrl = node["main_picture"]["large"].str() ?: node["main_picture"]["medium"].str(),
+                url = "https://myanimelist.net/manga/$rid",
+            )
+        }.distinctBy { it.id }
+        val relatedAnime = n["related_anime"].list().mapNotNull { rel ->
+            val node = rel["node"]
+            val rid = node["id"].long() ?: return@mapNotNull null
+            val rTitle = node["title"].str()?.ifBlank { null } ?: return@mapNotNull null
+            val relation = rel["relation_type_formatted"].str()?.ifBlank { null }
+                ?: rel["relation_type"].str()?.ifBlank { null }
+                ?: return@mapNotNull null
+            RelatedTitle(
+                relation = relation,
+                id = rid,
+                title = rTitle,
+                coverUrl = node["main_picture"]["large"].str() ?: node["main_picture"]["medium"].str(),
+                url = "https://myanimelist.net/anime/$rid",
+            )
+        }.distinctBy { it.id }
+        val recommendations = n["recommendations"].list().mapNotNull { rec ->
+            val node = rec["node"]
+            val rid = node["id"].long() ?: return@mapNotNull null
+            val rTitle = node["title"].str()?.ifBlank { null } ?: return@mapNotNull null
+            TrackerRecommendation(
+                id = rid,
+                title = rTitle,
+                coverUrl = node["main_picture"]["large"].str() ?: node["main_picture"]["medium"].str(),
+                url = "https://myanimelist.net/manga/$rid",
+            )
+        }.distinctBy { it.id }
+        val sections = buildSet {
+            if (staff.isNotEmpty()) add(TrackerSection.STAFF)
+            if (recommendations.isNotEmpty()) add(TrackerSection.RECOMMENDATIONS)
+        }
         return TrackerTitleDetails(
             service = service,
             id = id,
@@ -205,7 +269,14 @@ class MyAnimeListTracker(
             year = n["start_date"].str()?.take(4)?.toIntOrNull(),
             score = n["mean"].float()?.times(10f),
             tags = n["genres"].list().mapNotNull { it["name"].str() },
-            sections = emptySet(),
+            sections = sections,
+            chapters = n["num_chapters"].int()?.takeIf { it > 0 },
+            volumes = n["num_volumes"].int()?.takeIf { it > 0 },
+            popularity = n["num_list_users"].int()?.takeIf { it > 0 },
+            relatedAnime = relatedAnime,
+            initialRelated = relatedManga,
+            initialStaff = TrackerPage(staff, hasMore = false).takeIf { staff.isNotEmpty() },
+            initialRecommendations = TrackerPage(recommendations, hasMore = false).takeIf { recommendations.isNotEmpty() },
         )
     }
 
