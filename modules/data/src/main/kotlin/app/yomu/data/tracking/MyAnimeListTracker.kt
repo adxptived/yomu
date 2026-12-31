@@ -10,6 +10,7 @@ import app.yomu.domain.tracking.TrackEntry
 import app.yomu.domain.tracking.TrackSearchResult
 import app.yomu.domain.tracking.TrackService
 import app.yomu.domain.tracking.TrackStatus
+import app.yomu.domain.tracking.TrackTitleLanguage
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonElement
 import okhttp3.FormBody
@@ -24,6 +25,7 @@ class MyAnimeListTracker(
     client: () -> OkHttpClient,
     private val apiUrl: String = "https://api.myanimelist.net/v2",
     private val authBase: String = "https://myanimelist.net/v1/oauth2",
+    private val titleLanguage: suspend () -> TrackTitleLanguage = { TrackTitleLanguage.AUTO },
 ) : Tracker(TrackService.MYANIMELIST, store, keys, client) {
     override val redirectHost = "myanimelist-auth"
 
@@ -106,13 +108,18 @@ class MyAnimeListTracker(
             .addQueryParameter("fields", "id,title,alternative_titles,synopsis,num_chapters,main_picture,status,media_type,start_date")
             .build().toString()
         val text = if (loggedIn()) get(url) else execute(Request.Builder().url(url).header("X-MAL-CLIENT-ID", clientId()).build())
+        val lang = titleLanguage()
         return json.parseToJsonElement(text!!)["data"].list().mapNotNull { d ->
             val n = d["node"]
             val id = n["id"].long() ?: return@mapNotNull null
+            val romaji = n["title"].str()?.ifBlank { null }
+            val english = n["alternative_titles"]["en"].str()?.ifBlank { null }
+            val native = n["alternative_titles"]["ja"].str()?.ifBlank { null }
+            val main = lang.pick(romaji = romaji, english = english, native = native, preferred = romaji).orEmpty()
             TrackSearchResult(
                 remoteId = id,
-                title = n["title"].str().orEmpty(),
-                altTitle = n["alternative_titles"]["en"].str()?.ifBlank { null } ?: n["alternative_titles"]["ja"].str()?.ifBlank { null },
+                title = main,
+                altTitle = listOfNotNull(english, romaji, native).firstOrNull { it != main },
                 coverUrl = n["main_picture"]["large"].str() ?: n["main_picture"]["medium"].str(),
                 url = "https://myanimelist.net/manga/$id",
                 format = n["media_type"].str(),
@@ -190,11 +197,15 @@ class MyAnimeListTracker(
         } ?: return null
         val n = json.parseToJsonElement(text)
         val id = n["id"].long() ?: remoteId
-        val title = n["title"].str()?.takeIf { it.isNotBlank() } ?: return null
+        val romaji = n["title"].str()?.takeIf { it.isNotBlank() }
         val alternative = n["alternative_titles"]
+        val english = alternative["en"].str()?.ifBlank { null }
+        val native = alternative["ja"].str()?.ifBlank { null }
+        val title = titleLanguage().pick(romaji = romaji, english = english, native = native, preferred = romaji) ?: return null
         val alt = buildList {
-            alternative["en"].str()?.let(::add)
-            alternative["ja"].str()?.let(::add)
+            romaji?.let(::add)
+            english?.let(::add)
+            native?.let(::add)
             alternative["synonyms"].list().mapNotNullTo(this) { it.str() }
         }.filter { it.isNotBlank() && it != title }.distinct()
         val staff = n["authors"].list().mapNotNull { entry ->

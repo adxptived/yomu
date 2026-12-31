@@ -2,6 +2,39 @@
 
 All notable changes to Yomu are documented in this file. Each version lists what was added, changed and fixed.
 
+## 3.0.9
+
+A big upgrade for everyday reading, discovery, and sync — with Google Drive sync, a redesigned Sources space, smarter For You recommendations, richer anime and manga title pages, and a wave of new comfort tools for books, web novels, and manga.
+
+### Added
+
+- **Google Drive sync** — Sync your reading progress, bookmarks, notes, vocabulary, and online library with Google Drive in Settings → Sync.
+- **Eye-rest reminders & chapter peeking** — Set gentle break reminders during long reading sessions, and *Peek* at another chapter without losing your saved place.
+- **One-tap highlights, read-aloud from any sentence & custom styling** — Turn on one-tap highlighting to mark sentences with a single tap, pick any sentence to start reading aloud from that spot, and add custom styling tweaks (CSS) for books and web novels.
+- **Turn PDFs & web novels into EPUB** — Convert text PDFs into easy-to-read EPUB books that adapt to your screen, or save downloaded web novel chapters as a single EPUB file from the title page.
+- **New manga reading options** — Place a clean blank page between chapters instead of a transition card, and adjust how much drag it takes to turn a page.
+- **Solve download checks in the app** — If a site asks for a quick verification while downloading, tap *Solve* right in Downloads to finish it and keep going.
+- **Hands-free extension & app updates** — Automatically update extensions in the background (with a Wi-Fi-only option), choose how extensions are installed (built-in, system installer, or Shizuku), load Tsundoku extensions with built-in crash protection, and optionally download verified Yomu updates automatically on Wi-Fi.
+- **Faster library tracking** — Link all your unlinked favorites to a tracker at once, unlink a service in one step, pull ahead-of-local chapter progress back from your tracker, and choose your preferred tracker title language.
+- **Richer Shikimori, MyAnimeList & MangaBaka pages** — Title pages now show full descriptions, characters, staff, related works, and recommendations across Shikimori, MyAnimeList, and MangaBaka.
+- **Custom cover badges in Library** — Choose what shows on book covers in Settings (type icon, label, file format, icon + format, or nothing) with clear icons for books, manga, novels, and audiobooks.
+- **New audiobook widget styles & setup look** — Pick a large-cover or playback-speed layout for the Audiobook widget, tint its background with cover colors, and choose your preferred app look right during first-time setup.
+
+### Improved
+
+- **Redesigned Sources space** — Sources are now organized into clear tabs (*Mine*, *Add*, *Update*, *Manage*) with one-tap setup for popular manga, web novel, and book catalogs, plus much better compatibility with web novel plugins and filters.
+- **Smarter For You recommendations** — Recommendations now blend genres across your sources, let you adjust how much each rating tier matters, exclude specific titles or genres, and browse genres much faster.
+- **Polished mini-player, stats & text selection** — Refined the Audiobook player and floating mini-player, added a swipeable stats row in Reading Stats, and updated the text selection menu so it stays out of the way of what you highlighted with quick *Translate* access.
+- **Cleaner dialogs & Import Report** — Import results now show clear status icons and an *Open* button for added books, alongside tidier Issue Report, Update, and filter sheets.
+- **Faster browsing & smoother tabs** — Catalog pages, chapter lists, and book info load faster, and switching between main tabs feels smoother.
+
+### Fixed
+
+- **More reliable YouTube audio & audiobooks** — Smoother YouTube audio playback with better automatic recovery when a connection drops or a server slows down.
+- **Better access to blocked or flaky catalogs** — Yomu now automatically tries an alternate connection path when a network blocks a catalog, adds fallback mirrors for Project Gutenberg, keeps offline links saved, and fixes issues in built-in book catalogs, MangaDex, RanobeLib, and local folders.
+- **Catalog, AniList & Library fixes** — Fixed duplicate chapter counts, covers flickering on pull-to-refresh, endless loading spinners on AniList, the Details tab disappearing after unlinking a tracker, Related anime collapsing awkwardly, and highlights getting stuck when selecting text.
+- **Safer file saving & updates** — Made saving files, importing books, and checking for updates more dependable.
+
 ## 3.0.8
 
 A major performance and smoothness update — up to 14% faster cold startup, 43% less graphics memory on tabs, up to 66% faster Activity loading, up to 45% less memory in the background, and faster EPUB, PDF, and manga reading — alongside new Flashcards and Quick Actions home-screen widgets, richer multi-source book metadata, Trash recovery, Safe Mode, and 32-bit Android support.

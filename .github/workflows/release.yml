@@ -109,6 +109,7 @@ jobs:
           YOMU_GITHUB_CLIENT_ID: ${{ secrets.YOMU_GITHUB_CLIENT_ID }}
           YOMU_DROPBOX_CLIENT_ID: ${{ secrets.YOMU_DROPBOX_CLIENT_ID }}
           YOMU_ONEDRIVE_CLIENT_ID: ${{ secrets.YOMU_ONEDRIVE_CLIENT_ID }}
+          YOMU_GDRIVE_CLIENT_ID: ${{ secrets.YOMU_GDRIVE_CLIENT_ID }}
           SUFFIX: ${{ steps.version.outputs.suffix }}
         run: ./gradlew assembleRelease -Dorg.gradle.priority=normal ${SUFFIX:+"-Pyomu.versionSuffix=$SUFFIX"}
 

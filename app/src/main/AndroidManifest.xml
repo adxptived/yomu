@@ -144,6 +144,15 @@
                 android:resource="@xml/widget_hub_info" />
         </receiver>
 
+        <!-- PackageInstaller commit callback for system-installed extensions. -->
+        <receiver
+            android:name="app.yomu.data.source.ExtensionInstallReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="app.yomu.action.EXTENSION_INSTALL_RESULT" />
+            </intent-filter>
+        </receiver>
+
         <!-- OAuth redirects of the tracking services (2.0.0) -->
         <activity
             android:name=".TrackLoginActivity"

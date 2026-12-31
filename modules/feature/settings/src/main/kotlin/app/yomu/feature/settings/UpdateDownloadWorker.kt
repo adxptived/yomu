@@ -40,7 +40,7 @@ class WorkUpdateBackground(private val context: Context) : UpdateBackground {
     }
 
     /** Enqueues a background update download restricted to unmetered Wi-Fi (for automatic GitHub updates). */
-    fun startWifiAutoDownload(release: ReleaseInfo) {
+    override fun startWifiAutoDownload(release: ReleaseInfo) {
         val request = OneTimeWorkRequestBuilder<UpdateDownloadWorker>()
             .setConstraints(
                 Constraints.Builder()

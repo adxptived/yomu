@@ -44,6 +44,7 @@ import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import app.yomu.BuildConfig
 import app.yomu.R
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.LocalSheetDismiss
@@ -55,10 +56,11 @@ import app.yomu.feature.settings.ProjectLinks
 data class WhatsNew(val versionCode: Long, val version: String, @ArrayRes val items: Int)
 
 /**
- * Newest first. Every release adds its line here and its string array `whats_new_<version>` (see docs/RELEASING.md);
- * the sheet shows the releases newer than the one the user saw last, once, after the update.
+ * Legacy releases (1.7.0–3.0.8) stored in `strings.xml`. Releases with versionCode > 53 are
+ * auto-generated at build time from `fastlane/metadata/android/<locale>/changelogs/<versionCode>.txt`
+ * and `CHANGELOG.md` into [GENERATED_WHATS_NEW].
  */
-val WHATS_NEW = listOf(
+private val LEGACY_WHATS_NEW = listOf(
     WhatsNew(53, "3.0.8", R.array.whats_new_3_0_8),
     WhatsNew(52, "3.0.7", R.array.whats_new_3_0_7),
     WhatsNew(51, "3.0.6", R.array.whats_new_3_0_6),
@@ -103,6 +105,15 @@ val WHATS_NEW = listOf(
     WhatsNew(10, "1.8.0", R.array.whats_new_1_8_0),
     WhatsNew(9, "1.7.0", R.array.whats_new_1_7_0),
 )
+
+/** All known releases (generated + legacy), newest first. */
+val ALL_WHATS_NEW: List<WhatsNew> = GENERATED_WHATS_NEW + LEGACY_WHATS_NEW
+
+/**
+ * Releases up to the current build's versionCode, newest first.
+ * The sheet shows the releases newer than the one the user saw last, once, after the update.
+ */
+val WHATS_NEW: List<WhatsNew> = ALL_WHATS_NEW.filter { it.versionCode <= BuildConfig.VERSION_CODE }
 
 /**
  * What the sheet shows after updating from [seen] to [current]: the releases in between, newest first.

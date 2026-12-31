@@ -50,10 +50,10 @@ class TrackerManager(
     client: () -> OkHttpClient,
     private val settings: AppSettings?,
     val trackers: List<Tracker> = listOf(
-        AniListTracker(store, keys, client),
-        MyAnimeListTracker(store, keys, client),
-        ShikimoriTracker(store, keys, client),
-        KitsuTracker(store, keys, client),
+        AniListTracker(store, keys, client, titleLanguage = { app.yomu.domain.tracking.TrackTitleLanguage.of(settings?.trackTitleLanguage?.get()) }),
+        MyAnimeListTracker(store, keys, client, titleLanguage = { app.yomu.domain.tracking.TrackTitleLanguage.of(settings?.trackTitleLanguage?.get()) }),
+        ShikimoriTracker(store, keys, client, titleLanguage = { app.yomu.domain.tracking.TrackTitleLanguage.of(settings?.trackTitleLanguage?.get()) }),
+        KitsuTracker(store, keys, client, titleLanguage = { app.yomu.domain.tracking.TrackTitleLanguage.of(settings?.trackTitleLanguage?.get()) }),
         MangaUpdatesTracker(store, keys, client),
     ),
 ) {

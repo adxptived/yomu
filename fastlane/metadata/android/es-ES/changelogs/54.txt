@@ -1,0 +1,4 @@
+- Sincronización con Google Drive, conversión de PDF a EPUB y guardado EPUB de novelas web.
+- Comodidad al leer: descansos visuales, vista previa de capítulos sin perder tu sitio, resaltado rápido, voz desde cualquier frase y opciones manga.
+- Nuevo espacio de Fuentes con actualizaciones automáticas de extensiones, seguimiento ágil y fichas de Shikimori, MyAnimeList y MangaBaka.
+- Mejores recomendaciones Para ti, insignias de portada, widgets de audio y YouTube más fiable.

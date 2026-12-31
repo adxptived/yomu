@@ -691,8 +691,34 @@ class ExtensionManager(
         if (currentPrivate != null && currentSystem != null && !canUpgrade(currentSystem, info)) {
             throw ExtensionException(ExtensionException.Reason.SIGNATURE_MISMATCH, info.packageName)
         }
-        writeReadOnly(tmp, dest)
-        File(privateDir, "${info.packageName}.apk").takeIf { it.exists() }?.let { it.setWritable(true); it.delete() }
+        val installMode = ExtensionInstallMode.of(settings.extensionInstallMode.get())
+        when (installMode) {
+            ExtensionInstallMode.PRIVATE -> {
+                writeReadOnly(tmp, dest)
+                File(privateDir, "${info.packageName}.apk").takeIf { it.exists() }?.let { it.setWritable(true); it.delete() }
+            }
+            ExtensionInstallMode.PACKAGE_INSTALLER -> {
+                ExtensionInstaller.installWithPackageInstaller(context, tmp)
+                listOf(dest, File(privateDir, "${info.packageName}.apk")).forEach { f ->
+                    if (f.exists()) { f.setWritable(true); f.delete() }
+                }
+            }
+            ExtensionInstallMode.SHIZUKU -> {
+                val shizukuOk = if (ExtensionInstaller.isShizukuReady(context)) {
+                    runCatching { ExtensionInstaller.installWithShizuku(context, tmp) }
+                        .onFailure { Timber.w(it, "Shizuku install failed for %s, falling back to PackageInstaller", info.packageName) }
+                        .isSuccess
+                } else {
+                    false
+                }
+                if (!shizukuOk) {
+                    ExtensionInstaller.installWithPackageInstaller(context, tmp)
+                }
+                listOf(dest, File(privateDir, "${info.packageName}.apk")).forEach { f ->
+                    if (f.exists()) { f.setWritable(true); f.delete() }
+                }
+            }
+        }
         // A download from a store with a verified signing key is trusted for good, like Mihon: removing the repository
         // later must not turn an already installed extension into an unusable one.
         if (trustSigner) {

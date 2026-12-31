@@ -362,6 +362,7 @@ internal object SkipUpdate {
 /** Runs the APK download outside the screens' lifetime: it goes on when the app is left or its process is restarted. */
 interface UpdateBackground {
     fun start(release: ReleaseInfo)
+    fun startWifiAutoDownload(release: ReleaseInfo) = start(release)
     fun cancel()
 }
 
@@ -507,6 +508,27 @@ class AppUpdates(
     /** "Clear skipped version" from About: restores the normal prompts from the next check on. */
     fun clearSkippedVersion() {
         scope.launch { settings.skipUpdateVersion.set("") }
+    }
+
+    /** Enqueues a quiet Wi-Fi-only background download when auto-download is enabled. */
+    @Synchronized
+    private fun autoDownloadOnWifi(release: ReleaseInfo) {
+        if (release.apkUrl == null || _state.value is UpdateState.Downloading || _state.value is UpdateState.ReadyToInstall) return
+        val bg = background ?: return
+        val generation = ++backgroundGeneration
+        scope.launch(pendingIo) {
+            try {
+                if (pendingRelease()?.version == release.version) return@launch
+                savePending(release)
+                synchronized(this@AppUpdates) {
+                    if (generation == backgroundGeneration) bg.startWifiAutoDownload(release)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.w(e, "Could not schedule automatic Wi-Fi update download")
+            }
+        }
     }
 
     /** Downloads and verifies the APK of [release], then opens the installer. */
@@ -693,6 +715,9 @@ class AppUpdates(
                 (s is UpdateState.Idle || s is UpdateState.UpToDate || s is UpdateState.NoReleases || s is UpdateState.Failed)
             ) {
                 _state.value = state
+                if (state.release.apkUrl != null && settings.autoDownloadAppUpdatesWifi.get()) {
+                    autoDownloadOnWifi(state.release)
+                }
             }
             return
         }

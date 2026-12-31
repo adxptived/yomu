@@ -1,13 +1,19 @@
 package app.yomu.data.source
 
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.os.Build
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.koin.core.component.KoinComponent
+import org.koin.core.component.inject
 import timber.log.Timber
 import java.io.File
 import java.io.IOException
@@ -96,5 +102,77 @@ object ExtensionInstaller {
             throw e
         }
         sessionId
+    }
+
+    /**
+     * Silently installs [apk] via Shizuku's privileged shell (`pm install -r -S <size>`).
+     * Throws [IOException] if Shizuku is unavailable or the install command fails.
+     */
+    suspend fun installWithShizuku(context: Context, apk: File) = withContext(Dispatchers.IO) {
+        if (!apk.isFile || apk.length() <= 0L) throw IOException("APK file is missing or empty")
+        if (!isShizukuReady(context)) throw IOException("Shizuku is not running or permission is not granted")
+        val shizukuClass = Class.forName("rikka.shizuku.Shizuku")
+        val newProcess = shizukuClass.getDeclaredMethod(
+            "newProcess",
+            Array<String>::class.java,
+            Array<String>::class.java,
+            String::class.java,
+        )
+        newProcess.isAccessible = true
+        val cmd = arrayOf("pm", "install", "-r", "-S", apk.length().toString())
+        val process = newProcess.invoke(null, cmd, null, null) as Process
+        try {
+            process.outputStream.use { out ->
+                apk.inputStream().use { input -> input.copyTo(out, 64 * 1024) }
+                out.flush()
+            }
+            val output = process.inputStream.bufferedReader().use { it.readText() }.trim()
+            val err = process.errorStream.bufferedReader().use { it.readText() }.trim()
+            val code = process.waitFor()
+            if (code != 0) {
+                throw IOException("Shizuku install failed (exit $code): ${err.ifBlank { output }}")
+            }
+        } finally {
+            runCatching { process.destroy() }
+        }
+    }
+}
+
+/** Handles [PackageInstaller] session commit callbacks for system-installed extensions. */
+class ExtensionInstallReceiver : BroadcastReceiver(), KoinComponent {
+    private val extensions: ExtensionManager by inject()
+
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != ExtensionInstaller.ACTION_INSTALL_RESULT) return
+        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        when (status) {
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                val confirm = if (Build.VERSION.SDK_INT >= 33) {
+                    intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra(Intent.EXTRA_INTENT)
+                }
+                if (confirm != null) {
+                    confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    runCatching { context.startActivity(confirm) }
+                        .onFailure { Timber.w(it, "Could not launch extension install confirmation") }
+                }
+            }
+            PackageInstaller.STATUS_SUCCESS -> {
+                val pending = goAsync()
+                CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                    try {
+                        extensions.reload()
+                    } finally {
+                        pending.finish()
+                    }
+                }
+            }
+            else -> {
+                val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
+                Timber.w("PackageInstaller finished with status=%d: %s", status, message)
+            }
+        }
     }
 }

@@ -32,7 +32,47 @@ enum class TrackStatus(val code: Int) {
 }
 
 /** Preferred title language when searching and displaying tracker results. */
-enum class TrackTitleLanguage { AUTO, ROMAJI, ENGLISH, NATIVE, RUSSIAN }
+enum class TrackTitleLanguage {
+    AUTO,
+    ROMAJI,
+    ENGLISH,
+    NATIVE,
+    RUSSIAN,
+    ;
+
+    /** Picks the best non-blank title according to this preference, with sensible fallbacks. */
+    fun pick(
+        romaji: String? = null,
+        english: String? = null,
+        native: String? = null,
+        russian: String? = null,
+        preferred: String? = null,
+        deviceLanguage: String = java.util.Locale.getDefault().language,
+    ): String? {
+        fun clean(s: String?) = s?.trim()?.ifBlank { null }
+        val r = clean(romaji)
+        val e = clean(english)
+        val n = clean(native)
+        val ru = clean(russian)
+        val p = clean(preferred)
+        return when (this) {
+            AUTO -> if (deviceLanguage.equals("ru", ignoreCase = true)) {
+                ru ?: p ?: r ?: e ?: n
+            } else {
+                p ?: r ?: e ?: n ?: ru
+            }
+            ROMAJI -> r ?: p ?: e ?: n ?: ru
+            ENGLISH -> e ?: p ?: r ?: n ?: ru
+            NATIVE -> n ?: p ?: r ?: e ?: ru
+            RUSSIAN -> ru ?: p ?: e ?: r ?: n
+        }
+    }
+
+    companion object {
+        fun of(raw: String?): TrackTitleLanguage =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: AUTO
+    }
+}
 
 /** A title found on a service. */
 data class TrackSearchResult(

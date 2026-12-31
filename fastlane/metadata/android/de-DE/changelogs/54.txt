@@ -1,0 +1,4 @@
+- Google Drive-Sync, PDF-zu-EPUB-Umwandlung und EPUB-Export für heruntergeladene Web-Novels.
+- Mehr Lesekomfort: Augenpausen, Kapitel-Vorschau ohne Platzverlust, Ein-Tipp-Markierungen, Vorlesen ab jedem Satz und neue Manga-Optionen.
+- Neuer Quellen-Bereich mit automatischen Erweiterungs-Updates, schnellerem Tracking sowie ausführlicheren Seiten für Shikimori, MyAnimeList & MangaBaka.
+- Klügere Empfehlungen, Cover-Abzeichen, Hörbuch-Widgets sowie zuverlässigeres YouTube-Audio & Kataloge.

@@ -39,8 +39,10 @@ class UpdateBackgroundTest {
 
     private class FakeBackground : UpdateBackground {
         val started = java.util.concurrent.CopyOnWriteArrayList<ReleaseInfo>()
+        val wifiAutoStarted = java.util.concurrent.CopyOnWriteArrayList<ReleaseInfo>()
         var cancelled = 0
         override fun start(release: ReleaseInfo) { started += release }
+        override fun startWifiAutoDownload(release: ReleaseInfo) { wifiAutoStarted += release }
         override fun cancel() { cancelled++ }
     }
 
@@ -105,6 +107,23 @@ class UpdateBackgroundTest {
         assertEquals(next, updates.pendingRelease())
         assertEquals(1, bg.cancelled)
         updates.clearPending()
+    }
+
+    @Test
+    fun wifiAutoDownloadSchedulesBackgroundWorkWhenEnabled() = runBlocking {
+        val bg = FakeBackground()
+        settings.updateAutoCheck.set(true)
+        settings.autoDownloadAppUpdatesWifi.set(true)
+        settings.updateCheckedAt.set(0L)
+        settings.updateNextAttemptAt.set(0L)
+        val updates = AppUpdates(context, settings, fetch = { release }, installer = {}, background = bg)
+        updates.clearPending()
+        updates.checkIfDue()
+        awaitUntil { bg.wifiAutoStarted.isNotEmpty() }
+        assertEquals(listOf(release), bg.wifiAutoStarted.toList())
+        assertEquals(release, updates.pendingRelease())
+        updates.clearPending()
+        updates.shutdown()
     }
 
     @Test

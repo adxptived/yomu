@@ -10,6 +10,7 @@ import app.yomu.domain.tracking.TrackEntry
 import app.yomu.domain.tracking.TrackSearchResult
 import app.yomu.domain.tracking.TrackService
 import app.yomu.domain.tracking.TrackStatus
+import app.yomu.domain.tracking.TrackTitleLanguage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -32,6 +33,7 @@ class AniListTracker(
     keys: TrackerKeys,
     client: () -> OkHttpClient,
     private val apiUrl: String = "https://graphql.anilist.co",
+    private val titleLanguage: suspend () -> TrackTitleLanguage = { TrackTitleLanguage.AUTO },
 ) : Tracker(TrackService.ANILIST, store, keys, client) {
     override val redirectHost = "anilist-auth"
 
@@ -137,7 +139,7 @@ class AniListTracker(
             }
         """.trimIndent()
         val data = query(q, buildJsonObject { put("query", query) }, authorized = loggedIn())
-        return parseSearchPage(data)
+        return parseSearchPage(data, titleLanguage())
     }
 
     /** Public catalog query: never sends a tracker account or reading-history data. */
@@ -168,20 +170,25 @@ class AniListTracker(
             }
         """.trimIndent()
         val data = query(q, buildJsonObject { put("page", page.coerceAtLeast(1)) }, authorized = false)
-        val items = parseSearchPage(data)
+        val items = parseSearchPage(data, titleLanguage())
         val hasNext = data["Page"]["pageInfo"]["hasNextPage"].bool() == true
         return TrackerPage(items, hasNext)
     }
 
-    private fun parseSearchPage(data: JsonElement?): List<TrackSearchResult> =
+    private fun parseSearchPage(data: JsonElement?, lang: TrackTitleLanguage = TrackTitleLanguage.AUTO): List<TrackSearchResult> =
         data["Page"]["media"].list().mapNotNull { m ->
             val id = m["id"].long() ?: return@mapNotNull null
             val title = m["title"]
-            val main = title["userPreferred"].str() ?: title["romaji"].str() ?: return@mapNotNull null
+            val main = lang.pick(
+                romaji = title["romaji"].str(),
+                english = title["english"].str(),
+                native = title["native"].str(),
+                preferred = title["userPreferred"].str(),
+            ) ?: return@mapNotNull null
             TrackSearchResult(
                 remoteId = id,
                 title = main,
-                altTitle = listOfNotNull(title["english"].str(), title["native"].str()).firstOrNull { it != main },
+                altTitle = listOfNotNull(title["english"].str(), title["romaji"].str(), title["native"].str()).firstOrNull { it != main },
                 coverUrl = cleanAniListImage(m["coverImage"]["large"].str()),
                 url = m["siteUrl"].str() ?: "https://anilist.co/manga/$id",
                 format = m["format"].str(),
@@ -363,7 +370,13 @@ class AniListTracker(
             query(lightQ, buildJsonObject { put("id", mediaId) }, authorized = false)["Media"]
         } ?: return null
         val titles = media["title"]
-        val main = titles["userPreferred"].str() ?: titles["romaji"].str() ?: titles["english"].str() ?: return null
+        val lang = titleLanguage()
+        val main = lang.pick(
+            romaji = titles["romaji"].str(),
+            english = titles["english"].str(),
+            native = titles["native"].str(),
+            preferred = titles["userPreferred"].str(),
+        ) ?: return null
         val alt = (listOfNotNull(titles["english"].str(), titles["native"].str(), titles["romaji"].str()) +
             media["synonyms"].list().mapNotNull { it.str() }.take(4))
             .filter { it.isNotBlank() && it != main }.distinct()

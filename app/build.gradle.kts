@@ -1,4 +1,16 @@
 import com.android.build.api.variant.HostTestBuilder
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.CacheableTask
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputDirectory
+import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
 
 plugins {
     id("yomu.android.application")
@@ -22,8 +34,8 @@ android {
     namespace = "app.yomu"
     defaultConfig {
         applicationId = "app.yomu.reader"
-        versionCode = 53
-        versionName = "3.0.8"
+        versionCode = 54
+        versionName = "3.0.9"
         versionSuffix?.let { versionNameSuffix = it }
         buildConfigField("String", "ANILIST_CLIENT_ID", "\"${trackerKey("YOMU_ANILIST_CLIENT_ID")}\"")
         buildConfigField("String", "MAL_CLIENT_ID", "\"${trackerKey("YOMU_MAL_CLIENT_ID")}\"")
@@ -101,6 +113,132 @@ android {
     buildFeatures { buildConfig = true }
 }
 
+@CacheableTask
+abstract class GenerateWhatsNewTask : DefaultTask() {
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val fastlaneAndroidDir: DirectoryProperty
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val changelogFile: RegularFileProperty
+
+    @get:Input
+    abstract val legacyMaxVersionCode: Property<Int>
+
+    @get:Input
+    abstract val legacyAnchorVersion: Property<String>
+
+    @get:OutputDirectory
+    abstract val resOutDir: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val kotlinOutDir: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val fastlaneRoot = fastlaneAndroidDir.get().asFile
+        val minCode = legacyMaxVersionCode.get()
+        val anchorVersion = legacyAnchorVersion.get()
+
+        val enChangelogsDir = fastlaneRoot.resolve("en-US/changelogs")
+        val codes = enChangelogsDir.listFiles()
+            ?.mapNotNull { file ->
+                if (!file.isFile || file.extension != "txt") null
+                else file.nameWithoutExtension.toIntOrNull()?.takeIf { it > minCode }
+            }
+            ?.sortedDescending()
+            .orEmpty()
+
+        val headingRegex = Regex("^##\\s+(\\d+\\.\\d+\\.\\d+)\\s*$")
+        val versionsAboveAnchor = buildList {
+            for (rawLine in changelogFile.get().asFile.readLines(Charsets.UTF_8)) {
+                val match = headingRegex.matchEntire(rawLine.trim()) ?: continue
+                val version = match.groupValues[1]
+                if (version == anchorVersion) break
+                add(version)
+            }
+        }
+
+        check(codes.size == versionsAboveAnchor.size) {
+            "Fastlane changelogs (> $minCode): $codes and CHANGELOG.md versions above $anchorVersion: $versionsAboveAnchor must match 1-to-1."
+        }
+        val releases = codes.zip(versionsAboveAnchor)
+
+        fun parseBullets(file: File): List<String> =
+            file.readLines(Charsets.UTF_8)
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .map { line -> line.replaceFirst(Regex("^[-•*]\\s+"), "") }
+
+        fun escapeAndroidXml(text: String): String {
+            val sb = StringBuilder(text.length + 8)
+            for ((index, ch) in text.withIndex()) {
+                when (ch) {
+                    '&' -> sb.append("&amp;")
+                    '<' -> sb.append("&lt;")
+                    '>' -> sb.append("&gt;")
+                    '\'' -> sb.append("\\'")
+                    '"' -> sb.append("\\\"")
+                    '@' -> if (index == 0) sb.append("\\@") else sb.append(ch)
+                    '?' -> if (index == 0) sb.append("\\?") else sb.append(ch)
+                    else -> sb.append(ch)
+                }
+            }
+            return sb.toString()
+        }
+
+        val locales = listOf(
+            "en-US" to "values",
+            "ru-RU" to "values-ru",
+            "de-DE" to "values-de",
+            "fr-FR" to "values-fr",
+            "es-ES" to "values-es",
+        )
+
+        val resDir = resOutDir.get().asFile
+        resDir.listFiles()?.forEach { it.deleteRecursively() }
+        for ((fastlaneLocale, valuesDirName) in locales) {
+            val outXml = resDir.resolve("$valuesDirName/whats_new_generated.xml")
+            outXml.parentFile.mkdirs()
+            val xml = buildString {
+                appendLine("<?xml version=\"1.0\" encoding=\"utf-8\"?>")
+                appendLine("<resources>")
+                for ((code, _) in releases) {
+                    val localizedFile = fastlaneRoot.resolve("$fastlaneLocale/changelogs/$code.txt")
+                    val sourceFile = if (localizedFile.isFile) localizedFile else enChangelogsDir.resolve("$code.txt")
+                    val bullets = parseBullets(sourceFile)
+                    check(bullets.isNotEmpty()) { "Empty changelog file: ${sourceFile.path}" }
+                    appendLine("    <string-array name=\"whats_new_code_$code\">")
+                    for (bullet in bullets) {
+                        appendLine("        <item>${escapeAndroidXml(bullet)}</item>")
+                    }
+                    appendLine("    </string-array>")
+                }
+                appendLine("</resources>")
+            }
+            outXml.writeText(xml, Charsets.UTF_8)
+        }
+
+        val ktDir = kotlinOutDir.get().asFile
+        ktDir.listFiles()?.forEach { it.deleteRecursively() }
+        val outKt = ktDir.resolve("app/yomu/ui/GeneratedWhatsNew.kt")
+        outKt.parentFile.mkdirs()
+        val kt = buildString {
+            appendLine("package app.yomu.ui")
+            appendLine()
+            appendLine("import app.yomu.R")
+            appendLine()
+            appendLine("internal val GENERATED_WHATS_NEW: List<WhatsNew> = listOf(")
+            for ((code, version) in releases) {
+                appendLine("    WhatsNew(${code}L, \"$version\", R.array.whats_new_code_$code),")
+            }
+            appendLine(")")
+        }
+        outKt.writeText(kt, Charsets.UTF_8)
+    }
+}
+
 androidComponents {
     // Compose host tests use the test activity declared by the debug-only test manifest.
     // The debug variant runs the complete host suite, including the app's logic tests.
@@ -108,6 +246,18 @@ androidComponents {
         beforeVariants(selector().withBuildType(buildType)) { variant ->
             variant.hostTests[HostTestBuilder.UNIT_TEST_TYPE]?.enable = false
         }
+    }
+
+    onVariants { variant ->
+        val capName = variant.name.replaceFirstChar { it.uppercase() }
+        val task = tasks.register<GenerateWhatsNewTask>("generate${capName}WhatsNew") {
+            fastlaneAndroidDir.set(rootProject.layout.projectDirectory.dir("fastlane/metadata/android"))
+            changelogFile.set(rootProject.layout.projectDirectory.file("CHANGELOG.md"))
+            legacyMaxVersionCode.set(53)
+            legacyAnchorVersion.set("3.0.8")
+        }
+        variant.sources.res?.addGeneratedSourceDirectory(task, GenerateWhatsNewTask::resOutDir)
+        variant.sources.java?.addGeneratedSourceDirectory(task, GenerateWhatsNewTask::kotlinOutDir)
     }
 }
 

@@ -11,6 +11,7 @@ import app.yomu.domain.tracking.TrackEntry
 import app.yomu.domain.tracking.TrackSearchResult
 import app.yomu.domain.tracking.TrackService
 import app.yomu.domain.tracking.TrackStatus
+import app.yomu.domain.tracking.TrackTitleLanguage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -35,6 +36,7 @@ class ShikimoriTracker(
     keys: TrackerKeys,
     client: () -> OkHttpClient,
     private val baseUrl: String = "https://shikimori.io",
+    private val titleLanguage: suspend () -> TrackTitleLanguage = { TrackTitleLanguage.AUTO },
 ) : Tracker(TrackService.SHIKIMORI, store, keys, client) {
     override val redirectHost = "shikimori-auth"
     override val needsSecret = true
@@ -120,7 +122,8 @@ class ShikimoriTracker(
                 }
             }
         }.map { it.await() }
-        val results = lists.flatMap { it.getOrNull().orEmpty() }.mapNotNull(::parseSearchItem).distinctBy { it.remoteId }
+        val lang = titleLanguage()
+        val results = lists.flatMap { it.getOrNull().orEmpty() }.mapNotNull { parseSearchItem(it, lang) }.distinctBy { it.remoteId }
         if (results.isEmpty()) lists.firstNotNullOfOrNull { it.exceptionOrNull() }?.let { throw it }
         results
     }
@@ -144,7 +147,8 @@ class ShikimoriTracker(
             .build()
             .toString()
         val body = get(url, authorized = false) ?: return TrackerPage()
-        val items = json.parseToJsonElement(body).list().mapNotNull(::parseSearchItem).distinctBy { it.remoteId }
+        val lang = titleLanguage()
+        val items = json.parseToJsonElement(body).list().mapNotNull { parseSearchItem(it, lang) }.distinctBy { it.remoteId }
         return TrackerPage(items, hasMore = items.size >= DISCOVER_PAGE_SIZE)
     }
 
@@ -154,8 +158,9 @@ class ShikimoriTracker(
         val id = m["id"].long() ?: remoteId
         val russian = m["russian"].str()?.ifBlank { null }
         val name = m["name"].str()?.ifBlank { null }.orEmpty()
-        val preferRu = Locale.getDefault().language == "ru"
-        val main = if (preferRu) (russian ?: name) else (name.ifEmpty { russian.orEmpty() })
+        val lang = titleLanguage()
+        val preferRu = lang == TrackTitleLanguage.RUSSIAN || (lang == TrackTitleLanguage.AUTO && Locale.getDefault().language == "ru")
+        val main = lang.pick(romaji = name, english = name, russian = russian, preferred = if (preferRu) russian else name).orEmpty()
         if (main.isBlank()) return null
         val alt = listOfNotNull(russian, name).distinct().filter { it != main }
         val tags = (m["genres"].list() + m["tags"].list()).mapNotNull { g ->
@@ -317,15 +322,16 @@ class ShikimoriTracker(
         )
     }
 
-    private fun parseSearchItem(m: JsonElement): TrackSearchResult? {
+    private fun parseSearchItem(m: JsonElement, lang: TrackTitleLanguage = TrackTitleLanguage.AUTO): TrackSearchResult? {
         val id = m["id"].long() ?: return null
         val russian = m["russian"].str()?.ifBlank { null }
         val name = m["name"].str().orEmpty()
         val score = m["score"].str()?.toFloatOrNull()?.takeIf { it > 0f }?.let { (it * 10f).coerceIn(0f, 100f) }
+        val main = lang.pick(romaji = name, english = name, russian = russian, preferred = russian ?: name).orEmpty()
         return TrackSearchResult(
             remoteId = id,
-            title = russian ?: name,
-            altTitle = name.takeIf { russian != null && it.isNotBlank() },
+            title = main,
+            altTitle = listOfNotNull(russian, name).firstOrNull { it.isNotBlank() && it != main },
             coverUrl = m["image"]["original"].str()?.let(::absolute),
             url = absolute(m["url"].str() ?: "/mangas/$id"),
             format = m["kind"].str()?.uppercase(),

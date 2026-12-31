@@ -5,6 +5,7 @@ import app.yomu.domain.tracking.TrackEntry
 import app.yomu.domain.tracking.TrackSearchResult
 import app.yomu.domain.tracking.TrackService
 import app.yomu.domain.tracking.TrackStatus
+import app.yomu.domain.tracking.TrackTitleLanguage
 import app.yomu.source.await
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -21,8 +22,13 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import kotlin.math.roundToInt
 
 /** Kitsu's JSON:API REST client. Passwords are sent only to the HTTPS token endpoint, never saved. */
-class KitsuTracker(store: TrackerStore, keys: TrackerKeys, client: () -> OkHttpClient, private val baseUrl: String = "https://kitsu.io") :
-    Tracker(TrackService.KITSU, store, keys, client) {
+class KitsuTracker(
+    store: TrackerStore,
+    keys: TrackerKeys,
+    client: () -> OkHttpClient,
+    private val baseUrl: String = "https://kitsu.io",
+    private val titleLanguage: suspend () -> TrackTitleLanguage = { TrackTitleLanguage.AUTO },
+) : Tracker(TrackService.KITSU, store, keys, client) {
     override val redirectHost = "kitsu-password-only"
     override val passwordLogin = true
     override fun authUrl(state: String): String = throw TrackerException("Kitsu: password sign-in required")
@@ -83,11 +89,20 @@ class KitsuTracker(store: TrackerStore, keys: TrackerKeys, client: () -> OkHttpC
     }
     override suspend fun search(query: String): List<TrackSearchResult> {
         val url = "$baseUrl/api/edge/manga".toHttpUrl().newBuilder().addQueryParameter("filter[text]", query.take(100)).addQueryParameter("page[limit]", "20").build()
+        val lang = titleLanguage()
         return array(send(Request.Builder().url(url).get(), false)).mapNotNull { manga ->
             val id = manga["id"].str()?.toLongOrNull()?.takeIf { it > 0 } ?: return@mapNotNull null
             val a = manga["attributes"]
-            val title = a["canonicalTitle"].str()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            TrackSearchResult(id, title, coverUrl = a["posterImage"]["small"].str(), url = "https://kitsu.io/manga/${a["slug"].str() ?: id}", format = a["subtype"].str(), publishing = a["status"].str(), totalChapters = a["chapterCount"].int() ?: 0, year = a["startDate"].str()?.take(4)?.toIntOrNull(), description = a["synopsis"].str())
+            val titles = a["titles"]
+            val canonical = a["canonicalTitle"].str()?.takeIf { it.isNotBlank() }
+            val title = lang.pick(
+                romaji = titles["en_jp"].str(),
+                english = titles["en"].str() ?: titles["en_us"].str(),
+                native = titles["ja_jp"].str(),
+                preferred = canonical,
+            ) ?: return@mapNotNull null
+            val alt = listOfNotNull(canonical, titles["en"].str(), titles["en_jp"].str(), titles["ja_jp"].str()).firstOrNull { it != title }
+            TrackSearchResult(id, title, altTitle = alt, coverUrl = a["posterImage"]["small"].str(), url = "https://kitsu.io/manga/${a["slug"].str() ?: id}", format = a["subtype"].str(), publishing = a["status"].str(), totalChapters = a["chapterCount"].int() ?: 0, year = a["startDate"].str()?.take(4)?.toIntOrNull(), description = a["synopsis"].str())
         }
     }
     override suspend fun find(remoteId: Long): TrackEntry? {

@@ -15,6 +15,7 @@ import app.yomu.feature.settings.UpdateChecker
 import app.yomu.feature.settings.UpdateChecksumException
 import app.yomu.feature.settings.UpdateDownloader
 import app.yomu.feature.settings.UpdateState
+import app.yomu.ui.ALL_WHATS_NEW
 import app.yomu.ui.WHATS_NEW
 import app.yomu.ui.WhatsNew
 import app.yomu.ui.whatsNewSince
@@ -164,9 +165,10 @@ class Release170LogicTest {
         assertEquals(BuildConfig.VERSION_CODE.toLong(), newest.versionCode)
         assertEquals(BuildConfig.VERSION_NAME.substringBefore('-'), newest.version)
         assertEquals(WHATS_NEW.sortedByDescending { it.versionCode }, WHATS_NEW)
-        for (tag in listOf("en", "ru")) {
+        assertEquals(ALL_WHATS_NEW.sortedByDescending { it.versionCode }, ALL_WHATS_NEW)
+        for (tag in listOf("en", "ru", "de", "fr", "es")) {
             val res = context.createConfigurationContext(Configuration(context.resources.configuration).apply { setLocale(Locale.forLanguageTag(tag)) }).resources
-            WHATS_NEW.forEach { assertTrue("${it.version} ($tag)", res.getStringArray(it.items).isNotEmpty()) }
+            ALL_WHATS_NEW.forEach { assertTrue("${it.version} ($tag)", res.getStringArray(it.items).isNotEmpty()) }
         }
     }
 
