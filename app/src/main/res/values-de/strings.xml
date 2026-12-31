@@ -627,4 +627,6 @@
         <item quantity="one">%1$d bewertet</item>
         <item quantity="other">%1$d bewertet</item>
     </plurals>
+    <string name="profile_track_quick_add">Zum Tracker hinzufügen</string>
+    <string name="profile_track_quick_add_hint">Suche nach einem bereits gelesenen oder bewerteten Manga, um ihn direkt zu deiner Tracker-Liste hinzuzufügen.</string>
 </resources>

@@ -10,7 +10,9 @@ import app.yomu.domain.model.TrackerPerson
 import app.yomu.domain.model.TrackerRecommendation
 import app.yomu.domain.model.TrackerSection
 import app.yomu.domain.model.TrackerTitleDetails
+import app.yomu.domain.tracking.TrackEntry
 import app.yomu.domain.tracking.TrackService
+import app.yomu.domain.tracking.TrackStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -70,7 +72,48 @@ class TrackerTitleViewModel(
     private val _refreshing = MutableStateFlow(false)
     val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
 
+    private val _savingTrack = MutableStateFlow(false)
+    val savingTrack: StateFlow<Boolean> = _savingTrack.asStateFlow()
+
     val signedIn: Boolean get() = metadata.signedIn(service)
+
+    fun saveEntry(status: TrackStatus, lastChapterRead: Float, score: Float, onResult: (Boolean) -> Unit = {}) {
+        val current = _details.value as? TrackerDetailsState.Ready ?: return
+        if (!signedIn || _savingTrack.value) return
+        _savingTrack.value = true
+        viewModelScope.launch(ScreenErrors) {
+            try {
+                val existing = current.track
+                val entry = TrackEntry(
+                    service = service,
+                    remoteId = remoteId,
+                    libraryId = existing?.libraryId ?: 0L,
+                    title = existing?.title?.ifBlank { current.details.title } ?: current.details.title,
+                    url = existing?.url?.ifBlank { current.details.url } ?: current.details.url,
+                    status = status,
+                    score = score.coerceIn(0f, 10f),
+                    lastChapterRead = lastChapterRead.coerceAtLeast(0f),
+                    totalChapters = existing?.totalChapters?.takeIf { it > 0 } ?: (current.details.chapters ?: 0),
+                    startedAt = existing?.startedAt ?: 0L,
+                    finishedAt = existing?.finishedAt ?: 0L,
+                )
+                val saved = metadata.saveTrackEntry(service, entry)
+                if (saved != null) {
+                    val latest = _details.value as? TrackerDetailsState.Ready
+                    if (latest != null) _details.value = latest.copy(track = saved)
+                    onResult(true)
+                } else {
+                    onResult(false)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                onResult(false)
+            } finally {
+                _savingTrack.value = false
+            }
+        }
+    }
 
     private var loadJob: Job? = null
     private val sectionJobs = mutableMapOf<TrackerSection, Job>()

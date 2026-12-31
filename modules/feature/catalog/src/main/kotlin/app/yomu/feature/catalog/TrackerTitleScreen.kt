@@ -1,5 +1,20 @@
 package app.yomu.feature.catalog
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.TrackChanges
+import androidx.compose.ui.text.input.KeyboardType
+import app.yomu.core.ui.components.GlassTextField
+import app.yomu.core.ui.components.YomuAssistChip
+import app.yomu.core.ui.components.YomuDialog
+import app.yomu.core.ui.components.YomuFilterChip
+import app.yomu.domain.tracking.TrackStatus
 import app.yomu.core.ui.components.ExpandChevronIcon
 import app.yomu.core.ui.components.yomuAnimateContentSize
 import app.yomu.core.ui.components.GlassButton
@@ -115,6 +130,7 @@ fun TrackerTitleScreen(
     val staff by viewModel.staff.collectAsStateWithLifecycle()
     val recommendations by viewModel.recommendations.collectAsStateWithLifecycle()
     val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
+    val savingTrack by viewModel.savingTrack.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val backdrop = rememberHazeState()
 
@@ -145,8 +161,16 @@ fun TrackerTitleScreen(
                 is TrackerDetailsState.Ready -> TrackerTitleContent(
                     state = s,
                     service = viewModel.service,
+                    signedIn = viewModel.signedIn,
+                    savingTrack = savingTrack,
                     refreshing = refreshing,
                     onRefresh = viewModel::refresh,
+                    onSaveEntry = { status, chapters, score ->
+                        viewModel.saveEntry(status, chapters, score) { ok ->
+                            val msg = if (ok) R.string.track_entry_saved else R.string.track_entry_save_failed
+                            Toast.makeText(context, context.getString(msg), Toast.LENGTH_SHORT).show()
+                        }
+                    },
                     onOpenLocal = onOpenLocal,
                     onOpenLocalBook = onOpenLocalBook,
                     onOpenTrackerTitle = onOpenTrackerTitle,
@@ -164,13 +188,16 @@ fun TrackerTitleScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun TrackerTitleContent(
     state: TrackerDetailsState.Ready,
     service: TrackService,
+    signedIn: Boolean,
+    savingTrack: Boolean,
     refreshing: Boolean,
     onRefresh: () -> Unit,
+    onSaveEntry: (TrackStatus, Float, Float) -> Unit,
     onOpenLocal: (Long) -> Unit,
     onOpenLocalBook: ((Long) -> Unit)?,
     onOpenTrackerTitle: (TrackService, Long) -> Unit,
@@ -184,8 +211,10 @@ private fun TrackerTitleContent(
     topInset: Dp,
 ) {
     val d = state.details
+    val context = LocalContext.current
     val refreshState = rememberPullToRefreshState()
     var openSheet by remember { mutableStateOf<TrackerSection?>(null) }
+    var editEntryDialog by remember { mutableStateOf(false) }
 
     YomuPullToRefresh(
         isRefreshing = refreshing,
@@ -221,31 +250,86 @@ private fun TrackerTitleContent(
                         Text(stringResource(if (local) R.string.tracker_page_open_local else R.string.tracker_page_find_source))
                     }
                     if (d.url.isNotBlank()) {
+                        GlassIconButton(
+                            onClick = {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                cm?.setPrimaryClip(ClipData.newPlainText(d.title, d.url))
+                                Toast.makeText(context, context.getString(R.string.track_link_copied), Toast.LENGTH_SHORT).show()
+                            },
+                        ) {
+                            Icon(Icons.Outlined.ContentCopy, stringResource(R.string.track_copy_link))
+                        }
                         GlassIconButton(onClick = { onOpenWeb(d.url) }) {
                             Icon(Icons.Outlined.Public, stringResource(R.string.tracker_page_on_site))
                         }
                     }
                 }
             }
-            state.track?.let { track ->
+            if (state.track != null) {
+                val track = state.track
                 item(key = "personal") {
-                    // Private fields only with a working account, and read-only here: they are edited in the title sheet.
                     Surface(
                         shape = MaterialTheme.shapes.large,
                         color = MaterialTheme.colorScheme.secondaryContainer,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = Dimens.l)
+                            .clickable(enabled = signedIn && !savingTrack) { editEntryDialog = true },
                     ) {
-                        Column(Modifier.padding(Dimens.l), verticalArrangement = Arrangement.spacedBy(Dimens.xxs)) {
-                            Text(stringResource(R.string.tracker_page_my_entry), style = MaterialTheme.typography.titleSmall)
-                            val statusText = app.yomu.domain.tracking.TrackStatus.of(track.status).label()
-                            val readLabel = chapterNumberLabel(track.lastChapterRead).ifEmpty { "0" }
-                            val chapters = if (track.totalChapters > 0) {
-                                stringResource(R.string.track_chapters_of_text, readLabel, track.totalChapters)
-                            } else {
-                                stringResource(R.string.track_chapters_text, readLabel)
+                        Row(
+                            Modifier.padding(Dimens.l),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                        ) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Dimens.xxs)) {
+                                Text(stringResource(R.string.tracker_page_my_entry), style = MaterialTheme.typography.titleSmall)
+                                val statusText = TrackStatus.of(track.status).label()
+                                val readLabel = chapterNumberLabel(track.lastChapterRead).ifEmpty { "0" }
+                                val chapters = if (track.totalChapters > 0) {
+                                    stringResource(R.string.track_chapters_of_text, readLabel, track.totalChapters)
+                                } else {
+                                    stringResource(R.string.track_chapters_text, readLabel)
+                                }
+                                val score = if (track.score > 0) formatTrackScore(track.score, TimeFormat.numberLocale(context)) else null
+                                Text(listOfNotNull(statusText, chapters, score).joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
                             }
-                            val score = if (track.score > 0) formatTrackScore(track.score, TimeFormat.numberLocale(LocalContext.current)) else null
-                            Text(listOfNotNull(statusText, chapters, score).joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+                            if (signedIn) {
+                                if (savingTrack) {
+                                    ExpressiveLoadingIndicator(Modifier.size(20.dp))
+                                } else {
+                                    Icon(
+                                        Icons.Outlined.Edit,
+                                        stringResource(R.string.track_edit_entry),
+                                        Modifier.size(20.dp),
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (signedIn) {
+                item(key = "personal-add") {
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = Dimens.l)
+                            .clickable(enabled = !savingTrack) { editEntryDialog = true },
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = Dimens.l, vertical = Dimens.m),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                        ) {
+                            Icon(Icons.Outlined.TrackChanges, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                            Text(
+                                stringResource(R.string.track_add_to_list, service.displayName),
+                                style = MaterialTheme.typography.titleSmall,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (savingTrack) ExpressiveLoadingIndicator(Modifier.size(18.dp))
                         }
                     }
                 }
@@ -341,6 +425,96 @@ private fun TrackerTitleContent(
                 onOpenTrackerTitle(service, id)
             },
             onDismiss = { openSheet = null },
+        )
+    }
+
+    if (editEntryDialog) {
+        val existing = state.track
+        val total = existing?.totalChapters?.takeIf { it > 0 } ?: (d.chapters ?: 0)
+        var status by remember(existing) { mutableStateOf(existing?.let { TrackStatus.of(it.status) } ?: TrackStatus.COMPLETED) }
+        var chaptersText by remember(existing, total) {
+            val init = existing?.lastChapterRead?.toInt() ?: if (total > 0) total else 0
+            mutableStateOf(init.toString())
+        }
+        var score by remember(existing) { mutableStateOf(existing?.score?.toInt() ?: 0) }
+        YomuDialog(
+            onDismissRequest = { editEntryDialog = false },
+            title = { Text(d.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(Dimens.m)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+                        verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+                    ) {
+                        TrackStatus.entries.forEach { s ->
+                            YomuFilterChip(
+                                selected = status == s,
+                                onClick = {
+                                    status = s
+                                    if (s == TrackStatus.COMPLETED && total > 0) {
+                                        chaptersText = total.toString()
+                                    }
+                                },
+                                label = { Text(s.label()) },
+                            )
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+                    ) {
+                        GlassTextField(
+                            value = chaptersText,
+                            onValueChange = { chaptersText = it.filter(Char::isDigit) },
+                            label = {
+                                Text(
+                                    if (total > 0) stringResource(R.string.track_chapters_read) + " / $total"
+                                    else stringResource(R.string.track_chapters_read),
+                                )
+                            },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (total > 0) {
+                            YomuAssistChip(
+                                onClick = {
+                                    chaptersText = total.toString()
+                                    status = TrackStatus.COMPLETED
+                                },
+                                label = { Text(stringResource(R.string.track_all_chapters, total)) },
+                            )
+                        }
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+                        verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+                    ) {
+                        for (n in 0..10) {
+                            YomuFilterChip(
+                                selected = score == n,
+                                onClick = { score = n },
+                                label = { Text(if (n == 0) "—" else n.toString()) },
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                GlassButton(
+                    accent = true,
+                    onClick = {
+                        val ch = chaptersText.toIntOrNull()?.coerceAtLeast(0)?.let { n ->
+                            if (total > 0) n.coerceAtMost(total) else n
+                        } ?: 0
+                        editEntryDialog = false
+                        onSaveEntry(status, ch.toFloat(), score.toFloat())
+                    },
+                ) { Text(stringResource(CoreR.string.ok)) }
+            },
+            dismissButton = {
+                YomuSecondaryButton(onClick = { editEntryDialog = false }) { Text(stringResource(CoreR.string.cancel)) }
+            },
         )
     }
 }

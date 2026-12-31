@@ -627,4 +627,6 @@
         <item quantity="one">%1$d valorado</item>
         <item quantity="other">%1$d valorados</item>
     </plurals>
+    <string name="profile_track_quick_add">Añadir al rastreador</string>
+    <string name="profile_track_quick_add_hint">Busca un manga que ya hayas leído o puntuado para añadirlo directamente a tu lista.</string>
 </resources>

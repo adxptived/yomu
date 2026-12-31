@@ -2,7 +2,10 @@ package app.yomu.profile
 
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.YomuStar
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -35,8 +38,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.TrackChanges
@@ -88,10 +95,14 @@ import app.yomu.core.ui.components.LocalSheetDismiss
 import app.yomu.core.ui.components.YomuDialog
 import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.SearchField
 import app.yomu.core.ui.components.SheetRowDivider
+import app.yomu.core.ui.components.SheetTitle
 import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.StateContent
+import app.yomu.core.ui.components.YomuAssistChip
 import app.yomu.core.ui.components.YomuCard
+import app.yomu.core.ui.components.YomuSheet
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.components.yomuAnimateContentSize
@@ -101,6 +112,8 @@ import app.yomu.data.tracking.TrackerManager.Companion.toEntry
 import app.yomu.data.tracking.TrackerSyncSummary
 import app.yomu.data.tracking.TrackerSynchronizer
 import app.yomu.data.tracking.TrackSyncWorker
+import app.yomu.domain.tracking.TrackEntry
+import app.yomu.domain.tracking.TrackSearchResult
 import app.yomu.domain.tracking.TrackService
 import app.yomu.domain.tracking.TrackStatus
 import app.yomu.domain.tracking.TrackerLibraryGroup
@@ -160,6 +173,16 @@ data class TrackedMergeInfo(
     val outOfSync: Boolean = false,
     val missingOn: Set<TrackService> = emptySet(),
     val group: TrackerLibraryGroup? = null,
+)
+
+/** State of the "Add already-read/rated title directly to a tracker" flow. */
+data class DirectTrackSearchState(
+    val service: TrackService,
+    val query: String = "",
+    val loading: Boolean = false,
+    val results: List<TrackSearchResult>? = null,
+    val error: Throwable? = null,
+    val selected: TrackSearchResult? = null,
 )
 
 /**
@@ -233,8 +256,61 @@ class ProfileTrackingViewModel(
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
 
+    private val _directSearch = MutableStateFlow<DirectTrackSearchState?>(null)
+    val directSearch: StateFlow<DirectTrackSearchState?> = _directSearch.asStateFlow()
+
     private val _events = Channel<TrackingEvent>(Channel.BUFFERED)
     val events: Flow<TrackingEvent> = _events.receiveAsFlow()
+
+    fun openDirectAdd(service: TrackService? = null) {
+        val target = service ?: trackers.trackers.firstOrNull { it.loggedIn() }?.service ?: return
+        _directSearch.value = DirectTrackSearchState(service = target)
+    }
+
+    fun selectDirectService(service: TrackService) {
+        val current = _directSearch.value ?: return
+        if (current.service == service) return
+        _directSearch.value = DirectTrackSearchState(service = service, query = current.query)
+        if (current.query.isNotBlank()) searchDirect(current.query)
+    }
+
+    fun searchDirect(query: String) {
+        val current = _directSearch.value ?: return
+        val q = query.trim()
+        if (q.isEmpty()) return
+        _directSearch.value = current.copy(query = q, loading = true, error = null, selected = null)
+        viewModelScope.launch(ScreenErrors) {
+            runCatchingApp { withContext(Dispatchers.IO) { trackers.tracker(current.service).search(q) } }
+                .onSuccess { list ->
+                    _directSearch.value = _directSearch.value?.takeIf { it.service == current.service }
+                        ?.copy(loading = false, results = list, error = null)
+                }
+                .onFailure { err ->
+                    _directSearch.value = _directSearch.value?.takeIf { it.service == current.service }
+                        ?.copy(loading = false, error = err)
+                }
+        }
+    }
+
+    fun selectDirectResult(result: TrackSearchResult?) {
+        _directSearch.value = _directSearch.value?.copy(selected = result)
+    }
+
+    fun closeDirectAdd() {
+        _directSearch.value = null
+    }
+
+    fun saveDirectEntry(service: TrackService, entry: TrackEntry) = work {
+        runCatchingApp { trackers.saveDirectEntry(service, entry) }
+            .onSuccess {
+                _directSearch.value = null
+                val (refetched, _) = runCatching { effectiveSynchronizer.fetchMergedLibraries() }
+                    .getOrDefault(emptyList<TrackerLibraryGroup>() to emptyList())
+                if (refetched.isNotEmpty()) fetchedRemoteGroups.value = refetched
+                _events.send(TrackingEvent.Message(CatalogR.string.track_entry_saved))
+            }
+            .onFailure { _events.send(TrackingEvent.Failure(it)) }
+    }
 
     /** Reads every entry from the services again (and sends the changes that wait). */
     fun refreshAll() = work {
@@ -356,6 +432,7 @@ fun TrackingPane(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TrackingContent(
     s: TrackingUi,
@@ -370,12 +447,15 @@ private fun TrackingContent(
     val context = LocalContext.current
     val mergedByTitleKey by viewModel.mergedByTitleKey.collectAsStateWithLifecycle()
     val remoteGroups by viewModel.remoteGroups.collectAsStateWithLifecycle()
+    val directSearch by viewModel.directSearch.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     var filter by rememberSaveable { mutableStateOf<TrackStatus?>(null) }
     val shown = remember(s, filter) { filter?.let { f -> s.titles.filter { it.has(f) } } ?: s.titles }
     var signOut by remember { mutableStateOf<TrackService?>(null) }
     var passwordService by remember { mutableStateOf<TrackService?>(null) }
     var noKey by remember { mutableStateOf<TrackService?>(null) }
+    var editRemoteEntry by remember { mutableStateOf<TrackEntry?>(null) }
+    val signedInServices = remember(s.accounts) { s.accounts.filter { it.signedIn }.map { it.service } }
     val onAccountClick: (TrackerAccount) -> Unit = { account ->
         val tracker = viewModel.tracker(account.service)
         when {
@@ -407,6 +487,7 @@ private fun TrackingContent(
                     busy = busy,
                     onSend = viewModel::sendPending,
                     onSyncAll = viewModel::syncLibrary,
+                    onQuickAdd = { viewModel.openDirectAdd() },
                     onAccountClick = onAccountClick,
                 )
                 Box(
@@ -434,6 +515,7 @@ private fun TrackingContent(
                     busy = busy,
                     onSend = viewModel::sendPending,
                     onSyncAll = viewModel::syncLibrary,
+                    onQuickAdd = { viewModel.openDirectAdd() },
                     onAccountClick = onAccountClick,
                 )
             }
@@ -483,6 +565,12 @@ private fun TrackingContent(
                         group = g,
                         busy = busy,
                         onSync = { viewModel.syncGroup(g) },
+                        onEditEntry = { entry -> editRemoteEntry = entry },
+                        onCopyUrl = { title, url ->
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            cm?.setPrimaryClip(ClipData.newPlainText(title, url))
+                            Toast.makeText(context, context.getString(CatalogR.string.track_link_copied), Toast.LENGTH_SHORT).show()
+                        },
                         onOpenTrackerPage = onOpenTrackerPage,
                     )
                 }
@@ -490,6 +578,37 @@ private fun TrackingContent(
         }
     }
 
+    directSearch?.let { searchState ->
+        DirectTrackAddSheet(
+            state = searchState,
+            signedInServices = signedInServices,
+            busy = busy,
+            onSelectService = viewModel::selectDirectService,
+            onSearch = viewModel::searchDirect,
+            onSelectResult = viewModel::selectDirectResult,
+            onSave = { service, entry -> viewModel.saveDirectEntry(service, entry) },
+            onDismiss = viewModel::closeDirectAdd,
+        )
+    }
+    editRemoteEntry?.let { entry ->
+        DirectTrackEntryDialog(
+            title = entry.title,
+            service = entry.service,
+            initialStatus = entry.status,
+            initialChapters = entry.lastChapterRead.toInt(),
+            totalChapters = entry.totalChapters,
+            initialScore = entry.score.toInt(),
+            busy = busy,
+            onConfirm = { status, chapters, score ->
+                editRemoteEntry = null
+                viewModel.saveDirectEntry(
+                    entry.service,
+                    entry.copy(status = status, lastChapterRead = chapters.toFloat(), score = score.toFloat()),
+                )
+            },
+            onDismiss = { editRemoteEntry = null },
+        )
+    }
     passwordService?.let { service ->
         var username by remember(service) { mutableStateOf("") }
         var password by remember(service) { mutableStateOf("") }
@@ -499,7 +618,7 @@ private fun TrackingContent(
             title = { Text(service.displayName) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                    Text(stringResource(SettingsR.string.set_track_password_notice))
+                    Text(stringResource(SettingsR.string.set_track_password_notice_service, service.displayName))
                     GlassTextField(
                         username,
                         { username = it },
@@ -541,10 +660,34 @@ private fun TrackingContent(
         )
     }
     noKey?.let { service ->
+        val redirectUri = viewModel.tracker(service).redirectUri
         YomuDialog(
             onDismissRequest = { noKey = null },
             title = { Text(service.displayName) },
-            text = { Text(stringResource(SettingsR.string.set_track_no_key, service.displayName, viewModel.tracker(service).redirectUri)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
+                    Text(stringResource(SettingsR.string.set_track_no_key, service.displayName, redirectUri))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+                        verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+                    ) {
+                        YomuAssistChip(
+                            onClick = {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                cm?.setPrimaryClip(ClipData.newPlainText("Redirect URI", redirectUri))
+                                Toast.makeText(context, context.getString(SettingsR.string.set_track_copied, "Redirect URI"), Toast.LENGTH_SHORT).show()
+                            },
+                            label = { Text(stringResource(SettingsR.string.set_track_copy_redirect)) },
+                            leadingIcon = { Icon(Icons.Outlined.ContentCopy, null, Modifier.size(16.dp)) },
+                        )
+                        YomuAssistChip(
+                            onClick = { Share.openUrl(context, service.developerUrl) },
+                            label = { Text(stringResource(SettingsR.string.set_track_open_site)) },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, Modifier.size(16.dp)) },
+                        )
+                    }
+                }
+            },
             confirmButton = {
                 GlassButton(accent = true, onClick = { noKey = null; onOpenSettings() }) {
                     Text(stringResource(SettingsR.string.set_track_enter_key))
@@ -558,12 +701,14 @@ private fun TrackingContent(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AccountsCard(
     s: TrackingUi,
     busy: Boolean,
     onSend: () -> Unit,
     onSyncAll: () -> Unit,
+    onQuickAdd: () -> Unit,
     onAccountClick: (TrackerAccount) -> Unit,
 ) {
     YomuCard(Modifier.fillMaxWidth()) {
@@ -637,11 +782,16 @@ private fun AccountsCard(
                     synced -> 2
                     else -> 0
                 }
-                Row(
+                FlowRow(
                     Modifier.fillMaxWidth().padding(start = Dimens.l, end = Dimens.l, top = Dimens.s),
-                    horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.s, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(Dimens.xs),
                 ) {
+                    YomuSecondaryButton(onClick = onQuickAdd, enabled = !busy) {
+                        Icon(Icons.Outlined.Add, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(Dimens.xs))
+                        Text(stringResource(R.string.profile_track_quick_add))
+                    }
                     YomuSecondaryButton(onClick = onSyncAll, enabled = !busy) {
                         AnimatedContent(
                             targetState = syncIconState,
@@ -724,17 +874,19 @@ private fun RemoteMergedGroupCard(
     group: TrackerLibraryGroup,
     busy: Boolean,
     onSync: () -> Unit,
+    onEditEntry: (TrackEntry) -> Unit,
+    onCopyUrl: (String, String) -> Unit,
     onOpenTrackerPage: ((TrackService, Long) -> Unit)?,
 ) {
     YomuCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(Dimens.m), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
             Text(group.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             group.entries.forEach { entry ->
-                val open: (() -> Unit)? = if (onOpenTrackerPage != null && (entry.service == TrackService.ANILIST || entry.service == TrackService.MYANIMELIST)) {
+                val open: (() -> Unit)? = if (onOpenTrackerPage != null && (entry.service == TrackService.ANILIST || entry.service == TrackService.MYANIMELIST || entry.service == TrackService.SHIKIMORI)) {
                     { onOpenTrackerPage(entry.service, entry.remoteId) }
                 } else null
                 Row(
-                    modifier = if (open == null) Modifier.padding(vertical = Dimens.xs)
+                    modifier = if (open == null) Modifier.fillMaxWidth().padding(vertical = Dimens.xs)
                     else Modifier.fillMaxWidth().heightIn(min = Dimens.touch).clickable(onClick = open).padding(vertical = Dimens.xs),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -748,7 +900,23 @@ private fun RemoteMergedGroupCard(
                         " · ${entry.status.label()} · $chapters",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
+                    if (entry.score > 0f) {
+                        Spacer(Modifier.width(Dimens.xs))
+                        Icon(YomuStar, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(formatTrackScore(entry.score), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (entry.url.isNotBlank()) {
+                        GlassIconButton(onClick = { onCopyUrl(entry.title.ifBlank { group.title }, entry.url) }) {
+                            Icon(Icons.Outlined.ContentCopy, stringResource(CatalogR.string.track_copy_link), Modifier.size(18.dp))
+                        }
+                    }
+                    GlassIconButton(onClick = { onEditEntry(entry) }, enabled = !busy) {
+                        Icon(Icons.Outlined.Edit, stringResource(CatalogR.string.track_edit_entry), Modifier.size(18.dp))
+                    }
                 }
             }
             if (group.outOfSync || group.missingOn.isNotEmpty()) {
@@ -761,6 +929,237 @@ private fun RemoteMergedGroupCard(
             }
         }
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DirectTrackAddSheet(
+    state: DirectTrackSearchState,
+    signedInServices: List<TrackService>,
+    busy: Boolean,
+    onSelectService: (TrackService) -> Unit,
+    onSearch: (String) -> Unit,
+    onSelectResult: (TrackSearchResult?) -> Unit,
+    onSave: (TrackService, TrackEntry) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var query by rememberSaveable(state.service) { mutableStateOf(state.query) }
+    YomuSheet(onDismiss = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(bottom = Dimens.l),
+            verticalArrangement = Arrangement.spacedBy(Dimens.s),
+        ) {
+            SheetTitle(stringResource(R.string.profile_track_quick_add))
+            if (signedInServices.size > 1) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = Dimens.l),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+                ) {
+                    signedInServices.forEach { svc ->
+                        YomuFilterChip(
+                            selected = state.service == svc,
+                            onClick = { onSelectService(svc) },
+                            shape = CircleShape,
+                            label = { Text(svc.displayName) },
+                        )
+                    }
+                }
+            }
+            SearchField(
+                query = query,
+                onQueryChange = { query = it },
+                placeholder = stringResource(CoreR.string.search),
+                onSearch = { onSearch(query) },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
+            )
+            when {
+                state.loading -> Box(Modifier.fillMaxWidth().padding(Dimens.xl), contentAlignment = Alignment.Center) {
+                    ExpressiveLoadingIndicator()
+                }
+                state.error != null -> Text(
+                    errorMessage(state.error),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(horizontal = Dimens.l),
+                )
+                state.results == null -> Text(
+                    stringResource(R.string.profile_track_quick_add_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s),
+                )
+                state.results.isEmpty() -> Text(
+                    stringResource(CatalogR.string.track_no_results),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s),
+                )
+                else -> LazyColumn(
+                    Modifier.fillMaxWidth().heightIn(max = 420.dp),
+                    contentPadding = PaddingValues(horizontal = Dimens.l),
+                ) {
+                    items(state.results, key = { it.remoteId }) { r ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = Dimens.touch)
+                                .clickable { onSelectResult(r) }
+                                .padding(vertical = Dimens.s),
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CoverImage(r.coverUrl, r.title, Modifier.size(width = 44.dp, height = 62.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(r.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                r.altTitle?.takeIf { it.isNotBlank() && it != r.title }?.let {
+                                    Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                val meta = r.metadataSummary()
+                                if (meta.isNotEmpty()) {
+                                    Text(meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    state.selected?.let { result ->
+        DirectTrackEntryDialog(
+            title = result.title,
+            service = state.service,
+            initialStatus = TrackStatus.COMPLETED,
+            initialChapters = result.totalChapters.coerceAtLeast(0),
+            totalChapters = result.totalChapters,
+            initialScore = 0,
+            busy = busy,
+            onConfirm = { status, chapters, score ->
+                onSave(
+                    state.service,
+                    TrackEntry(
+                        service = state.service,
+                        remoteId = result.remoteId,
+                        title = result.title,
+                        url = result.url,
+                        status = status,
+                        score = score.toFloat(),
+                        lastChapterRead = chapters.toFloat(),
+                        totalChapters = result.totalChapters,
+                    ),
+                )
+            },
+            onDismiss = { onSelectResult(null) },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DirectTrackEntryDialog(
+    title: String,
+    service: TrackService,
+    initialStatus: TrackStatus,
+    initialChapters: Int,
+    totalChapters: Int,
+    initialScore: Int,
+    busy: Boolean,
+    onConfirm: (TrackStatus, Int, Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var status by remember(title, service) { mutableStateOf(initialStatus) }
+    var chaptersText by remember(title, service) { mutableStateOf(initialChapters.toString()) }
+    var score by remember(title, service) { mutableStateOf(initialScore) }
+
+    YomuDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(Dimens.m),
+            ) {
+                Text(service.displayName, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+                    verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+                ) {
+                    TrackStatus.entries.forEach { s ->
+                        YomuFilterChip(
+                            selected = status == s,
+                            onClick = {
+                                status = s
+                                if (s == TrackStatus.COMPLETED && totalChapters > 0) {
+                                    chaptersText = totalChapters.toString()
+                                }
+                            },
+                            label = { Text(s.label()) },
+                        )
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+                ) {
+                    GlassTextField(
+                        value = chaptersText,
+                        onValueChange = { chaptersText = it.filter(Char::isDigit) },
+                        label = {
+                            Text(
+                                if (totalChapters > 0) stringResource(CatalogR.string.track_chapters_read) + " / $totalChapters"
+                                else stringResource(CatalogR.string.track_chapters_read),
+                            )
+                        },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (totalChapters > 0) {
+                        YomuAssistChip(
+                            onClick = {
+                                chaptersText = totalChapters.toString()
+                                status = TrackStatus.COMPLETED
+                            },
+                            label = { Text(stringResource(CatalogR.string.track_all_chapters, totalChapters)) },
+                        )
+                    }
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+                    verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+                ) {
+                    for (n in 0..10) {
+                        YomuFilterChip(
+                            selected = score == n,
+                            onClick = { score = n },
+                            label = { Text(if (n == 0) "—" else n.toString()) },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            GlassButton(
+                accent = true,
+                enabled = !busy,
+                onClick = {
+                    val ch = chaptersText.toIntOrNull()?.coerceAtLeast(0)?.let { n ->
+                        if (totalChapters > 0) n.coerceAtMost(totalChapters) else n
+                    } ?: 0
+                    onConfirm(status, ch, score)
+                },
+            ) { Text(stringResource(CoreR.string.ok)) }
+        },
+        dismissButton = {
+            YomuSecondaryButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) }
+        },
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)

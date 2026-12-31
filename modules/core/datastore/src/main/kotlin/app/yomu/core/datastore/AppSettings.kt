@@ -75,6 +75,24 @@ val SettingsJson = Json { ignoreUnknownKeys = true; encodeDefaults = true; isLen
 
 enum class LibraryCoverBadge { ICON, TYPE, FORMAT, ICON_FORMAT, NONE }
 
+/** Display layouts for works in the Library tab (2 grid styles + 2 list styles, matching Sources). */
+enum class LibraryLayout {
+    GRID,
+    COMPACT_GRID,
+    DETAILED_LIST,
+    LIST;
+
+    val isGrid: Boolean get() = this == GRID || this == COMPACT_GRID
+}
+
+/** How Continue reading, Recent titles and Pinned items are arranged above the main Library list. */
+enum class LibraryHeaderStyle {
+    /** Unified compact card combining Continue reading with a switchable Pinned / Recent rail. */
+    FOCUS,
+    /** Classic separate hero Continue reading card, recent covers row, and separate Pinned section. */
+    SEPARATE,
+}
+
 enum class NavContinueMode { RECENT, BOOKS, MANGA_AND_NOVELS, AUDIO }
 
 /** All user settings of the app, backed by Preferences DataStore. Every value is exposed as a [Pref] with a Flow. */
@@ -144,7 +162,20 @@ class AppSettings(
     // Library
     val libraryCoverBadge = enum("library_cover_badge", LibraryCoverBadge.ICON)
     val libraryGrid = bool("library_grid", true)
+    val libraryLayout = enum("library_layout", LibraryLayout.GRID)
+    val libraryHeaderStyle = enum("library_header_style", LibraryHeaderStyle.FOCUS)
     val gridColumns = int("grid_columns", 0)
+    val libraryShowAuthor = bool("library_show_author", true)
+    val libraryShowProgress = bool("library_show_progress", true)
+    val libraryShowUnreadBadge = bool("library_show_unread_badge", true)
+
+    /** Persist the Library tile layout and keep the legacy grid boolean in sync in one write. */
+    suspend fun setLibraryLayout(layout: LibraryLayout) {
+        store.editOffMain { prefs ->
+            libraryLayout.updateIn(prefs) { layout }
+            libraryGrid.updateIn(prefs) { layout.isGrid }
+        }
+    }
     /** Formats, statuses, tag, language and favorites of the library filter; kept between launches. */
     val libraryFilter = json("library_filter", LibraryFilter(), LibraryFilter.serializer())
     /** "Type" groups of the library filter (names of the library module's FormatGroup). */
@@ -159,7 +190,11 @@ class AppSettings(
 
     /** The "From the catalog" row on the library home: hidden, or moved under the books. */
     val libraryShelfHidden = bool("library_shelf_hidden", true)
-    val libraryUnified = bool("library_unified", false)
+    val libraryPins = stringSet("library_pins")
+    val libraryRecentRow = bool("library_recent_row", true)
+    val libraryCompactPins = bool("library_compact_pins", true)
+    val libraryMovingControls = bool("library_moving_controls", true)
+    val libraryUnified = bool("library_unified", true)
     val personalMarks = json(
         "catalog_personal_marks",
         emptyMap<String, app.yomu.domain.model.PersonalMark>(),
@@ -320,6 +355,8 @@ class AppSettings(
     val autoDownloadAppUpdatesWifi = bool("auto_download_app_updates_wifi", false)
     /** Pull higher remote tracker progress back into local chapter read state (Reverse Tracking). */
     val trackReverseSync = bool("track_reverse_sync", false)
+    /** Carry over local Yomu ratings (0–100 → 0–10) to trackers when linking or pushing ratings. */
+    val trackSyncRatings = bool("track_sync_ratings", true)
     /** Preferred title language for tracker search & results (AUTO, ROMAJI, ENGLISH, NATIVE, RUSSIAN). */
     val trackTitleLanguage = string("track_title_language", "AUTO")
 

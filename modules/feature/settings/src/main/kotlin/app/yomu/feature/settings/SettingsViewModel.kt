@@ -64,7 +64,7 @@ sealed interface SettingsEvent {
     data class Restored(val result: RestoreResult) : SettingsEvent
 }
 
-enum class SettingsAction { SYNC_NOW, CHECK_SYNC, PUSH_TRACKING, CREATE_BACKUP }
+enum class SettingsAction { SYNC_NOW, CHECK_SYNC, PUSH_TRACKING, PUSH_RATINGS, CREATE_BACKUP }
 
 class SettingsViewModel(
     private val context: Context,
@@ -724,14 +724,62 @@ class SettingsViewModel(
         )
     }
 
-    fun bulkLinkTracker(service: TrackService) = viewModelScope.launch(ScreenErrors) {
+    val bulkLinkProgress = MutableStateFlow<app.yomu.data.tracking.BulkLinkProgress?>(null)
+    val bulkLinkReport = MutableStateFlow<app.yomu.data.tracking.BulkLinkReport?>(null)
+
+    fun dismissBulkLinkReport() {
+        bulkLinkReport.value = null
+    }
+
+    fun showMessage(resId: Int, args: List<Any> = emptyList()) {
+        viewModelScope.launch(ScreenErrors) {
+            _events.send(SettingsEvent.Message(resId, args))
+        }
+    }
+
+    fun bulkLinkTracker(
+        service: TrackService,
+        scope: app.yomu.data.tracking.BulkLinkScope = app.yomu.data.tracking.BulkLinkScope.FAVORITES,
+    ) = viewModelScope.launch(ScreenErrors) {
+        if (busy.value) return@launch
         busy.value = true
-        runCatchingApp { trackers.bulkLink(service) }
-            .onSuccess { report ->
-                _events.send(SettingsEvent.Message(R.string.set_track_bulk_link_done, listOf(report.linked, report.skipped)))
+        bulkLinkReport.value = null
+        bulkLinkProgress.value = app.yomu.data.tracking.BulkLinkProgress(0, 0, "", 0, 0)
+        try {
+            runCatchingApp {
+                trackers.bulkLink(service, scope) { progress ->
+                    bulkLinkProgress.value = progress
+                }
             }
-            .onFailure { _events.send(SettingsEvent.Failure(it)) }
-        busy.value = false
+                .onSuccess { report ->
+                    bulkLinkReport.value = report
+                    _events.send(SettingsEvent.Message(R.string.set_track_bulk_link_done, listOf(report.linked, report.skipped)))
+                }
+                .onFailure { _events.send(SettingsEvent.Failure(it)) }
+        } finally {
+            bulkLinkProgress.value = null
+            busy.value = false
+        }
+    }
+
+    fun pushLocalRatings(overwriteExisting: Boolean = false) = viewModelScope.launch(ScreenErrors) {
+        if (busy.value) return@launch
+        busy.value = true
+        activeAction.value = SettingsAction.PUSH_RATINGS
+        try {
+            runCatchingApp { trackers.pushLocalRatings(overwriteExisting) }
+                .onSuccess { count ->
+                    markCompleted(SettingsAction.PUSH_RATINGS)
+                    _events.send(
+                        if (count > 0) SettingsEvent.Message(R.string.set_track_push_ratings_done, listOf(count))
+                        else SettingsEvent.Message(R.string.set_track_push_ratings_none),
+                    )
+                }
+                .onFailure { _events.send(SettingsEvent.Failure(it)) }
+        } finally {
+            activeAction.value = null
+            busy.value = false
+        }
     }
 
     fun bulkUnlinkTracker(service: TrackService, removeRemote: Boolean) = viewModelScope.launch(ScreenErrors) {

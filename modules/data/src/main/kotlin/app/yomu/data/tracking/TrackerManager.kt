@@ -113,39 +113,159 @@ class TrackerManager(
     /** Highest chapter number read in the title (0 = none). */
     private suspend fun readUpTo(itemId: Long): Float = db.catalog().chapters(itemId).filter { it.read && it.number > 0 }.maxOfOrNull { it.number } ?: 0f
 
+    /** Local normalized rating (0–10, 0 = unrated) from `work_ratings` or legacy 1–5 book stars. */
+    private suspend fun localScoreForTitle(itemId: Long): Float {
+        if (settings?.trackSyncRatings?.get() == false) return 0f
+        val score100 = db.ratings().getRating("title:$itemId")?.score100 ?: 0
+        return if (score100 > 0) (score100 / 10f).coerceIn(0f, 10f) else 0f
+    }
+
+    private suspend fun localScoreForBook(bookId: Long, legacyRating: Int): Float {
+        if (settings?.trackSyncRatings?.get() == false) return 0f
+        val score100 = db.ratings().getRating("book:$bookId")?.score100?.takeIf { it > 0 } ?: (legacyRating * 20)
+        return if (score100 > 0) (score100 / 10f).coerceIn(0f, 10f) else 0f
+    }
+
     /**
      * Links the title to [result]. An entry the user already has there is kept; the larger progress wins (Yomu's read
-     * chapters or the service's); a new entry starts as reading (or planned when nothing is read yet).
+     * chapters or the service's); local Yomu rating is carried over if the remote entry has no score yet; a new entry
+     * starts as reading (or planned when nothing is read yet).
      */
     suspend fun bind(itemId: Long, service: TrackService, result: TrackSearchResult): TrackEntity = mutex.withLock {
         val account = requireAccount(service)
         val t = tracker(service)
         val now = System.currentTimeMillis()
         val read = readUpTo(itemId)
+        val localScore = localScoreForTitle(itemId)
         val remote = t.find(result.remoteId)
         var entry = (remote ?: TrackEntry(service, result.remoteId, title = result.title, url = result.url, status = TrackStatus.PLAN_TO_READ))
             .let { it.copy(title = it.title.ifBlank { result.title }, url = it.url.ifBlank { result.url }, totalChapters = it.totalChapters.takeIf { n -> n > 0 } ?: result.totalChapters) }
-        TrackProgress.afterReading(entry, read, now)?.let { entry = it }
-        val saved = if (remote == null || entry != remote) t.save(entry).withLocal(entry) else entry
+        var changed = false
+        TrackProgress.afterReading(entry, read, now)?.let { entry = it; changed = true }
+        if (entry.score <= 0f && localScore > 0f) {
+            entry = entry.copy(score = localScore)
+            changed = true
+        }
+        val saved = if (remote == null || changed) t.save(entry).withLocal(entry) else entry
         val old = db.tracks().get(itemId, service.id)
         val entity = saved.toEntity(itemId, old?.id ?: 0, now).copy(accountId = account)
         if (old == null) db.tracks().insert(entity) else db.tracks().update(entity)
         db.tracks().get(itemId, service.id) ?: entity
     }
 
-    /** Local files have no reliable service chapter numbering: preserve remote progress, do not infer it from pages. */
+    /** Local files have no reliable service chapter numbering: preserve remote progress, carry over status & local rating. */
     suspend fun bindBook(bookId: Long, service: TrackService, result: TrackSearchResult): TrackEntity = mutex.withLock {
-        require(db.books().get(bookId) != null) { "Book not found" }
+        val book = requireNotNull(db.books().get(bookId)) { "Book not found" }
         val account = requireAccount(service)
         val t = tracker(service)
+        val now = System.currentTimeMillis()
+        val localScore = localScoreForBook(bookId, book.rating)
         val remote = t.find(result.remoteId)
-        val entry = (remote ?: TrackEntry(service, result.remoteId, title = result.title, url = result.url, status = TrackStatus.PLAN_TO_READ))
-            .let { it.copy(title = it.title.ifBlank { result.title }, url = it.url.ifBlank { result.url }, totalChapters = it.totalChapters.takeIf { n -> n > 0 } ?: result.totalChapters) }
-        val saved = if (remote == null) t.save(entry).withLocal(entry) else entry
+        val defaultStatus = when (book.status.uppercase()) {
+            "FINISHED" -> TrackStatus.COMPLETED
+            "READING" -> TrackStatus.READING
+            "DROPPED" -> TrackStatus.DROPPED
+            "ON_HOLD" -> TrackStatus.ON_HOLD
+            else -> TrackStatus.PLAN_TO_READ
+        }
+        var entry = (remote ?: TrackEntry(
+            service = service,
+            remoteId = result.remoteId,
+            title = result.title,
+            url = result.url,
+            status = defaultStatus,
+            startedAt = if (defaultStatus == TrackStatus.READING || defaultStatus == TrackStatus.COMPLETED) now else 0L,
+            finishedAt = if (defaultStatus == TrackStatus.COMPLETED) now else 0L,
+        )).let {
+            it.copy(
+                title = it.title.ifBlank { result.title },
+                url = it.url.ifBlank { result.url },
+                totalChapters = it.totalChapters.takeIf { n -> n > 0 } ?: result.totalChapters,
+            )
+        }
+        var scoreApplied = false
+        if (entry.score <= 0f && localScore > 0f) {
+            entry = entry.copy(score = localScore)
+            scoreApplied = true
+        }
+        val saved = if (remote == null || scoreApplied) t.save(entry).withLocal(entry) else entry
         val old = db.tracks().getBook(bookId, service.id)
-        val row = saved.toEntity(null, old?.id ?: 0, System.currentTimeMillis(), bookId).copy(accountId = account)
+        val row = saved.toEntity(null, old?.id ?: 0, now, bookId).copy(accountId = account)
         if (old == null) db.tracks().insert(row) else db.tracks().update(row)
         db.tracks().getBook(bookId, service.id) ?: row
+    }
+
+    /**
+     * Adds or updates an entry directly on [service] without requiring a local catalog link (for example, logging an
+     * already-read or rated manga from the Tracking tab or a tracker title page). Updates any linked local row too.
+     */
+    suspend fun saveDirectEntry(service: TrackService, entry: TrackEntry): TrackEntity = mutex.withLock {
+        val account = requireAccount(service)
+        val t = tracker(service)
+        val now = System.currentTimeMillis()
+        val existingRemote = if (entry.libraryId <= 0L) runCatching { t.find(entry.remoteId) }.getOrNull() else null
+        val prepared = entry.copy(
+            service = service,
+            libraryId = entry.libraryId.takeIf { it > 0L } ?: existingRemote?.libraryId ?: 0L,
+            startedAt = entry.startedAt.takeIf { it > 0L }
+                ?: existingRemote?.startedAt?.takeIf { it > 0L }
+                ?: if (entry.status == TrackStatus.READING || entry.status == TrackStatus.COMPLETED) now else 0L,
+            finishedAt = entry.finishedAt.takeIf { it > 0L }
+                ?: existingRemote?.finishedAt?.takeIf { it > 0L }
+                ?: if (entry.status == TrackStatus.COMPLETED) now else 0L,
+        )
+        val saved = t.save(prepared).withLocal(prepared)
+        val linked = db.tracks().byRemote(service.id, saved.remoteId)
+        val entity = saved.toEntity(linked?.itemId, linked?.id ?: 0L, now, linked?.bookId)
+            .copy(accountId = account, pending = false)
+        if (linked != null) {
+            db.tracks().update(entity)
+        }
+        entity
+    }
+
+    /**
+     * Pushes local Yomu ratings (`work_ratings`) to linked signed-in tracker entries. By default only fills entries
+     * that have no score yet on the tracker; pass [overwriteExisting] = true to replace existing tracker scores too.
+     */
+    suspend fun pushLocalRatings(overwriteExisting: Boolean = false): Int = mutex.withLock {
+        val allTracks = db.tracks().all()
+        var updated = 0
+        val now = System.currentTimeMillis()
+        for (track in allTracks) {
+            val service = TrackService.of(track.service) ?: continue
+            if (!tracker(service).loggedIn() || !canSend(track, service)) continue
+            if (!overwriteExisting && track.score > 0f) continue
+            val localScore = when {
+                track.itemId != null -> {
+                    val s100 = db.ratings().getRating("title:${track.itemId}")?.score100 ?: 0
+                    if (s100 > 0) (s100 / 10f).coerceIn(0f, 10f) else 0f
+                }
+                track.bookId != null -> {
+                    val bookId = track.bookId ?: continue
+                    val book = db.books().get(bookId)
+                    val s100 = db.ratings().getRating("book:$bookId")?.score100?.takeIf { it > 0 }
+                        ?: ((book?.rating ?: 0) * 20)
+                    if (s100 > 0) (s100 / 10f).coerceIn(0f, 10f) else 0f
+                }
+                else -> 0f
+            }
+            if (localScore <= 0f || localScore == track.score) continue
+            val desired = track.toEntry().copy(score = localScore)
+            try {
+                val saved = tracker(service).save(desired).withLocal(desired)
+                db.tracks().update(
+                    saved.toEntity(track.itemId, track.id, now, track.bookId)
+                        .copy(accountId = track.accountId, pending = false),
+                )
+                updated++
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.w(e, "Failed pushing rating to %s for %s", service.displayName, track.title)
+            }
+        }
+        updated
     }
 
     suspend fun refreshBook(bookId: Long) {
@@ -307,9 +427,12 @@ class TrackerManager(
         applyRemoteProgressLocked(itemId, remoteLastChapter)
     }
 
-    /** Mass-links unlinked favorites to [service] using [BulkTrackLinker]. */
-    suspend fun bulkLink(service: TrackService, onProgress: (BulkLinkProgress) -> Unit = {}): BulkLinkReport =
-        BulkTrackLinker(db, this).linkUnlinked(service, onProgress)
+    /** Mass-links unlinked catalog titles to [service] using [BulkTrackLinker]. */
+    suspend fun bulkLink(
+        service: TrackService,
+        scope: BulkLinkScope = BulkLinkScope.FAVORITES,
+        onProgress: (BulkLinkProgress) -> Unit = {},
+    ): BulkLinkReport = BulkTrackLinker(db, this).linkUnlinked(service, scope, onProgress)
 
     /** Mass-unlinks all titles for [service], optionally removing them from the remote site. */
     suspend fun bulkUnlink(service: TrackService, removeRemote: Boolean = false): Int =

@@ -663,6 +663,8 @@
         <item quantity="many">%1$d оценок</item>
         <item quantity="other">%1$d оценки</item>
     </plurals>
+    <string name="profile_track_quick_add">Добавить в трекер</string>
+    <string name="profile_track_quick_add_hint">Найдите мангу или ранобэ, которое вы уже прочитали или оценили, чтобы добавить его напрямую в список трекера.</string>
 </resources>
 
 

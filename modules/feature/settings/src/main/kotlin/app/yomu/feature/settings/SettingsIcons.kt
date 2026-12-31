@@ -43,6 +43,7 @@ import androidx.compose.material.icons.outlined.DownloadForOffline
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Explicit
 import androidx.compose.material.icons.outlined.Extension
+import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.FastForward
 import androidx.compose.material.icons.outlined.FileCopy
 import androidx.compose.material.icons.outlined.Fingerprint
@@ -80,6 +81,7 @@ import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PictureAsPdf
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material.icons.outlined.Pin
 import androidx.compose.material.icons.outlined.PlayCircle
@@ -178,6 +180,11 @@ internal fun settingIcon(title: Int): ImageVector? = when (title) {
     R.string.set_retention_preview -> Icons.Outlined.Inventory2
     // Library
     R.string.set_grid -> Icons.Outlined.GridView
+    R.string.set_lib_layout -> Icons.Outlined.GridView
+    R.string.set_lib_header_style -> Icons.Outlined.AutoAwesome
+    R.string.set_lib_show_author -> Icons.Outlined.Person
+    R.string.set_lib_show_progress -> Icons.Outlined.PieChart
+    R.string.set_lib_show_unread -> Icons.Outlined.Notifications
     R.string.set_widget_shelf -> Icons.Outlined.GridView
     R.string.set_widget_style -> Icons.Outlined.AutoAwesome
     R.string.set_widget_show_covers -> Icons.Outlined.Image
@@ -185,6 +192,10 @@ internal fun settingIcon(title: Int): ImageVector? = when (title) {
     R.string.set_widget_show_badges -> Icons.Outlined.Notifications
     R.string.set_cover_badge -> Icons.AutoMirrored.Outlined.Label
     R.string.set_columns -> Icons.Outlined.ViewColumn
+    R.string.set_lib_recent -> Icons.Outlined.History
+    R.string.set_lib_move -> Icons.Outlined.ViewColumn
+    R.string.set_lib_compact -> Icons.Outlined.GridView
+    R.string.set_lib_unified -> Icons.Outlined.Collections
     R.string.set_show_continue -> Icons.Outlined.History
     R.string.set_hide_covers -> Icons.Outlined.HideImage
     R.string.set_import_mode -> Icons.Outlined.FileCopy
@@ -317,6 +328,7 @@ internal fun settingIcon(title: Int): ImageVector? = when (title) {
     R.string.set_sync_deletions -> Icons.Outlined.DeleteSweep
     // Tracking, long-press menus (2.0.0)
     R.string.set_track_auto -> Icons.Outlined.TrackChanges
+    R.string.set_track_sync_ratings -> Icons.Outlined.StarOutline
     R.string.set_track_push -> Icons.Outlined.Publish
     R.string.set_track_keys -> Icons.Outlined.Key
     R.string.set_page_menu_style -> Icons.Outlined.TouchApp

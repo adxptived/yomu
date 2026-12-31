@@ -387,6 +387,10 @@ class MetadataRepository(
     /** The reader's own entry on the service, shown on the page only with a working account. */
     override suspend fun trackFor(service: TrackService, id: Long): TrackEntity? = trackers.trackFor(service, id)
 
+    /** Saves or updates the reader's entry directly on the service from the tracker title page. */
+    override suspend fun saveTrackEntry(service: TrackService, entry: app.yomu.domain.tracking.TrackEntry): TrackEntity =
+        trackers.saveDirectEntry(service, entry)
+
     /** The local title linked to this tracker title, if any. */
     override suspend fun localItemId(service: TrackService, id: Long): Long? = trackers.localItemId(service, id)
 

@@ -627,4 +627,6 @@
         <item quantity="one">%1$d noté</item>
         <item quantity="other">%1$d notés</item>
     </plurals>
+    <string name="profile_track_quick_add">Ajouter au suivi</string>
+    <string name="profile_track_quick_add_hint">Recherchez un manga déjà lu ou noté pour l\'ajouter directement à votre liste de suivi.</string>
 </resources>

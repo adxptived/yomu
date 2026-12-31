@@ -631,6 +631,8 @@
         <item quantity="one">%1$d rated</item>
         <item quantity="other">%1$d rated</item>
     </plurals>
+    <string name="profile_track_quick_add">Add to tracker</string>
+    <string name="profile_track_quick_add_hint">Search for a manga or novel you already read or rated to add it directly to your tracker list.</string>
 </resources>
 
 

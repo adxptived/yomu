@@ -1237,4 +1237,13 @@
     <string name="rec_avail_description_only">Только описание</string>
     <string name="title_export_epub">Экспортировать скачанные главы в EPUB</string>
     <string name="title_export_epub_done">Экспортировано глав в EPUB: %1$s</string>
+    <string name="lib_pin">Закрепить</string>
+    <string name="lib_unpin">Открепить</string>
+    <string name="track_copy_link">Копировать ссылку</string>
+    <string name="track_link_copied">Ссылка скопирована</string>
+    <string name="track_all_chapters">Все (%1$d)</string>
+    <string name="track_entry_saved">Сохранено в трекере</string>
+    <string name="track_entry_save_failed">Не удалось сохранить в трекере</string>
+    <string name="track_edit_entry">Изменить запись</string>
+    <string name="track_add_to_list">Добавить в список %1$s</string>
 </resources>

@@ -3,12 +3,17 @@ package app.yomu.domain.tracking
 import kotlin.math.floor
 
 /** Tracking services (2.0.0). Ids follow Mihon/Tachiyomi so the trackers of their backups map one to one. */
-enum class TrackService(val id: Int, val displayName: String, val site: String) {
-    MYANIMELIST(1, "MyAnimeList", "https://myanimelist.net"),
-    ANILIST(2, "AniList", "https://anilist.co"),
-    KITSU(3, "Kitsu", "https://kitsu.io"),
-    SHIKIMORI(4, "Shikimori", "https://shikimori.io"),
-    MANGAUPDATES(7, "MangaUpdates", "https://www.mangaupdates.com"),
+enum class TrackService(
+    val id: Int,
+    val displayName: String,
+    val site: String,
+    val developerUrl: String = site,
+) {
+    MYANIMELIST(1, "MyAnimeList", "https://myanimelist.net", "https://myanimelist.net/apiconfig"),
+    ANILIST(2, "AniList", "https://anilist.co", "https://anilist.co/settings/developer"),
+    KITSU(3, "Kitsu", "https://kitsu.io", "https://kitsu.io"),
+    SHIKIMORI(4, "Shikimori", "https://shikimori.io", "https://shikimori.io/oauth/applications"),
+    MANGAUPDATES(7, "MangaUpdates", "https://www.mangaupdates.com", "https://www.mangaupdates.com"),
     ;
 
     companion object {

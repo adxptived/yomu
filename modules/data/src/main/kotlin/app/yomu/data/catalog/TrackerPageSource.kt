@@ -6,6 +6,7 @@ import app.yomu.domain.model.TrackerPerson
 import app.yomu.domain.model.TrackerRecommendation
 import app.yomu.domain.model.TrackerSection
 import app.yomu.domain.model.TrackerTitleDetails
+import app.yomu.domain.tracking.TrackEntry
 import app.yomu.domain.tracking.TrackService
 
 /**
@@ -20,6 +21,8 @@ interface TrackerPageSource {
     suspend fun trackerRecommendations(service: TrackService, id: Long, page: Int = 1): TrackerPage<TrackerRecommendation>
 
     suspend fun trackFor(service: TrackService, id: Long): TrackEntity?
+
+    suspend fun saveTrackEntry(service: TrackService, entry: TrackEntry): TrackEntity? = null
 
     suspend fun localItemId(service: TrackService, id: Long): Long?
 

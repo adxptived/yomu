@@ -1,5 +1,10 @@
 package app.yomu.feature.catalog
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Person
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.YomuStar
@@ -416,6 +421,15 @@ private fun TrackCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (track.url.isNotBlank()) {
+                        GlassIconButton(
+                            onClick = {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                cm?.setPrimaryClip(ClipData.newPlainText(track.title, track.url))
+                                Toast.makeText(context, context.getString(R.string.track_link_copied), Toast.LENGTH_SHORT).show()
+                            },
+                        ) {
+                            Icon(Icons.Outlined.ContentCopy, stringResource(R.string.track_copy_link))
+                        }
                         GlassIconButton(onClick = { Share.openUrl(context, track.url) }) {
                             Icon(Icons.AutoMirrored.Outlined.OpenInNew, stringResource(R.string.track_open))
                         }
@@ -471,6 +485,26 @@ private fun TrackCard(
                     },
                     leadingIcon = { Icon(ActionIcons.Book, null, Modifier.size(18.dp)) },
                 )
+                val canIncrement = track.totalChapters <= 0 || read < track.totalChapters
+                if (canIncrement) {
+                    YomuAssistChip(
+                        onClick = {
+                            val next = (read + 1).let { n ->
+                                if (track.totalChapters > 0) n.coerceAtMost(track.totalChapters) else n
+                            }
+                            viewModel.updateTrack(track) { e ->
+                                val completed = e.totalChapters > 0 && next >= e.totalChapters
+                                e.copy(
+                                    lastChapterRead = next.toFloat(),
+                                    status = if (completed) TrackStatus.COMPLETED
+                                    else if (e.status == TrackStatus.PLAN_TO_READ) TrackStatus.READING
+                                    else e.status,
+                                )
+                            }
+                        },
+                        label = { Text("+1") },
+                    )
+                }
                 Box {
                     YomuAssistChip(
                         onClick = { scoreMenu = true },
@@ -516,17 +550,58 @@ private fun TrackCard(
         }
     }
     if (chaptersDialog) {
-        TextInputDialog(
-            title = stringResource(R.string.track_chapters_read),
-            initial = track.lastChapterRead.toInt().toString(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            onConfirm = { v ->
-                v.toIntOrNull()?.takeIf { it >= 0 }?.let { n ->
-                    val max = track.totalChapters.takeIf { it > 0 } ?: Int.MAX_VALUE
-                    viewModel.updateTrack(track) { e -> e.copy(lastChapterRead = n.coerceAtMost(max).toFloat()) }
+        var chapterText by remember(track.id, track.lastChapterRead) { mutableStateOf(track.lastChapterRead.toInt().toString()) }
+        YomuDialog(
+            onDismissRequest = { chaptersDialog = false },
+            title = { Text(stringResource(R.string.track_chapters_read)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
+                    GlassTextField(
+                        value = chapterText,
+                        onValueChange = { chapterText = it.filter(Char::isDigit) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (track.totalChapters > 0) {
+                        YomuAssistChip(
+                            onClick = {
+                                chapterText = track.totalChapters.toString()
+                                viewModel.updateTrack(track) { e ->
+                                    e.copy(
+                                        lastChapterRead = track.totalChapters.toFloat(),
+                                        status = TrackStatus.COMPLETED,
+                                    )
+                                }
+                                chaptersDialog = false
+                            },
+                            label = { Text(stringResource(R.string.track_all_chapters, track.totalChapters)) },
+                        )
+                    }
                 }
             },
-            onDismiss = { chaptersDialog = false },
+            confirmButton = {
+                GlassButton(
+                    accent = true,
+                    onClick = {
+                        chapterText.toIntOrNull()?.takeIf { it >= 0 }?.let { n ->
+                            val max = track.totalChapters.takeIf { it > 0 } ?: Int.MAX_VALUE
+                            val clamped = n.coerceAtMost(max)
+                            viewModel.updateTrack(track) { e ->
+                                val completed = e.totalChapters > 0 && clamped >= e.totalChapters
+                                e.copy(
+                                    lastChapterRead = clamped.toFloat(),
+                                    status = if (completed) TrackStatus.COMPLETED else e.status,
+                                )
+                            }
+                        }
+                        chaptersDialog = false
+                    },
+                ) { Text(stringResource(CoreR.string.ok)) }
+            },
+            dismissButton = {
+                YomuSecondaryButton(onClick = { chaptersDialog = false }) { Text(stringResource(CoreR.string.cancel)) }
+            },
         )
     }
 }

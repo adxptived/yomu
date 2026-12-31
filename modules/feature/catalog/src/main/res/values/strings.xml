@@ -1201,4 +1201,13 @@
     <string name="rec_avail_description_only">Description only</string>
     <string name="title_export_epub">Export downloaded chapters as EPUB</string>
     <string name="title_export_epub_done">Exported %1$s chapters to EPUB</string>
+    <string name="lib_pin">Pin</string>
+    <string name="lib_unpin">Unpin</string>
+    <string name="track_copy_link">Copy link</string>
+    <string name="track_link_copied">Link copied</string>
+    <string name="track_all_chapters">All (%1$d)</string>
+    <string name="track_entry_saved">Saved to tracker</string>
+    <string name="track_entry_save_failed">Could not save to tracker</string>
+    <string name="track_edit_entry">Edit entry</string>
+    <string name="track_add_to_list">Add to %1$s list</string>
 </resources>
