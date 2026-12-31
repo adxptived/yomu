@@ -41,6 +41,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
@@ -617,6 +618,7 @@ class CatalogSmartFeedViewModelTest {
         val heroCollector = backgroundScope.launch { vm.heroSlides.collect {} }
 
         val freshSlides = vm.heroSlides.first { it.size == 6 }
+        runCurrent()
         assertTrue(freshSlides.none { "62:${it.item.url}" in previouslyShown })
         // Non-incognito run persists the newly shown spotlight picks.
         assertTrue(freshSlides.all { "62:${it.item.url}" in heroRecentKeysFlow.value })
@@ -632,6 +634,7 @@ class CatalogSmartFeedViewModelTest {
         val incogSec = backgroundScope.launch { incogVm.sourceHubSections.collect {} }
         val incogHero = backgroundScope.launch { incogVm.heroSlides.collect {} }
         incogVm.heroSlides.first { it.size == 6 }
+        runCurrent()
         assertTrue(heroRecentKeysFlow.value.isEmpty())
 
         incogHero.cancel()

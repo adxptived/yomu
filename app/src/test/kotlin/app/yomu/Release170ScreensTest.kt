@@ -20,6 +20,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.yomu.feature.settings.UpdateDialog
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -153,6 +156,8 @@ class Release170ScreensTest {
             YomuTheme(dark) {
                 CompositionLocalProvider(LocalLauncherIcons provides icons) {
                     SettingsScreen(viewModel = vm, links = SettingsLinks(), initialSection = section)
+                    val dialog by vm.updates.dialog.collectAsStateWithLifecycle()
+                    dialog?.let { UpdateDialog(it, vm.updates) }
                 }
             }
         }
