@@ -871,20 +871,20 @@ internal fun FeedTab(
         }
         if (selecting) {
             CatalogSelectionBar(GlassBackdrop.Capture(backdrop), Modifier.align(Alignment.BottomCenter).padding(bottom = bottom)) {
-                IconButton(onClick = { selection = emptySet() }) { Icon(ActionIcons.Close, stringResource(CoreR.string.close)) }
+                GlassIconButton(onClick = { selection = emptySet() }) { Icon(ActionIcons.Close, stringResource(CoreR.string.close)) }
                 Text(
                     stringResource(R.string.feed_selected, selection.size),
                     style = MaterialTheme.typography.titleSmall,
                     maxLines = 1,
                 )
-                IconButton(onClick = { onMarkRead(selection, true); selection = emptySet() }) {
+                GlassIconButton(onClick = { onMarkRead(selection, true); selection = emptySet() }) {
                     Icon(ActionIcons.Check, stringResource(R.string.feed_mark_read))
                 }
-                IconButton(onClick = { onDownload(selection); selection = emptySet() }) {
+                GlassIconButton(onClick = { onDownload(selection); selection = emptySet() }) {
                     Icon(ActionIcons.Download, stringResource(R.string.feed_download))
                 }
                 if (onRemoveSelected != null) {
-                    IconButton(onClick = { onRemoveSelected(selection); selection = emptySet() }) {
+                    GlassIconButton(onClick = { onRemoveSelected(selection); selection = emptySet() }) {
                         Icon(ActionIcons.Delete, stringResource(R.string.feed_remove_history))
                     }
                 }
