@@ -81,12 +81,15 @@ class ExtensionCrashGuard(
             block()
         } catch (e: CancellationException) {
             throw e
+        } catch (e: Exception) {
+            if (recordCrash(extensionId, e)) {
+                throw ExtensionQuarantinedException(extensionId, e)
+            }
+            throw e
         } catch (t: Throwable) {
-            val nowQuarantined = recordCrash(extensionId, t)
-            if (nowQuarantined) {
+            if (recordCrash(extensionId, t)) {
                 throw ExtensionQuarantinedException(extensionId, t)
             }
-            if (t is Exception) throw t
             throw IOException("Extension $extensionId failed: ${t.message ?: t.javaClass.simpleName}", t)
         }
     }

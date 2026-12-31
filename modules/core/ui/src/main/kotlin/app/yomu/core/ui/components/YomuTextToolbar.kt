@@ -209,7 +209,7 @@ fun YomuTextToolbarHost(
                                 label = translateLabel,
                             ) {
                                 val noOpSession = object : TextContextMenuSession {
-                                    override fun close() {}
+                                    override fun close() = Unit
                                 }
                                 copyAndTranslate { item.onClick(noOpSession) }
                                 menu.session.close()

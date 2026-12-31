@@ -242,8 +242,12 @@ abstract class Tracker(
                 client().newCall(request).await()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
+            } catch (e: javax.net.ssl.SSLException) {
+                throw e
+            } catch (e: java.net.UnknownHostException) {
+                throw e
             } catch (e: java.io.IOException) {
-                if (attempt >= MAX_TRACKER_RETRIES || e is javax.net.ssl.SSLException || e is java.net.UnknownHostException) {
+                if (attempt >= MAX_TRACKER_RETRIES) {
                     throw e
                 }
                 kotlinx.coroutines.delay(TRACKER_RETRY_BASE_MS shl attempt)

@@ -652,6 +652,7 @@ class BackupManager(
             val presentSet = tablesPresent.toSet()
             var committed = false
             var primaryError: Throwable? = null
+            var commitFailure: Throwable? = null
             sqlDb.beginTransaction()
             try {
                 if (options.replace) {
@@ -928,7 +929,6 @@ class BackupManager(
                 primaryError = e
                 throw e
             } finally {
-                var commitFailure: Throwable? = null
                 try {
                     sqlDb.endTransaction()
                 } catch (e: Throwable) {
@@ -938,11 +938,12 @@ class BackupManager(
                 if (!committed) {
                     published.forEach { file -> runCatching { java.nio.file.Files.deleteIfExists(file.toPath()) } }
                 }
-                if (commitFailure != null) {
-                    val primary = primaryError
-                    if (primary != null) primary.addSuppressed(commitFailure) else throw commitFailure
+                val primary = primaryError
+                if (commitFailure != null && primary != null) {
+                    primary.addSuppressed(commitFailure)
                 }
             }
+            commitFailure?.let { throw it }
             withContext(NonCancellable) {
                 db.invalidationTracker.refreshVersionsAsync()
                 // The data is not what the last sync left: the next sync only adds and applies deletion marks.
@@ -1086,10 +1087,10 @@ class BackupManager(
                     }
                     settings.autoBackupDocIds.set(tracked)
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Throwable) {
-                if (e !is kotlinx.coroutines.CancellationException) {
-                    settings.lastAutoBackupError.set(e.message?.take(200) ?: e.javaClass.simpleName)
-                }
+                settings.lastAutoBackupError.set(e.message?.take(200) ?: e.javaClass.simpleName)
                 throw e
             }
         }

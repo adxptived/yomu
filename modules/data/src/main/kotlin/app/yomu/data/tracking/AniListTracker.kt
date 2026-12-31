@@ -343,31 +343,15 @@ class AniListTracker(
             query(q, buildJsonObject { put("id", mediaId) }, authorized = false)["Media"]
         } catch (ce: kotlinx.coroutines.CancellationException) {
             throw ce
-        } catch (t: Throwable) {
-            // Do not fire a duplicate query when offline, timed out, or rate-limited (429).
-            if (t is java.io.IOException || t is app.yomu.core.common.AppError.NoNetwork ||
-                (t is app.yomu.core.common.AppError.Http && t.code == 429)
-            ) {
-                throw t
-            }
-            // Fallback to lightweight core query if the bundled query hits GraphQL complexity/schema limits
-            val lightQ = """
-                query DetailsLight(${'$'}id: Int) {
-                  Media(id: ${'$'}id, type: MANGA) {
-                    id title { userPreferred romaji english native } synonyms coverImage { extraLarge large }
-                    description(asHtml: false) siteUrl format status averageScore
-                    chapters volumes popularity favourites countryOfOrigin
-                    startDate { year } genres
-                    relations {
-                      edges {
-                        relationType
-                        node { id type title { userPreferred romaji } coverImage { large } siteUrl }
-                      }
-                    }
-                  }
-                }
-            """.trimIndent()
-            query(lightQ, buildJsonObject { put("id", mediaId) }, authorized = false)["Media"]
+        } catch (e: java.io.IOException) {
+            throw e
+        } catch (e: app.yomu.core.common.AppError.NoNetwork) {
+            throw e
+        } catch (e: app.yomu.core.common.AppError.Http) {
+            if (e.code == 429) throw e
+            fetchDetailsLight(mediaId)
+        } catch (_: Throwable) {
+            fetchDetailsLight(mediaId)
         } ?: return null
         val titles = media["title"]
         val lang = titleLanguage()
@@ -477,6 +461,26 @@ class AniListTracker(
             initialStaff = initialStaff,
             initialRecommendations = initialRecs,
         )
+    }
+
+    private suspend fun fetchDetailsLight(mediaId: Long): JsonElement? {
+        val lightQ = """
+            query DetailsLight(${'$'}id: Int) {
+              Media(id: ${'$'}id, type: MANGA) {
+                id title { userPreferred romaji english native } synonyms coverImage { extraLarge large }
+                description(asHtml: false) siteUrl format status averageScore
+                chapters volumes popularity favourites countryOfOrigin
+                startDate { year } genres
+                relations {
+                  edges {
+                    relationType
+                    node { id type title { userPreferred romaji } coverImage { large } siteUrl }
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+        return query(lightQ, buildJsonObject { put("id", mediaId) }, authorized = false)["Media"]
     }
 
     /** Characters, paged (20 per page, matching initial details bundle). */

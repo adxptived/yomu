@@ -155,8 +155,10 @@ class YouTubeClient(private val client: () -> OkHttpClient) {
                     player(videoId)
                 } catch (e: CancellationException) {
                     throw e
+                } catch (_: YouTubeException) {
+                    null
                 } catch (e: IOException) {
-                    if (e !is YouTubeException) playerNetworkErr = e
+                    playerNetworkErr = e
                     null
                 } catch (e: Exception) {
                     Timber.d(e, "YouTube player")
@@ -170,8 +172,11 @@ class YouTubeClient(private val client: () -> OkHttpClient) {
                     })
                 } catch (e: CancellationException) {
                     throw e
+                } catch (e: YouTubeException) {
+                    Timber.d(e, "YouTube next")
+                    null
                 } catch (e: IOException) {
-                    if (e !is YouTubeException) nextNetworkErr = e
+                    nextNetworkErr = e
                     Timber.d(e, "YouTube next")
                     null
                 } catch (e: Exception) {

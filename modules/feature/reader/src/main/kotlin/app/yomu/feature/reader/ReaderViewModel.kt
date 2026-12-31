@@ -2651,8 +2651,10 @@ class ReaderViewModel(
                         books.saveChapterProgress(args.bookId, locator.chapter, locator)
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Throwable) {
-                if (e !is CancellationException) pendingProgress.requeueOnFailure(pending)
+                pendingProgress.requeueOnFailure(pending)
                 throw e
             }
         }

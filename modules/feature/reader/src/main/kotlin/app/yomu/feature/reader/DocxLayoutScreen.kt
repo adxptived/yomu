@@ -440,8 +440,10 @@ class DocxLayoutViewModel(
                 ReaderWrites.commit(bookId, pending.version, allowed) {
                     books.saveProgress(bookId, pending.locator)
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Throwable) {
-                if (e !is kotlinx.coroutines.CancellationException) pendingProgress.requeueOnFailure(pending)
+                pendingProgress.requeueOnFailure(pending)
                 throw e
             }
         }
