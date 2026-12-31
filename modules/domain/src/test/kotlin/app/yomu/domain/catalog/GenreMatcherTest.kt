@@ -56,6 +56,9 @@ class GenreMatcherTest {
         assertFalse(GenreMatcher.matchesItem(listOf("Comedy"), listOf("fantasy")))
         assertFalse(GenreMatcher.matchesItem(emptyList(), listOf("fantasy")))
         assertTrue(GenreMatcher.matchesItem(emptyList(), emptyList()))
+        val excludeHorror = listOf(GenreMatcher.EXCLUDE + "horror")
+        assertFalse(GenreMatcher.matchesItem(listOf(" / ", " | ", "..."), excludeHorror))
+        assertTrue(GenreMatcher.matchesItem(listOf(" / ", "Action"), excludeHorror))
     }
 
     @Test

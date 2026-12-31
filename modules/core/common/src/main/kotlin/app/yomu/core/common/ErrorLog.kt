@@ -61,23 +61,36 @@ object ErrorLog {
     private var stage: DiagStage = DiagStage.UNKNOWN
     private val trail = ArrayDeque<String>()
 
+    @Volatile
+    private var handlerInstalled = false
+
+    private val logTree = object : Timber.Tree() {
+        override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
+            if (priority >= Log.ERROR) {
+                val version = currentVersion ?: "unknown"
+                runCatching { write("error", buildReport(version, tag ?: "app", t, message, stage)) }
+            }
+        }
+    }
+
+    @Synchronized
     fun install(context: Context, versionName: String) {
         appContext = context.applicationContext
         currentVersion = versionName
         TimeFormat.install(context)
-        val previous = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
-            runCatching { AntiCrash.recordCrash() }
-            runCatching { write("crash", buildReport(versionName, thread.name, error, stage = stage)) }
-            previous?.uncaughtException(thread, error)
-        }
-        Timber.plant(object : Timber.Tree() {
-            override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
-                if (priority >= Log.ERROR) {
-                    runCatching { write("error", buildReport(versionName, tag ?: "app", t, message, stage)) }
-                }
+        if (!handlerInstalled) {
+            handlerInstalled = true
+            val previous = Thread.getDefaultUncaughtExceptionHandler()
+            Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+                val version = currentVersion ?: "unknown"
+                runCatching { AntiCrash.recordCrash() }
+                runCatching { write("crash", buildReport(version, thread.name, error, stage = stage)) }
+                previous?.uncaughtException(thread, error)
             }
-        })
+        }
+        if (logTree !in Timber.forest()) {
+            Timber.plant(logTree)
+        }
     }
 
     private fun buildReport(version: String, where: String, t: Throwable?, message: String? = null, stage: DiagStage? = null) = buildString {

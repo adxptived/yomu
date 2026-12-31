@@ -168,18 +168,8 @@ class ExtensionCatalogScreensTest {
 
         var browseId by mutableStateOf<Long?>(weeb.sources.single().id)
         var showExtensions by mutableStateOf(false)
-        compose.setContent {
-            YomuTheme(forceDark = dark) {
-                val id = browseId
-                when {
-                    showExtensions -> ExtensionsScreen(koinViewModel(), onBack = { showExtensions = false })
-                    id != null -> SourceBrowseScreen(
-                        viewModel = koinViewModel<SourceBrowseViewModel> { parametersOf(BrowseArgs(sourceId = id)) },
-                        onBack = { browseId = null }, onOpenTitle = {}, onOpenNavigation = { _, _, _ -> }, onOpenWebView = {},
-                    )
-                }
-            }
-        }
+        // SourceBrowseViewModel resolves its source once during construction.
+        // Register fixtures before the first composition can create that model.
         val fakes = listOf(weeb, mangaToday, comick, asm, untrusted, broken)
         fun inject() = compose.runOnUiThread { installed.value = fakes }
         inject()
@@ -201,6 +191,18 @@ class ExtensionCatalogScreensTest {
             assertTrue(infos.single { it.id == mangaToday.sources.single().id }.isNsfw)
         }
 
+        compose.setContent {
+            YomuTheme(forceDark = dark) {
+                val id = browseId
+                when {
+                    showExtensions -> ExtensionsScreen(koinViewModel(), onBack = { showExtensions = false })
+                    id != null -> SourceBrowseScreen(
+                        viewModel = koinViewModel<SourceBrowseViewModel> { parametersOf(BrowseArgs(sourceId = id)) },
+                        onBack = { browseId = null }, onOpenTitle = {}, onOpenNavigation = { _, _, _ -> }, onOpenWebView = {},
+                    )
+                }
+            }
+        }
         // The source of an installed extension opens like a built-in one: popular titles right in the browse screen.
         awaitText("Solo Leveling")
         compose.mainClock.advanceTimeBy(2_000)

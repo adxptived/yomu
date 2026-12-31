@@ -1,5 +1,6 @@
 package app.yomu.data.catalog
 
+import app.yomu.source.boundedText
 import app.yomu.domain.model.ExternalMetadata
 import app.yomu.domain.model.MetadataProvider
 import app.yomu.domain.model.TrackerPage
@@ -44,7 +45,7 @@ object MangaBakaClient {
         val request = Request.Builder().url(url).header("Accept", "application/json").header("User-Agent", "Yomu").build()
         client().newCall(request).await().use { response ->
             if (!response.isSuccessful) throw IOException("MangaBaka HTTP ${response.code}")
-            parse(response.body.string())
+            parse(response.body.boundedText())
         }
     }
 
@@ -58,7 +59,7 @@ object MangaBakaClient {
         val request = Request.Builder().url(url).header("Accept", "application/json").header("User-Agent", "Yomu").build()
         client().newCall(request).await().use { response ->
             if (!response.isSuccessful) return@withContext null
-            parseDetails(response.body.string(), id)
+            parseDetails(response.body.boundedText(), id)
         }
     }
 

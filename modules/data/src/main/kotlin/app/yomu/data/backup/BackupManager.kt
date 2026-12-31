@@ -1,5 +1,6 @@
 package app.yomu.data.backup
 
+import app.yomu.data.importing.publishFile
 import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
@@ -7,6 +8,9 @@ import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.room.withTransaction
+import app.yomu.data.audio.AudiobookStore
+import app.yomu.data.importing.readBounded
+import app.yomu.domain.model.AudiobookManifest
 import app.yomu.core.common.AppError
 import app.yomu.core.common.Files
 import app.yomu.core.database.YomuDatabase
@@ -482,7 +486,7 @@ class BackupManager(
             }
             val r = root ?: throw IOException("backup.json missing")
             val version = backupVersion(r)
-            val oldFiles = r["filesDir"]?.jsonPrimitive?.content
+            val oldFiles = r["filesDir"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
             val newFiles = context.filesDir.absolutePath
             val tables = r["tables"]?.jsonObject ?: JsonObject(emptyMap())
             val selectedTables = TABLES.filter { categoryOf(it) in options.categories }
@@ -491,11 +495,8 @@ class BackupManager(
             if (oldFiles != null && oldFiles != newFiles) {
                 stagedFiles.forEach { (rel, staged) ->
                     checkPreparing()
-                    if (rel.startsWith("audiobooks/") && rel.substringBefore('?').endsWith(".${app.yomu.domain.model.AudiobookManifest.EXTENSION}", ignoreCase = true)) {
-                        runCatching {
-                            val text = staged.readText()
-                            if (oldFiles in text) staged.writeText(text.replace(oldFiles, newFiles))
-                        }
+                    if (rel.startsWith("audiobooks/") && rel.substringBefore('?').endsWith(".${AudiobookManifest.EXTENSION}", ignoreCase = true)) {
+                        relocateAudioManifest(staged, oldFiles, newFiles)
                     }
                 }
             }
@@ -1385,4 +1386,27 @@ class BackupManager(
             "rec_tag_preferences", "rec_hidden_works", "rec_source_selection", "rec_manual_editions", "rec_tier_weights",
         )
     }
+}
+
+/** Only update local paths. Preserve titles, remote URLs and unknown fields from newer backups. */
+internal fun relocateAudioManifest(staged: File, oldRoot: String, newRoot: String) {
+    val limit = AudiobookStore.MAX_MANIFEST_BYTES
+    val codec = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+    val text = staged.inputStream().use { it.readBounded(limit).decodeToString(throwOnInvalidSequence = true) }
+    val root = codec.parseToJsonElement(text).jsonObject
+    codec.decodeFromString<AudiobookManifest>(text)
+    val tracks = root.getValue("tracks") as JsonArray
+    val updated = JsonArray(tracks.map { element ->
+        JsonObject(element.jsonObject.mapValues { (key, value) ->
+            if (key != "file" && key != "uri") return@mapValues value
+            val path = value.jsonPrimitive.content
+            val prefix = listOf("", "file://", "file:").firstOrNull { path.startsWith(it + oldRoot + "/") }
+                ?: return@mapValues value
+            JsonPrimitive(prefix + newRoot + path.removePrefix(prefix + oldRoot))
+        })
+    })
+    if (updated == tracks) return
+    val bytes = JsonObject(root + ("tracks" to updated)).toString().encodeToByteArray()
+    if (bytes.size > limit) throw IOException("Relocated audiobook manifest is too large")
+    publishFile(staged) { it.writeBytes(bytes) }
 }

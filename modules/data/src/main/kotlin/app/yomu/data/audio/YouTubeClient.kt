@@ -1,5 +1,6 @@
 package app.yomu.data.audio
 
+import app.yomu.source.boundedText
 import app.yomu.core.common.runCatchingApp
 import app.yomu.domain.model.AudioChapter
 import app.yomu.domain.model.AudioOrigin
@@ -851,7 +852,7 @@ class YouTubeClient(private val client: () -> OkHttpClient) {
         if (auth) YouTubeAuth.headers().forEach { (k, v) -> builder.header(k, v) }
         else YouTubeAuth.visitorHeaders().forEach { (k, v) -> builder.header(k, v) }
         return executeCancellable(http, builder.build()) { r ->
-            val text = r.body.string()
+            val text = r.body.boundedText()
             if (!r.isSuccessful) throw IOException("YouTube $endpoint: HTTP ${r.code}${serverReason(text)}")
             val element = json.parseToJsonElement(text)
             rememberVisitor(element)
@@ -902,7 +903,7 @@ class YouTubeClient(private val client: () -> OkHttpClient) {
         val url = "https://www.youtube.com/oembed?format=json&url=https://www.youtube.com/watch?v=$videoId"
         executeCancellable(anonymous, Request.Builder().url(url).build()) { r ->
             if (!r.isSuccessful) return@executeCancellable null
-            val o = json.parseToJsonElement(r.body.string()).jsonObject
+            val o = json.parseToJsonElement(r.body.boundedText()).jsonObject
             (o.str("title") ?: return@executeCancellable null) to o.str("author_name")
         }
     } catch (e: CancellationException) {

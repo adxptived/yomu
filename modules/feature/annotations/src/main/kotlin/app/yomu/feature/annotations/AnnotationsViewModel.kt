@@ -1,6 +1,8 @@
 package app.yomu.feature.annotations
 
 import android.content.Context
+import app.yomu.core.common.runCatchingApp
+import app.yomu.domain.model.Book
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -205,7 +207,7 @@ class AnnotationsViewModel(
     fun clearDraft(entry: AnnotationEntry) = drafts.remove(entry.key)
 
     /** Writes the note and reports success: the dialog closes only when the row is really in the database. */
-    suspend fun saveNoteNow(entry: AnnotationEntry, text: String): Boolean = runCatching {
+    suspend fun saveNoteNow(entry: AnnotationEntry, text: String): Boolean = runCatchingApp {
         when (entry) {
             is AnnotationEntry.H -> repo.saveHighlight(entry.highlight.copy(note = text.ifBlank { null }, tags = TextTools.hashtags(text)))
             is AnnotationEntry.N -> if (text.isBlank()) repo.deleteNote(entry.note.id) else repo.saveNote(entry.note.copy(text = text, tags = TextTools.hashtags(text)))
@@ -233,7 +235,7 @@ class AnnotationsViewModel(
     suspend fun authorsOf(bookId: Long): String? = books.getBook(bookId)?.authorsText?.takeIf { it.isNotBlank() }
 
     fun export(format: AnnotationFormat, uri: Uri) = viewModelScope.launch(ScreenErrors) {
-        runCatching {
+        runCatchingApp {
             withContext(Dispatchers.IO) {
                 val data = if (allBooks) repo.allAnnotations() else listOfNotNull(repo.bookAnnotations(bookId))
                 val out = context.contentResolver.openOutputStream(uri, "wt")
@@ -252,10 +254,10 @@ class AnnotationsViewModel(
 
     /** Imports a Readwise CSV export, matching rows to library books by title. */
     fun importReadwise(uri: Uri) = viewModelScope.launch(ScreenErrors) {
-        runCatching {
+        runCatchingApp {
             withContext(Dispatchers.IO) {
                 val library = books.observeBooks(LibraryQuery()).first()
-                val byTitle = library.associateBy { it.title.trim().lowercase() }
+                val byTitle = library.groupBy { it.title.trim().lowercase() }
                 app.yomu.domain.export.withCsvImport(context.cacheDir, { context.contentResolver.openInputStream(uri) }) { reader ->
                     val rows = AnnotationExporter.parseReadwiseCsv(reader)
                     repo.importTransaction {
@@ -263,14 +265,14 @@ class AnnotationsViewModel(
                         var skipped = 0
                         for (batch in rows.chunked(64)) {
                             val matches = batch.mapNotNull { r ->
-                                val book = byTitle[r.title.trim().lowercase()]
-                                if (book == null) {
+                                val book = matchReadwiseBook(byTitle[r.title.trim().lowercase()].orEmpty(), r.author)
+                                if (book == null || r.text.isBlank()) {
                                     skipped++
                                     return@mapNotNull null
                                 }
                                 Highlight(
                                     bookId = book.id,
-                                    locator = Locator(totalProgression = r.location.coerceIn(0f, 1f), text = r.text),
+                                    locator = Locator(totalProgression = r.location.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f, text = r.text),
                                     text = r.text,
                                     note = r.note,
                                 )
@@ -283,5 +285,13 @@ class AnnotationsViewModel(
             }
         }.onSuccess { (a, s) -> events.send(AnnotationsEvent.Imported(a, s)) }
             .onFailure { events.send(AnnotationsEvent.Failed(it, importing = true)) }
+    }
+}
+
+internal fun matchReadwiseBook(candidates: List<Book>, author: String): Book? {
+    if (candidates.size <= 1) return candidates.singleOrNull()
+    val name = author.trim().takeIf { it.isNotEmpty() } ?: return null
+    return candidates.singleOrNull { book ->
+        book.authorsText.equals(name, ignoreCase = true) || book.authors.any { it.trim().equals(name, ignoreCase = true) }
     }
 }

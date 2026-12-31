@@ -8,7 +8,7 @@ import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import kotlinx.coroutines.async
-import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.coroutineScope
 import rx.Observable
 
 interface CatalogueSource : Source {
@@ -37,7 +37,7 @@ interface CatalogueSource : Source {
         chapters: List<SChapter>,
         fetchDetails: Boolean,
         fetchChapters: Boolean,
-    ): SMangaUpdate = supervisorScope {
+    ): SMangaUpdate = coroutineScope {
         val asyncManga = if (fetchDetails) async { fetchMangaDetails(manga).awaitSingle() } else null
         val asyncChapters = if (fetchChapters) async { fetchChapterList(manga).awaitSingle() } else null
         SMangaUpdate(asyncManga?.await() ?: manga, asyncChapters?.await() ?: chapters)

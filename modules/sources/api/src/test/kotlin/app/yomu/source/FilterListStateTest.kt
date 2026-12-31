@@ -80,4 +80,35 @@ class FilterListStateTest {
         assertNotSame(list[3], copy[3])
         assertEquals(list.map { it.name }, copy.map { it.name })
     }
+
+    @Test
+    fun `leaves flattens nested groups recursively`() {
+        val nested = FilterList(
+            Filter.Group(
+                "Outer",
+                listOf(
+                    Filter.Group("Inner", listOf(Filter.TriState("Action"), Filter.CheckBox("Completed"))),
+                    Filter.Text("Author"),
+                ),
+            ),
+        )
+        assertEquals(listOf("Action", "Completed", "Author"), nested.leaves().map { it.name })
+    }
+
+    @Test
+    fun `restoreState matches duplicate display names by key after list changes`() {
+        val before = FilterList(
+            Filter.CheckBox("Drama", state = false, key = "genre:drama"),
+            Filter.CheckBox("Drama", state = true, key = "theme:drama"),
+        )
+        val saved = before.saveState()
+        val after = FilterList(
+            Filter.Header("New header"),
+            Filter.CheckBox("Drama", state = false, key = "theme:drama"),
+            Filter.CheckBox("Drama", state = false, key = "genre:drama"),
+        )
+        after.restoreState(saved)
+        assertTrue((after[1] as Filter.CheckBox).state)
+        assertFalse((after[2] as Filter.CheckBox).state)
+    }
 }

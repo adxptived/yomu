@@ -42,13 +42,13 @@ internal object LnFilterMapper {
         val out = ArrayList<FilterSpec>(filtersObj.size)
         for ((key, raw) in filtersObj) {
             val obj = raw as? JsonObject ?: continue
-            val type = obj["type"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            val type = (obj["type"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
             if (type.isEmpty()) continue
-            val label = obj["label"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: key
+            val label = (obj["label"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() } ?: key
             val options = (obj["options"] as? JsonArray).orEmpty().mapNotNull { el ->
                 val optObj = el as? JsonObject ?: return@mapNotNull null
-                val optLabel = optObj["label"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-                val optValue = optObj["value"]?.jsonPrimitive?.contentOrNull ?: optLabel
+                val optLabel = (optObj["label"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+                val optValue = (optObj["value"] as? JsonPrimitive)?.contentOrNull ?: optLabel
                 Option(optLabel, optValue)
             }
             out += FilterSpec(
@@ -77,13 +77,22 @@ internal object LnFilterMapper {
                 TYPE_PICKER -> {
                     if (spec.options.isEmpty()) return@mapNotNull null
                     val defVal = (spec.defaultJson as? JsonPrimitive)?.contentOrNull
-                    val idx = spec.options.indexOfFirst { it.value == defVal }.coerceAtLeast(0)
-                    Filter.Select(
-                        name = spec.label,
-                        values = spec.options.map { it.label },
-                        state = idx,
-                        keys = spec.options.map { it.value },
-                    )
+                    val matchIdx = spec.options.indexOfFirst { it.value == defVal }
+                    if (matchIdx >= 0) {
+                        Filter.Select(
+                            name = spec.label,
+                            values = spec.options.map { it.label },
+                            state = matchIdx,
+                            keys = spec.options.map { it.value },
+                        )
+                    } else {
+                        Filter.Select(
+                            name = spec.label,
+                            values = listOf("All") + spec.options.map { it.label },
+                            state = 0,
+                            keys = listOf(defVal.orEmpty()) + spec.options.map { it.value },
+                        )
+                    }
                 }
                 TYPE_CHECKBOX, TYPE_CHECKBOX_GROUP -> {
                     if (spec.options.isEmpty()) return@mapNotNull null
@@ -124,16 +133,46 @@ internal object LnFilterMapper {
         return FilterList(filters)
     }
 
+    private fun matchesSpec(spec: FilterSpec, f: Filter<*>): Boolean = when (spec.type) {
+        TYPE_TEXT, TYPE_TEXT_INPUT -> f is Filter.Text && f.name == spec.label
+        TYPE_SWITCH -> f is Filter.CheckBox && (f.key == spec.key || f.name == spec.label)
+        TYPE_PICKER -> f is Filter.Select && f.name == spec.label
+        TYPE_CHECKBOX, TYPE_CHECKBOX_GROUP -> f is Filter.Group && f.name == spec.label
+        TYPE_XCHECKBOX, TYPE_EXCLUDABLE_GROUP -> f is Filter.Group && f.name == spec.label
+        else -> false
+    }
+
     /**
      * Serializes the active [FilterList] back into LNReader v3 `filters` payload:
      * `{ "<key>": { "type": "<type>", "value": <value> } }`.
      */
     fun toLnFiltersJson(specs: List<FilterSpec>, filters: FilterList): JsonObject {
         if (specs.isEmpty()) return JsonObject(emptyMap())
-        val byLabel = filters.list.associateBy { it.name }
+        val used = BooleanArray(filters.list.size)
+        val renderedSpecs = specs.filter { spec ->
+            when (spec.type) {
+                TYPE_TEXT, TYPE_TEXT_INPUT, TYPE_SWITCH -> true
+                TYPE_PICKER, TYPE_CHECKBOX, TYPE_CHECKBOX_GROUP, TYPE_XCHECKBOX, TYPE_EXCLUDABLE_GROUP -> spec.options.isNotEmpty()
+                else -> false
+            }
+        }
+        val aligned = renderedSpecs.size == filters.list.size &&
+            renderedSpecs.indices.all { i -> matchesSpec(renderedSpecs[i], filters.list[i]) }
+        var renderedIdx = 0
         return buildJsonObject {
             for (spec in specs) {
-                val active = byLabel[spec.label]
+                val active: Filter<*>? = if (aligned && renderedIdx < renderedSpecs.size && renderedSpecs[renderedIdx] === spec) {
+                    filters.list[renderedIdx++]
+                } else {
+                    if (renderedIdx < renderedSpecs.size && renderedSpecs[renderedIdx] === spec) renderedIdx++
+                    val idx = filters.list.indices.firstOrNull { i ->
+                        !used[i] && spec.type == TYPE_SWITCH && filters.list[i] is Filter.CheckBox && (filters.list[i] as Filter.CheckBox).key == spec.key
+                    } ?: filters.list.indices.firstOrNull { i -> !used[i] && matchesSpec(spec, filters.list[i]) }
+                    if (idx != null) {
+                        used[idx] = true
+                        filters.list[idx]
+                    } else null
+                }
                 val valueEl: JsonElement = when (spec.type) {
                     TYPE_TEXT, TYPE_TEXT_INPUT -> {
                         val v = (active as? Filter.Text)?.state

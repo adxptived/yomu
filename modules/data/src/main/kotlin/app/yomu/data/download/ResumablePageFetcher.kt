@@ -57,16 +57,13 @@ object ResumablePageFetcher {
         val meta = File(out.parentFile, out.name + ".part.meta")
         var state = readMeta(meta)
 
-        // A stale final file must never hold partial bytes; a previous run publishes [out] only when it is complete.
-        if (out.exists() && !out.delete()) throw IOException("Cannot remove stale ${out.name}")
-
         val raf = RandomAccessFile(part, "rw")
         var published = false
         var keepPartialOnExit = false
         try {
             var pos = raf.length()
             // Without a validator there is no way to prove the bytes on disk match the remote file: fail closed.
-            if (pos > 0 && state.validator == null) {
+            if (pos == 0L || state.validator == null || state.length?.let { pos > it } == true) {
                 raf.setLength(0)
                 pos = 0
                 state = Partial()
@@ -117,7 +114,9 @@ object ResumablePageFetcher {
                     throw e
                 } catch (e: Throwable) {
                     if (!SourceCalls.isTransient(e) || attempt + 1 >= attempts) {
-                        keepPartialOnExit = SourceCalls.isTransient(e) && state.validator != null && raf.length() > 0L
+                        val saved = readMeta(meta)
+                        keepPartialOnExit = SourceCalls.isTransient(e) && saved.validator != null &&
+                            raf.length() > 0L && (saved.length == null || raf.length() < saved.length)
                         throw e
                     }
                     Timber.d(e, "Page image attempt ${attempt + 1} failed, retrying")
@@ -253,6 +252,8 @@ object ResumablePageFetcher {
         // Only persist .part.meta when a validator exists; partials without one can never be resumed anyway.
         if (newValidator != null) {
             saveMeta(meta, Partial(newValidator, total, newMime))
+        } else {
+            java.nio.file.Files.deleteIfExists(meta.toPath())
         }
 
         raf.seek(base)
@@ -317,16 +318,10 @@ object ResumablePageFetcher {
     }
 
     private fun publish(part: File, out: File) {
-        if (out.exists() && !out.delete()) throw IOException("Cannot replace ${out.name}")
-        if (!part.renameTo(out)) {
-            try {
-                part.copyTo(out, overwrite = true)
-            } catch (e: Throwable) {
-                out.delete() // a failed copy must not leave partial bytes in the final page path
-                throw e
-            }
-            if (!part.delete()) throw IOException("Cannot remove ${part.name}")
-        }
+        java.nio.file.Files.move(
+            part.toPath(), out.toPath(),
+            java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+        )
     }
 
     private fun readMeta(file: File): Partial = runCatching {
@@ -334,7 +329,7 @@ object ResumablePageFetcher {
     }.getOrDefault(Partial())
 
     private fun saveMeta(file: File, state: Partial) {
-        runCatching { file.writeText(json.encodeToString(Partial.serializer(), state)) }
+        app.yomu.data.importing.publishFile(file) { it.writeText(json.encodeToString(Partial.serializer(), state)) }
     }
 
     /** A 206 is only appended when it starts where we stopped and describes the same total file. */

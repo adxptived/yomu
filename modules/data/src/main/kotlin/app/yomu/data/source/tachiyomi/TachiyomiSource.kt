@@ -70,12 +70,21 @@ class TachiyomiSource(val delegate: TCatalogueSource, val pkg: String) : Catalog
     }
 
     override suspend fun getChapters(item: SItem): List<SChapter> = call {
-        delegate.getMangaUpdate(item.toT(), emptyList(), fetchDetails = false, fetchChapters = true).chapters.mapNotNull { it.toYomu() }
+        val tManga = item.toT()
+        delegate.getMangaUpdate(tManga, emptyList(), fetchDetails = false, fetchChapters = true).chapters.mapNotNull { ch ->
+            runCatching { http?.prepareNewChapter(ch, tManga) }
+            ch.toYomu()
+        }
     }
 
     override suspend fun getDetailsAndChapters(item: SItem): Pair<SItem, List<SChapter>> = call {
         val update = delegate.getMangaUpdate(item.toT(), emptyList(), fetchDetails = true, fetchChapters = true)
-        update.manga.toItem(item, baseUrlHint(), content).copy(initialized = true) to update.chapters.mapNotNull { it.toYomu() }
+        val details = update.manga.toItem(item, baseUrlHint(), content).copy(initialized = true)
+        val chapters = update.chapters.mapNotNull { ch ->
+            runCatching { http?.prepareNewChapter(ch, update.manga) }
+            ch.toYomu()
+        }
+        details to chapters
     }
 
     override suspend fun getPages(chapter: SChapter): List<Page> = call {
@@ -156,7 +165,7 @@ class TachiyomiSource(val delegate: TCatalogueSource, val pkg: String) : Catalog
                 artist = artist ?: fallback?.artist,
                 description = description ?: fallback?.description,
                 genres = genre?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: fallback?.genres.orEmpty(),
-                status = statusFromT(status),
+                status = if (status == TManga.UNKNOWN && fallback != null) fallback.status else statusFromT(status),
                 thumbnailUrl = normalizeImageUrl(thumbnail_url, baseUrl) ?: normalizeImageUrl(fallback?.thumbnailUrl, baseUrl),
                 type = contentType,
                 initialized = initialized,

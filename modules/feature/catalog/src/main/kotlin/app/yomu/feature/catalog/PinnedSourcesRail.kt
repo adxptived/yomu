@@ -94,8 +94,12 @@ internal fun PinnedSourcesRail(
             val sourceIdx = railSources.indexOfFirst { it.groupKey == activeGroupKey }
             if (sourceIdx >= 0) sourceIdx + 1 else return@LaunchedEffect
         }
-        val visible = listState.layoutInfo.visibleItemsInfo.any { it.index == targetIndex }
-        if (!visible) {
+        val info = listState.layoutInfo
+        val itemInfo = info.visibleItemsInfo.firstOrNull { it.index == targetIndex }
+        val fullyVisible = itemInfo != null &&
+            itemInfo.offset >= info.viewportStartOffset &&
+            itemInfo.offset + itemInfo.size <= info.viewportEndOffset
+        if (!fullyVisible) {
             if (reduceMotion) listState.scrollToItem(targetIndex)
             else listState.animateScrollToItem(targetIndex)
         }

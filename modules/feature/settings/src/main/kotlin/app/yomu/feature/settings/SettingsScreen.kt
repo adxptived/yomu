@@ -249,7 +249,6 @@ fun SettingsScreen(
     val updateState by viewModel.updates.state.collectAsStateWithLifecycle()
     // An APK that is already downloaded is no longer "available": the card offers the install instead.
     val updateReady = updateState is UpdateState.ReadyToInstall && updateAvailable != null
-    val updateDialog by viewModel.updates.dialog.collectAsStateWithLifecycle()
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { e ->
@@ -458,8 +457,6 @@ fun SettingsScreen(
             )
         }
     }
-
-    updateDialog?.let { release -> UpdateDialog(release, viewModel.updates) }
 
     restoreControl?.let { control ->
         val phase by control.phase.collectAsStateWithLifecycle()

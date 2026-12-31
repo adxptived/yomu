@@ -37,6 +37,33 @@ class AudiobookDownloaderTest {
     private fun downloader(store: AudiobookStore) = AudiobookDownloader(mockk(relaxed = true), store, { mockk() })
 
     @Test
+    fun `a feed refresh cannot attach audio to an unrelated episode`() {
+        val first = AudioTrack("First", "https://example.test/1", guid = "one")
+        val second = AudioTrack("Second", "https://example.test/2", guid = "two")
+        val file = tmp.resolve("episode.mp3").toFile()
+        val updated = AudiobookManifest(title = "Feed", tracks = listOf(second, first))
+        val result = requireNotNull(AudiobookDownloader.attachDownload(updated, "one", file))
+        assertEquals(listOf(null, "file://${file.absolutePath}"), result.tracks.map { it.file })
+        assertEquals(null, AudiobookDownloader.attachDownload(updated, "missing", file))
+    }
+
+    @Test
+    fun `failed manifest write and shared tracks preserve the original file`() = runBlocking {
+        val dir = tmp.resolve("book.files").toFile().apply { mkdirs() }
+        val file = File(dir, "shared.mp3").apply { writeText("music") }
+        val store = mockk<AudiobookStore>()
+        every { store.manifestLock(book.id) } returns kotlinx.coroutines.sync.Mutex()
+        every { store.downloadDir(book) } returns dir
+        every { store.manifest(book) } returns manifest("file://${file.path}", "file://${file.path}")
+        every { store.writeManifest(book, any()) } throws IOException("full")
+        assertTrue(runCatching { downloader(store).remove(book) }.exceptionOrNull() is IOException)
+        assertEquals("music", file.readText())
+        every { store.writeManifest(book, any()) } just runs
+        downloader(store).remove(book, setOf(0))
+        assertEquals("music", file.readText())
+    }
+
+    @Test
     fun `removing selected tracks keeps the manifest, the stream addresses and the other files`() = runBlocking {
         val dir = tmp.resolve("book.files").toFile().apply { mkdirs() }
         val first = File(dir, "0001.mp3").apply { writeText("a") }

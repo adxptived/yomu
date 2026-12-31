@@ -70,7 +70,7 @@ class EpubWorkspace(val root: File) {
 
     fun writeText(path: String, text: String) {
         file(path).parentFile?.mkdirs()
-        file(path).writeText(text)
+        writeTextAtomic(file(path), text)
         titleCache.remove(path)
     }
 

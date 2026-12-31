@@ -1,6 +1,7 @@
 package app.yomu.data.download
 
 import app.yomu.core.common.AppError
+import app.yomu.core.common.runCatchingApp
 import app.yomu.data.book.EpubBuilder
 import app.yomu.data.book.EpubMeta
 import app.yomu.data.book.Xhtml
@@ -92,7 +93,7 @@ object NovelDownloadProcessor {
                 img.removeAttr("srcset")
                 continue
             }
-            val downloaded = runCatching {
+            val downloaded = runCatchingApp {
                 val req = Request.Builder().url(resolved).apply {
                     headers.forEach { (k, v) -> header(k, v) }
                     if (headers.keys.none { it.equals("Referer", ignoreCase = true) } && !baseUrl.isNullOrBlank()) {
@@ -163,14 +164,20 @@ object NovelDownloadProcessor {
             val doc = Jsoup.parse(html)
             val chapterDir = if (base.isDirectory) base else base.parentFile
             if (chapterDir != null) {
+                val images = File(chapterDir, "images").absoluteFile
+                val embedded = mutableMapOf<String, String>()
                 doc.select("img[src]").forEach { img ->
                     val src = img.attr("src").trim()
                     if (src.startsWith("images/")) {
-                        val imgFile = File(chapterDir, src)
-                        if (imgFile.isFile) {
-                            val bytes = imgFile.readBytes()
-                            val mediaType = mediaTypeForImage(imgFile.extension)
-                            val href = builder.addResource("ch${idx}_${imgFile.name}", mediaType, bytes)
+                        val imgFile = File(chapterDir, src).absoluteFile
+                        if (imgFile.parentFile != images || imgFile.canonicalFile != imgFile ||
+                            !imgFile.isFile || imgFile.length() !in 1..MAX_IMAGE_BYTES
+                        ) {
+                            img.removeAttr("src")
+                        } else {
+                            val href = embedded.getOrPut(src) {
+                                builder.addFileResource("ch${idx}_${imgFile.name}", mediaTypeForImage(imgFile.extension), imgFile)
+                            }
                             img.attr("src", "../$href")
                         }
                     }

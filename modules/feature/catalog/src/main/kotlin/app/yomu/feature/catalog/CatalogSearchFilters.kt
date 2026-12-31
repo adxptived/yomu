@@ -180,23 +180,25 @@ internal fun CatalogFiltersSheet(
         extraTagItems(tagItems, tags, hideAdult)
     }
     val adultCount = remember(allTags) { allTags.count { it.adult } }
-    val generalNames = remember(allTags) {
-        allTags.filterNot { it.adult }.mapTo(hashSetOf()) { GenreMatcher.normalize(it.label) }
+    val adultNames = remember(allTags) {
+        allTags.filter { it.adult }.mapTo(hashSetOf()) { GenreMatcher.normalize(it.label) }
     }
-    val visibleDraft = remember(draft, concealAdult, hideAdult, adultSection, generalNames) {
+    val hideAdultFilter = remember { app.yomu.domain.catalog.DiscoverFilters(hideAdult = true) }
+    fun isAdultTag(raw: String): Boolean {
+        val name = GenreMatcher.tagName(raw)
+        return GenreMatcher.normalize(name) in adultNames || !hideAdultFilter.accepts(setOf(name))
+    }
+    val visibleDraft = remember(draft, concealAdult, hideAdult, adultSection, adultNames) {
         if (hideAdult || (concealAdult && !adultSection)) {
-            draft.filterTo(linkedSetOf()) {
-                val name = GenreMatcher.tagName(it)
-                GenreMatcher.findGenre(name) != null || GenreMatcher.normalize(name) in generalNames
-            }
+            draft.filterTo(linkedSetOf()) { !isAdultTag(it) }
         } else draft
     }
     val names = remember(allTags) { allTags.associateWith { GenreMatcher.normalize(it.label) } }
     val needle = remember(query) { GenreMatcher.normalize(query) }
     var showFavorites by rememberSaveable { mutableStateOf(false) }
-    val visibleFavorites = remember(favorites, hideAdult, concealAdult, adultSection, generalNames) {
+    val visibleFavorites = remember(favorites, hideAdult, concealAdult, adultSection, adultNames) {
         if (!hideAdult && (!concealAdult || adultSection)) favorites else favorites.filterTo(linkedSetOf()) {
-            GenreMatcher.findGenre(it) != null || GenreMatcher.normalize(it) in generalNames
+            !isAdultTag(it)
         }
     }
     val filteredTags = remember(needle, names, adultSection) {

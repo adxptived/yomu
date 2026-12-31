@@ -9,6 +9,27 @@ import org.junit.jupiter.api.Test
 
 class PendingReaderProgressTest {
     @Test
+    fun novelCacheRespectsPrivacyChangesAndRejectsErrorPages(@org.junit.jupiter.api.io.TempDir dir: java.io.File) {
+        val file = dir.resolve("image")
+        val progress = PendingReaderProgress()
+        val image = "GIF89a".toByteArray()
+        progress.setIncognito(false)
+        loadNovelImage(file, progress) { "<html>".toByteArray() }
+        assertFalse(file.exists())
+        loadNovelImage(file, progress) {
+            progress.setIncognito(true)
+            progress.setIncognito(false)
+            image
+        }
+        assertFalse(file.exists())
+        file.writeText("bad cache")
+        loadNovelImage(file, progress) { image }
+        assertTrue(image.contentEquals(loadNovelImage(file, progress) { error("cache miss") }))
+        progress.setIncognito(true)
+        assertNull(loadNovelImage(file, progress) { null })
+    }
+
+    @Test
     fun retryRespectsReopenAndPrivacy() = kotlinx.coroutines.runBlocking {
         val book = 71001L
         val first = ReaderWrites.next(book)

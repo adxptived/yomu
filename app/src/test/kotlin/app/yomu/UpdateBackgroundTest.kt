@@ -38,7 +38,7 @@ class UpdateBackgroundTest {
     }
 
     private class FakeBackground : UpdateBackground {
-        val started = mutableListOf<ReleaseInfo>()
+        val started = java.util.concurrent.CopyOnWriteArrayList<ReleaseInfo>()
         var cancelled = 0
         override fun start(release: ReleaseInfo) { started += release }
         override fun cancel() { cancelled++ }
@@ -91,6 +91,20 @@ class UpdateBackgroundTest {
         awaitUntil { updates.pendingRelease() == null }
         assertNull(updates.pendingRelease())
         assertEquals(UpdateState.Available(release), updates.state.value)
+    }
+
+    @Test
+    fun immediateCancellationCannotDeleteTheNextRelease() = runBlocking {
+        val bg = FakeBackground()
+        val updates = AppUpdates(context, settings, installer = {}, background = bg)
+        val next = release.copy(version = "10.0.0")
+        updates.download(release)
+        updates.cancelDownload()
+        updates.download(next)
+        awaitUntil { bg.started.lastOrNull() == next }
+        assertEquals(next, updates.pendingRelease())
+        assertEquals(1, bg.cancelled)
+        updates.clearPending()
     }
 
     @Test

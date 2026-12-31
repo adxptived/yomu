@@ -98,6 +98,33 @@ class HistoryTest {
     }
 
     @Test
+    fun `a lost applied step does not turn a redo into an undo after restart`() {
+        val h = History(root, dir)
+        h.change("first", listOf("a.txt")) { File(root, "a.txt").writeText("two") }
+        h.change("second", listOf("a.txt")) { File(root, "a.txt").writeText("three") }
+        h.undo()
+        assertTrue(dir.resolve("1").deleteRecursively())
+        val reopened = History(root, dir)
+        assertFalse(reopened.canUndo)
+        assertEquals("second", reopened.redo()?.label)
+        assertEquals("three", read("a.txt"))
+    }
+
+    @Test
+    fun `an incomplete snapshot cannot partially undo an edit`() {
+        val h = History(root, dir)
+        root.resolve("b.txt").writeText("before")
+        h.change("both", listOf("a.txt", "b.txt")) {
+            root.resolve("a.txt").writeText("two")
+            root.resolve("b.txt").writeText("after")
+        }
+        assertTrue(dir.resolve("1/before/b.txt").delete())
+        assertThrows<IllegalStateException> { h.undo() }
+        assertTrue(h.canUndo)
+        assertEquals("two", read("a.txt"))
+    }
+
+    @Test
     fun `history survives a restart`() {
         History(root, dir).change("edit", listOf("a.txt")) { File(root, "a.txt").writeText("two") }
         val reopened = History(root, dir)

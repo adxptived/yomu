@@ -1,28 +1,27 @@
 package app.yomu.data.source.lnreader
 
 import app.yomu.core.common.runCatchingApp
-import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 typealias LnJsEvaluate = suspend (
     script: String,
     call: String,
     args: List<String>,
     settings: Map<String, String>,
+    plugin: LnPlugin?,
 ) -> String
 
 /**
  * Restricted execution boundary. The concrete QuickJS adapter is injected so no Android capability leaks into JS.
  *
- * Uses a semaphore-bounded concurrency limit over [dispatcher] (default [Dispatchers.IO]) rather than a fixed 2-thread
- * pool, so a hung non-interruptible QuickJS call stays isolated on its own thread and never starves other plugins.
+ * The timeout includes queue time. Native calls retain their permits until they return,
+ * even when their caller has already timed out.
  */
 class LnJsHost(
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
@@ -43,31 +42,19 @@ class LnJsHost(
         function: String,
         args: List<String>,
         settings: Map<String, String> = emptyMap(),
+        plugin: LnPlugin? = null,
     ): String {
-        gate.acquire()
-        var released = false
-        fun releaseOnce() {
-            if (!released) {
-                released = true
-                gate.release()
-            }
-        }
-        val result = CompletableDeferred<String>()
-        val job = isolatedScope.launch {
+        return withTimeoutOrNull(timeoutMs) {
+            gate.acquire()
+            val task = isolatedScope.async { evaluate(script, function, args, settings, plugin) }
+            // A native call may ignore cancellation. Keep its permit until it actually exits.
+            task.invokeOnCompletion { gate.release() }
             try {
-                result.complete(evaluate(script, function, args, settings))
-            } catch (t: Throwable) {
-                result.completeExceptionally(t)
+                task.await()
+            } finally {
+                task.cancel()
             }
-        }
-        return try {
-            withTimeout(timeoutMs) { result.await() }
-        } catch (_: TimeoutCancellationException) {
-            job.cancel()
-            throw LnJsTimeoutException(function, timeoutMs)
-        } finally {
-            releaseOnce()
-        }
+        } ?: throw LnJsTimeoutException(function, timeoutMs)
     }
 }
 

@@ -7,6 +7,12 @@ pluginManagement {
     }
 }
 
+// AGP 8.13 embeds R8 8.13 in builder.jar. Kotlin 2.4 metadata requires R8 9.1.29+.
+buildscript {
+    repositories { google() }
+    dependencies { classpath("com.android.tools:r8:9.6.3") }
+}
+
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {

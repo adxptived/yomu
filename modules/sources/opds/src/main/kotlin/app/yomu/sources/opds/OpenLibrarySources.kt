@@ -162,7 +162,11 @@ class GutenbergSource(
         val opds = fallbackOpds
         val now = System.currentTimeMillis()
         if (opds != null && gutendexFailedAt > 0L && now - gutendexFailedAt < GUTENDEX_COOLDOWN_MS) {
-            return runCatching { fallback(opds) }.getOrElse {
+            return try {
+                fallback(opds)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
                 // Cooldown fallback also failed: try primary once more.
                 withTimeout(GUTENDEX_TIMEOUT_MS) { primary() }.also { gutendexFailedAt = 0L }
             }
@@ -172,13 +176,13 @@ class GutenbergSource(
         } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
             if (opds == null) throw e
             gutendexFailedAt = System.currentTimeMillis()
-            runCatching { fallback(opds) }.getOrElse { throw e }
+            try { fallback(opds) } catch (ce: CancellationException) { throw ce } catch (_: Exception) { throw e }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             if (opds == null) throw e
             gutendexFailedAt = System.currentTimeMillis()
-            runCatching { fallback(opds) }.getOrElse { throw e }
+            try { fallback(opds) } catch (ce: CancellationException) { throw ce } catch (_: Exception) { throw e }
         }
     }
 
@@ -207,30 +211,37 @@ class GutenbergSource(
         )
     }
 
-    override suspend fun getPopular(page: Int) = withFallback(
-        primary = { list("$api/books/?sort=popular&page=$page") },
-        fallback = { it.getPopular(page) },
-    )
+    override suspend fun getPopular(page: Int): ItemsPage {
+        val safePage = page.coerceAtLeast(1)
+        return withFallback(
+            primary = { list("$api/books/?sort=popular&page=$safePage") },
+            fallback = { it.getPopular(safePage) },
+        )
+    }
 
-    override suspend fun getLatest(page: Int) = withFallback(
-        primary = { list("$api/books/?sort=descending&page=$page") },
-        fallback = { it.getLatest(page) },
-    )
+    override suspend fun getLatest(page: Int): ItemsPage {
+        val safePage = page.coerceAtLeast(1)
+        return withFallback(
+            primary = { list("$api/books/?sort=descending&page=$safePage") },
+            fallback = { it.getLatest(safePage) },
+        )
+    }
 
     override suspend fun search(query: String, filters: FilterList, page: Int): ItemsPage {
+        val safePage = page.coerceAtLeast(1)
         val langParam = selectedLanguage(filters)?.let { "&languages=${enc(it)}" }.orEmpty()
         val topic = selectedTopic(filters)
         val topicParam = topic?.let { "&topic=${enc(it)}" }.orEmpty()
         val q = query.trim()
         val url = if (q.isEmpty()) {
-            "$api/books/?sort=popular$langParam$topicParam&page=$page"
+            "$api/books/?sort=popular$langParam$topicParam&page=$safePage"
         } else {
-            "$api/books/?search=${enc(q)}$langParam$topicParam&page=$page"
+            "$api/books/?search=${enc(q)}$langParam$topicParam&page=$safePage"
         }
         val fallbackQuery = listOfNotNull(q.takeIf { it.isNotEmpty() }, topic).joinToString(" ")
         return withFallback(
             primary = { list(url) },
-            fallback = { if (fallbackQuery.isEmpty()) it.getPopular(page) else it.search(fallbackQuery, FilterList(), page) },
+            fallback = { if (fallbackQuery.isEmpty()) it.getPopular(safePage) else it.search(fallbackQuery, FilterList(), safePage) },
         )
     }
 }
@@ -244,8 +255,12 @@ class InternetArchiveSource(private val api: String = "https://archive.org") : H
     override val supportsLatest = true
 
     private suspend fun query(q: String, sort: String, page: Int): ItemsPage {
-        val url = "$api/advancedsearch.php?q=${enc("($q) AND mediatype:(texts) AND format:(EPUB)")}" +
-            "&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=language&fl[]=description&fl[]=subject&sort[]=${enc(sort)}&rows=30&page=$page&output=json"
+        val safePage = page.coerceAtLeast(1)
+        val trimmed = q.trim()
+        val baseFilter = "mediatype:(texts) AND format:(EPUB)"
+        val solrQuery = if (trimmed.isEmpty()) baseFilter else "($trimmed) AND $baseFilter"
+        val url = "$api/advancedsearch.php?q=${enc(solrQuery)}" +
+            "&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=language&fl[]=description&fl[]=subject&sort[]=${enc(sort)}&rows=30&page=$safePage&output=json"
         val resp = (json.parseToJsonElement(getJsonText(url)) as? JsonObject)?.get("response") as? JsonObject
             ?: return ItemsPage(emptyList(), false)
         val docs = (resp["docs"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
@@ -269,12 +284,13 @@ class InternetArchiveSource(private val api: String = "https://archive.org") : H
                 language = first("language"),
             )
         }
-        return ItemsPage(items, page * 30 < total)
+        return ItemsPage(items, docs.isNotEmpty() && safePage * 30 < total)
     }
 
     override suspend fun getPopular(page: Int) = query("collection:(gutenberg OR americana OR opensource)", "downloads desc", page)
     override suspend fun getLatest(page: Int) = query("collection:(opensource)", "publicdate desc", page)
-    override suspend fun search(query: String, filters: FilterList, page: Int) = query(query, "downloads desc", page)
+    override suspend fun search(query: String, filters: FilterList, page: Int) =
+        if (query.isBlank()) getPopular(page) else query(query, "downloads desc", page)
 
     override suspend fun getDownloadLinks(book: SItem): List<SBookLink> =
         fetchInternetArchiveLinks(api, book, json, ::getJsonText)
@@ -311,8 +327,8 @@ internal suspend fun fetchInternetArchiveLinks(
     }.mapNotNull { f ->
         val file = f.str("name")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
         val mime = when {
-            file.endsWith(".epub") -> "application/epub+zip"
-            file.endsWith(".pdf") -> "application/pdf"
+            file.endsWith(".epub", ignoreCase = true) -> "application/epub+zip"
+            file.endsWith(".pdf", ignoreCase = true) -> "application/pdf"
             else -> "text/plain"
         }
         SBookLink("$api/download/$id/${file.split('/').joinToString("/") { enc(it).replace("+", "%20") }}", mime, file, f.str("size")?.toLongOrNull())
@@ -351,6 +367,7 @@ class OpenLibrarySource(private val api: String = "https://openlibrary.org") : H
     }
 
     private suspend fun list(q: String, page: Int, language: String? = null, subject: String? = null): ItemsPage {
+        val safePage = page.coerceAtLeast(1)
         val langParam = language?.let { "&language=${enc(it)}" }.orEmpty()
         val trimmed = q.trim()
         val effectiveQuery = when {
@@ -360,23 +377,23 @@ class OpenLibrarySource(private val api: String = "https://openlibrary.org") : H
             else -> "subject:classics"
         }
         val root = json.parseToJsonElement(
-            getJsonText("$api/search.json?q=${enc(effectiveQuery)}&has_fulltext=true&ebook_access=public$langParam&fields=key,title,author_name,cover_i,ia,language,first_publish_year,subject&limit=20&page=$page"),
+            getJsonText("$api/search.json?q=${enc(effectiveQuery)}&has_fulltext=true&ebook_access=public$langParam&fields=key,title,author_name,cover_i,ia,language,first_publish_year,subject&limit=20&page=$safePage"),
         ) as? JsonObject ?: return ItemsPage(emptyList(), false)
         val docs = (root["docs"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
         val total = root["numFound"]?.jsonPrimitive?.intOrNull ?: 0
         val items = docs.mapNotNull { d ->
-            val ia = d["ia"]?.jsonArray?.firstOrNull()?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            val ia = (d["ia"] as? JsonArray)?.firstNotNullOfOrNull { (it as? JsonPrimitive)?.contentOrNull } ?: return@mapNotNull null
             SItem(
                 url = "https://archive.org/details/$ia",
                 title = d.str("title").orEmpty(),
-                author = d["author_name"]?.jsonArray?.joinToString(", ") { it.jsonPrimitive.content },
-                genres = d["subject"]?.jsonArray?.take(6)?.map { it.jsonPrimitive.content }.orEmpty(),
-                thumbnailUrl = d["cover_i"]?.jsonPrimitive?.contentOrNull?.let { "https://covers.openlibrary.org/b/id/$it-M.jpg" },
+                author = (d["author_name"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }?.joinToString(", ")?.ifBlank { null },
+                genres = (d["subject"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }?.take(6).orEmpty(),
+                thumbnailUrl = (d["cover_i"] as? JsonPrimitive)?.contentOrNull?.let { "https://covers.openlibrary.org/b/id/$it-M.jpg" },
                 type = SourceContent.BOOK,
-                language = d["language"]?.jsonArray?.firstOrNull()?.jsonPrimitive?.contentOrNull,
+                language = (d["language"] as? JsonArray)?.firstNotNullOfOrNull { (it as? JsonPrimitive)?.contentOrNull },
             )
         }
-        return ItemsPage(items, page * 20 < total)
+        return ItemsPage(items, docs.isNotEmpty() && safePage * 20 < total)
     }
 
     override suspend fun getPopular(page: Int) = list("subject:classics", page)
@@ -482,9 +499,11 @@ class WikisourceSource(override val lang: String = "en", private val apiBase: St
     }
 
     override suspend fun search(query: String, filters: FilterList, page: Int): ItemsPage {
-        val offset = (page - 1) * 30
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return getPopular(page)
+        val offset = ((page - 1).coerceAtLeast(0)) * 30
         val root = json.parseToJsonElement(
-            apiGetText("$baseUrl/w/api.php?action=query&list=search&srsearch=${enc(query)}&srnamespace=0&srlimit=30&sroffset=$offset&format=json"),
+            apiGetText("$baseUrl/w/api.php?action=query&list=search&srsearch=${enc(trimmed)}&srnamespace=0&srlimit=30&sroffset=$offset&format=json"),
         ) as? JsonObject ?: return ItemsPage(emptyList(), false)
         val q = root["query"] as? JsonObject ?: return ItemsPage(emptyList(), false)
         val list = (q["search"] as? JsonArray).orEmpty().mapNotNull {
@@ -492,7 +511,7 @@ class WikisourceSource(override val lang: String = "en", private val apiBase: St
             o.str("title")?.let { t -> item(t, o.str("snippet")) }
         }
         val total = (q["searchinfo"] as? JsonObject)?.get("totalhits")?.let { (it as? JsonPrimitive)?.intOrNull } ?: 0
-        return ItemsPage(list, offset + 30 < total)
+        return ItemsPage(list, list.isNotEmpty() && offset + 30 < total)
     }
 
     companion object {

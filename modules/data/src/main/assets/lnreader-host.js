@@ -362,7 +362,7 @@
 
   /* 3-namespace @libs/storage shim (db = settings, state = plugin runtime, web = browser storage). */
   function createStorageProxy(namespace, initialMap) {
-    const cache = Object.assign({}, initialMap || {});
+    const cache = Object.assign(Object.create(null), initialMap || {});
     function persist(op, key, value) {
       if (typeof __nativeStorageOp !== 'undefined') {
         invokeNative(__nativeStorageOp, JSON.stringify({ ns: namespace, op: op, key: key || '', value: value }));
@@ -510,15 +510,43 @@
     };
   })();
 
+  function ensureLibs() {
+    if (!globalThis.__yomuLnLibs && typeof globalThis.__nativeLoadLibs === 'function') {
+      globalThis.__nativeLoadLibs();
+    }
+    return globalThis.__yomuLnLibs || {};
+  }
+
+  function lazyCheerio() {
+    const loadFn = function () {
+      const c = ensureLibs().cheerio;
+      const fn = (c && typeof c.load === 'function') ? c.load : globalThis.loadCheerio;
+      return fn.apply(c || null, arguments);
+    };
+    const base = { load: loadFn };
+    if (typeof Proxy === 'function') {
+      return new Proxy(base, {
+        get: function (target, prop) {
+          if (prop === 'load') return target.load;
+          const c = ensureLibs().cheerio;
+          return c ? c[prop] : undefined;
+        },
+      });
+    }
+    return base;
+  }
+
   globalThis.require = function (name) {
     switch (name) {
       case 'cheerio':
-        return libs.cheerio || { load: globalThis.loadCheerio };
+        return globalThis.__yomuLnLibs ? (globalThis.__yomuLnLibs.cheerio || { load: globalThis.loadCheerio }) : lazyCheerio();
       case 'htmlparser2':
-        return libs.htmlparser2 || { load: globalThis.loadCheerio };
-      case 'dayjs':
-        if (libs.dayjs) return libs.dayjs;
+        return ensureLibs().htmlparser2 || { load: globalThis.loadCheerio };
+      case 'dayjs': {
+        const d = ensureLibs().dayjs;
+        if (d) return d;
         throw new Error('dayjs bundle not loaded');
+      }
       case 'urlencode':
         return urlencodeLib;
       case '@libs/fetch':
@@ -537,7 +565,7 @@
         return { isUrlAbsolute: function (u) { return /^https?:\/\//i.test(String(u || '')); } };
       case '@libs/aes':
       case '@libs/utils':
-        return libs.aes || {};
+        return ensureLibs().aes || {};
       default:
         throw new Error('Module not permitted: ' + name);
     }
@@ -589,7 +617,12 @@
         if (f && typeof f === 'object') {
           const copy = Object.assign({}, f);
           if (Array.isArray(f.value)) copy.value = f.value.slice();
-          else if (f.value && typeof f.value === 'object') copy.value = Object.assign({}, f.value);
+          else if (f.value && typeof f.value === 'object') {
+            const valCopy = Object.assign({}, f.value);
+            if (Array.isArray(valCopy.include)) valCopy.include = valCopy.include.slice();
+            if (Array.isArray(valCopy.exclude)) valCopy.exclude = valCopy.exclude.slice();
+            copy.value = valCopy;
+          }
           out[k] = copy;
         } else {
           out[k] = f;
@@ -630,7 +663,7 @@
     return rawArgs;
   }
 
-  globalThis.__yomu_invoke = function (methodName, argsJson, settingsJson, stateJson, webJson) {
+  globalThis.__yomu_initStorage = function (settingsJson, stateJson, webJson) {
     const settingsObj = settingsJson ? JSON.parse(settingsJson) : {};
     const stateObj = stateJson ? JSON.parse(stateJson) : {};
     const webObj = webJson ? JSON.parse(webJson) : {};
@@ -639,6 +672,10 @@
     globalThis.__yomu_stateStorage = createStorageProxy('state', stateObj);
     globalThis.__yomu_webStorage = createStorageProxy('web', webObj);
 
+  };
+
+  globalThis.__yomu_invoke = function (methodName, argsJson, settingsJson, stateJson, webJson) {
+    if (settingsJson !== undefined) globalThis.__yomu_initStorage(settingsJson, stateJson, webJson);
     const rawArgs = argsJson ? JSON.parse(argsJson) : [];
     const target = globalThis.__yomu_resolvePlugin();
     let fn = null;
@@ -662,6 +699,7 @@
     globalThis.__yomu_done = false;
     globalThis.__yomu_result = 'null';
     globalThis.__yomu_error = null;
+    globalThis.__yomu_error_meta = null;
     Promise.resolve()
       .then(function () { return fn.apply(ctx, args); })
       .then(
@@ -671,6 +709,16 @@
         },
         function (err) {
           if (err && typeof err === 'object') {
+            if (pluginErrorLib.isPluginError(err) || err.code || err.status) {
+              try {
+                globalThis.__yomu_error_meta = JSON.stringify({
+                  code: err.code ? String(err.code) : '',
+                  status: Number(err.status || 0),
+                  url: err.url ? String(err.url) : '',
+                  message: err.message ? String(err.message) : '',
+                });
+              } catch (_) {}
+            }
             const msg = (err.name ? String(err.name) + ': ' : '') + (err.message ? String(err.message) : String(err));
             globalThis.__yomu_error = err.stack ? (msg + '\n' + String(err.stack)) : msg;
           } else {

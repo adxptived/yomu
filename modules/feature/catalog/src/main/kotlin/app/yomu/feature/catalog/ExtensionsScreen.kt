@@ -1488,7 +1488,7 @@ private fun LazyListScope.lnAvailableTabSection(
             item(key = "ln-avail-no-results") {
                 EmptyState(
                     title = stringResource(R.string.ext_no_results),
-                    icon = Icons.AutoMirrored.Outlined.MenuBook,
+                    icon = ActionIcons.Book,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -1514,7 +1514,7 @@ private fun LnDiscoverCard(
     ) {
         Column(Modifier.fillMaxWidth().padding(Dimens.l), verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.m)) {
-                Icon(Icons.AutoMirrored.Outlined.MenuBook, null, tint = MaterialTheme.colorScheme.primary)
+                Icon(ActionIcons.Book, null, tint = MaterialTheme.colorScheme.primary)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Dimens.xxs)) {
                     Text(stringResource(R.string.ext_ln_discover_title), style = MaterialTheme.typography.titleSmall)
                     Text(

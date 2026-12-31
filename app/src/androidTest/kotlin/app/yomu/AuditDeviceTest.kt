@@ -28,6 +28,7 @@ import app.yomu.core.datastore.AppSettings
 import app.yomu.data.catalog.CatalogRepository
 import app.yomu.data.repository.toDomain
 import app.yomu.domain.catalog.ChapterOrder
+import app.yomu.feature.settings.UpdateDownloader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -42,6 +43,25 @@ import kotlin.system.measureTimeMillis
 
 /** Real SQLite and app repositories, with a disposable database and preferences. */
 class AuditDeviceTest {
+    @Test fun updateIntentExposesReadableApkThroughFileProvider() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dir = UpdateDownloader.dir(context).apply { mkdirs() }
+        val file = File.createTempFile("update-test-", ".apk", dir)
+        try {
+            file.writeText("apk")
+            val intent = UpdateDownloader.installIntent(context, file)
+            val uri = checkNotNull(intent.data)
+            assertEquals("application/vnd.android.package-archive", intent.type)
+            assertEquals("content", uri.scheme)
+            assertEquals("${context.packageName}.files", uri.authority)
+            val grant = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+            assertEquals(grant, intent.flags and grant)
+            assertEquals("apk", context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() })
+        } finally {
+            file.delete()
+        }
+    }
+
     @Test fun progressAndQueue() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val name = "audit-${System.nanoTime()}"

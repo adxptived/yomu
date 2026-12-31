@@ -11,6 +11,35 @@ class NoteDraftsTest {
     private fun tempFile(): File = Files.createTempDirectory("note-drafts-test").resolve("note_drafts.json").toFile()
 
     @Test
+    fun concurrentEditorsKeepBothDrafts() {
+        val file = tempFile()
+        val threads = java.util.concurrent.Executors.newFixedThreadPool(4)
+        try {
+            val tasks = (0 until 20).map { i ->
+                threads.submit { NoteDrafts(file).put("k:$i", 1, 0, i, "Note $i") }
+            }
+            tasks.forEach { it.get() }
+            assertEquals(20, NoteDrafts(file).forBook(1).size)
+        } finally {
+            threads.shutdownNow()
+            file.parentFile?.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun ambiguousReadwiseTitlesRequireOneAuthorMatch() {
+        fun book(id: Long, author: String) = app.yomu.domain.model.Book(
+            id = id, title = "Home", authors = listOf(author), uri = "file:///$id.epub",
+            format = app.yomu.domain.model.BookFormat.EPUB,
+        )
+        val books = listOf(book(1, "A"), book(2, "B"))
+        assertNull(matchReadwiseBook(books, ""))
+        assertNull(matchReadwiseBook(books, "unknown"))
+        assertNull(matchReadwiseBook(books + book(3, "A"), "A"))
+        assertEquals(1L, matchReadwiseBook(books, " a ")?.id)
+    }
+
+    @Test
     fun `put, get, forBook, and remove persist drafts across instances`() {
         val file = tempFile()
         try {

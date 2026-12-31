@@ -726,11 +726,12 @@ private fun TitleContent(
         val density = LocalDensity.current
         val reduceMotion = LocalReduceMotion.current
         val hasExtendedDetails = externalMetadata != null ||
+            (!isBook && onOpenMetadataMatch != null) ||
             trackerCharacters != null ||
             trackerStaff != null ||
             related.isNotEmpty() ||
             trackerRecommendations != null
-        var contentTab by rememberSaveable(e.id) { mutableStateOf("details") }
+        var contentTab by rememberSaveable(e.id) { mutableStateOf(if (externalMetadata != null) "details" else "chapters") }
         val activeTab = if (hasExtendedDetails) contentTab else "chapters"
         val displayedChapters = remember(chapters, chapterQuery) {
             val rawList = chapters
@@ -1252,6 +1253,38 @@ private fun TitleContent(
                 if (activeTab == "details") {
                     if (externalMetadata != null) {
                         item(key = "metadata") { renderDetailsSection("metadata", tabBodyModifier) }
+                    } else if (!isBook && onOpenMetadataMatch != null) {
+                        item(key = "metadata-empty") {
+                            YomuCard(
+                                modifier = tabBodyModifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = Dimens.l, vertical = Dimens.xs),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable(onClick = onOpenMetadataMatch)
+                                        .padding(horizontal = Dimens.l, vertical = Dimens.m),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+                                ) {
+                                    Icon(ActionIcons.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            stringResource(R.string.metadata_find),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        Text(
+                                            stringResource(R.string.metadata_match_title),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Icon(ActionIcons.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
                     }
                     if (trackerCharacters != null) {
                         item(key = "tracker-characters") { renderDetailsSection("tracker-characters", tabBodyModifier) }
@@ -1322,7 +1355,7 @@ private fun TitleContent(
                                 modifier = motionItem().then(tabBodyModifier),
                                 start = if (readyBookId != null) {
                                     SwipeAction.neutral(
-                                        if (e.type == ContentType.AUDIO) Icons.Outlined.Headphones else Icons.AutoMirrored.Outlined.MenuBook,
+                                        if (e.type == ContentType.AUDIO) Icons.Outlined.Headphones else ActionIcons.Book,
                                         openLabel,
                                     ) {
                                         haptic.confirm()
@@ -3165,8 +3198,8 @@ private fun statusIcon(status: Int): ImageVector = when (status) {
 
 /** Icon of a content type. */
 private fun typeIcon(type: ContentType): ImageVector = when (type) {
-    ContentType.MANGA -> Icons.Outlined.AutoStories
-    ContentType.NOVEL -> Icons.AutoMirrored.Outlined.Article
-    ContentType.BOOK -> Icons.AutoMirrored.Outlined.MenuBook
+    ContentType.MANGA -> ActionIcons.Manga
+    ContentType.NOVEL -> ActionIcons.Book
+    ContentType.BOOK -> ActionIcons.Book
     ContentType.AUDIO -> Icons.Outlined.Headphones
 }

@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.io.File
 
 /**
  * Titles stored on the device, Mihon style: `<root>/<Title>/<Chapter folder or archive>`.
@@ -52,8 +53,19 @@ class LocalSource(private val context: Context) : CatalogSource, ConfigurableSou
 
     private fun requireRoot(): Uri = root ?: throw SourceException("Local folder is not selected")
 
+    private fun localFile(uri: Uri): File? = uri.path?.let { path ->
+        // On Windows the file URI path includes a slash before the drive letter.
+        File(if (File.separatorChar == '\\') path.removePrefix("/") else path)
+    }
+
     /** Lists direct children of [dirUri] with name, type and mtime in one ContentResolver query. */
     private fun listChildren(dirUri: Uri): List<DocEntry> {
+        if (dirUri.scheme == "file") {
+            val directory = localFile(dirUri) ?: return emptyList()
+            return directory.listFiles().orEmpty().map { file ->
+                DocEntry(Uri.parse(file.toURI().toASCIIString()), file.path, file.name, file.isDirectory, file.lastModified())
+            }
+        }
         val treeUri = root ?: dirUri
         val docId = runCatching {
             if (DocumentsContract.isDocumentUri(context, dirUri)) DocumentsContract.getDocumentId(dirUri)
@@ -91,8 +103,9 @@ class LocalSource(private val context: Context) : CatalogSource, ConfigurableSou
                 if (queried != null) return queried
             }
         }
-        // Fallback for non-tree URIs (e.g. file:// in tests).
-        val df = DocumentFile.fromTreeUri(context, dirUri) ?: DocumentFile.fromSingleUri(context, dirUri) ?: return emptyList()
+        // fromTreeUri resolves the tree root even for a child document. Never list siblings as chapter pages.
+        if (!DocumentsContract.isTreeUri(dirUri) || DocumentsContract.isDocumentUri(context, dirUri)) return emptyList()
+        val df = DocumentFile.fromTreeUri(context, dirUri) ?: return emptyList()
         return df.listFiles().mapNotNull { f ->
             val n = f.name ?: return@mapNotNull null
             DocEntry(f.uri, f.uri.toString(), n, f.isDirectory, f.lastModified())
@@ -108,21 +121,25 @@ class LocalSource(private val context: Context) : CatalogSource, ConfigurableSou
         val files = listChildren(dir.uri)
         val cover = files.firstOrNull { !it.isDirectory && it.name.substringBeforeLast('.').equals("cover", true) && isImage(it.name) }
             ?: files.firstOrNull { it.isDirectory }?.let { sub ->
-                listChildren(sub.uri).filter { !it.isDirectory && isImage(it.name) }.minByOrNull { it.name }
+                listChildren(sub.uri).filter { !it.isDirectory && isImage(it.name) }.minWithOrNull(compareBy(NaturalComparator) { it.name })
             }
         return SItem(url = dir.uri.toString(), title = dir.name, thumbnailUrl = cover?.uri?.toString(), type = SourceContent.MANGA)
     }
 
     override suspend fun getPopular(page: Int): ItemsPage = withContext(Dispatchers.IO) {
+        if (page > 1) return@withContext ItemsPage(emptyList(), false)
         ItemsPage(titles().sortedBy { it.name.lowercase() }.map(::toItem), false)
     }
 
     override suspend fun getLatest(page: Int): ItemsPage = withContext(Dispatchers.IO) {
+        if (page > 1) return@withContext ItemsPage(emptyList(), false)
         ItemsPage(titles().sortedByDescending { it.lastModified }.map(::toItem), false)
     }
 
     override suspend fun search(query: String, filters: FilterList, page: Int): ItemsPage = withContext(Dispatchers.IO) {
-        ItemsPage(titles().filter { it.name.contains(query, ignoreCase = true) }.map(::toItem), false)
+        if (page > 1) return@withContext ItemsPage(emptyList(), false)
+        val q = query.trim()
+        ItemsPage(titles().filter { q.isEmpty() || it.name.contains(q, ignoreCase = true) }.map(::toItem), false)
     }
 
     @Serializable
@@ -132,14 +149,39 @@ class LocalSource(private val context: Context) : CatalogSource, ConfigurableSou
         val artist: String? = null,
         val description: String? = null,
         val genre: List<String> = emptyList(),
-        val status: Int? = null,
+        val status: kotlinx.serialization.json.JsonPrimitive? = null,
     )
+
+    private fun parseDetailsStatus(p: kotlinx.serialization.json.JsonPrimitive?): Int {
+        val raw = p?.content?.trim() ?: return Status.UNKNOWN
+        raw.toIntOrNull()?.let { return it }
+        return when (raw.lowercase()) {
+            "ongoing", "онгоинг" -> Status.ONGOING
+            "completed", "завершён", "завершен" -> Status.COMPLETED
+            "hiatus", "пауза", "на паузе" -> Status.HIATUS
+            "cancelled", "canceled", "брошен" -> Status.CANCELLED
+            else -> Status.UNKNOWN
+        }
+    }
 
     override suspend fun getDetails(item: SItem): SItem = withContext(Dispatchers.IO) {
         val dirUri = Uri.parse(item.url)
         val detailsFile = listChildren(dirUri).firstOrNull { !it.isDirectory && it.name.equals("details.json", true) }
         val details = detailsFile?.let { f ->
-            runCatching { context.contentResolver.openInputStream(f.uri)!!.use { json.decodeFromString(Details.serializer(), it.readBytes().decodeToString()) } }.getOrNull()
+            runCatching {
+                val stream = if (f.uri.scheme == "file") localFile(f.uri)?.inputStream() else context.contentResolver.openInputStream(f.uri)
+                stream?.bufferedReader()?.use { reader ->
+                    val text = StringBuilder()
+                    val buffer = CharArray(8192)
+                    while (true) {
+                        val n = reader.read(buffer)
+                        if (n < 0) break
+                        if (text.length + n > MAX_DETAILS_CHARS) return@use null
+                        text.append(buffer, 0, n)
+                    }
+                    json.decodeFromString(Details.serializer(), text.toString())
+                }
+            }.getOrNull()
         }
         item.copy(
             title = details?.title ?: item.title,
@@ -147,7 +189,7 @@ class LocalSource(private val context: Context) : CatalogSource, ConfigurableSou
             artist = details?.artist,
             description = details?.description,
             genres = details?.genre.orEmpty(),
-            status = details?.status ?: Status.UNKNOWN,
+            status = parseDetailsStatus(details?.status),
             initialized = true,
         )
     }
@@ -160,17 +202,18 @@ class LocalSource(private val context: Context) : CatalogSource, ConfigurableSou
                 val name = if (f.isDirectory) f.name else f.name.substringBeforeLast('.')
                 SChapter(url = f.uri.toString(), name = name, number = chapterNumber(name), dateUpload = f.lastModified)
             }
-            .sortedByDescending { it.number }
+            .sortedWith(compareByDescending<SChapter> { it.number }.thenByDescending(NaturalComparator) { it.name })
     }
 
     override suspend fun getPages(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
         val uri = Uri.parse(chapter.url)
         val isDir = when (uri.scheme) {
-            "file" -> uri.path?.let { java.io.File(it).isDirectory } == true
+            "file" -> localFile(uri)?.isDirectory == true
             else -> runCatching {
-                context.contentResolver.getType(uri) == DocumentsContract.Document.MIME_TYPE_DIR
+                context.contentResolver.getType(uri)?.let { it == DocumentsContract.Document.MIME_TYPE_DIR }
+                    ?: !isArchive(uri.lastPathSegment)
             }.getOrElse {
-                DocumentFile.fromTreeUri(context, uri)?.isDirectory == true
+                !isArchive(uri.lastPathSegment)
             }
         }
         if (!isDir) {
@@ -184,6 +227,7 @@ class LocalSource(private val context: Context) : CatalogSource, ConfigurableSou
     }
 
     companion object {
+        private const val MAX_DETAILS_CHARS = 1024 * 1024
         const val ID = 0L
         const val KEY_FOLDER = "folder"
         const val LOCAL_ARCHIVE_PREFIX = "yomu-local-archive:"

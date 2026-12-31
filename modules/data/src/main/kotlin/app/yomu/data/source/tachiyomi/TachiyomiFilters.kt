@@ -85,7 +85,9 @@ internal object TachiyomiFilters {
             t is TFilter.CheckBox && y is Filter.CheckBox -> t.state = y.state
             t is TFilter.TriState && y is Filter.TriState -> t.state = y.state
             t is TFilter.Select<*> && y is Filter.Select -> t.state = y.state.coerceIn(0, (t.values.size - 1).coerceAtLeast(0))
-            t is TFilter.Sort && y is Filter.Sort -> t.state = y.state?.let { TFilter.Sort.Selection(it.index, it.ascending) }
+            t is TFilter.Sort && y is Filter.Sort -> t.state = y.state?.takeIf { t.values.isNotEmpty() }?.let {
+                TFilter.Sort.Selection(it.index.coerceIn(0, t.values.size - 1), it.ascending)
+            }
             t is TFilter.Group<*> && y is Filter.Group -> applyList(y.filters, t.state as List<Any?>)
         }
     }

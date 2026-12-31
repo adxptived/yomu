@@ -1,5 +1,6 @@
 package app.yomu.data.tracking
 
+import app.yomu.source.boundedText
 import android.content.Context
 import app.yomu.core.common.AppError
 import app.yomu.core.common.SecretCipher
@@ -250,7 +251,7 @@ abstract class Tracker(
                 continue
             }
             val retryWaitMs = response.use { r ->
-                val body = r.body.string()
+                val body = r.body.boundedText()
                 when {
                     r.isSuccessful -> return body
                     allowNotFound && r.code == 404 -> return null

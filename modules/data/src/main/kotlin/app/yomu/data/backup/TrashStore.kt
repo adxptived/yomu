@@ -52,12 +52,16 @@ data class TrashItem(
  * Persistent recycle bin (`filesDir/trash/items.json`) for deleted books (metadata + progress when the file still exists),
  * highlights, notes, and bookmarks. Keeps up to 60 items for 30 days with automatic pruning.
  */
-class TrashStore(context: Context) {
+class TrashStore internal constructor(context: Context, dispatcher: kotlinx.coroutines.CoroutineDispatcher) {
+    constructor(context: Context) : this(context, kotlinx.coroutines.Dispatchers.IO)
+
+    private var clearedDuringLoad = false
+    private val removedDuringLoad = mutableSetOf<String>()
     private val file = File(context.filesDir, "trash/items.json")
     private val lock = Any()
     private val inFlightRestores = HashSet<String>()
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    private val ioDispatcher = kotlinx.coroutines.Dispatchers.IO.limitedParallelism(1)
+    private val ioDispatcher = dispatcher.limitedParallelism(1)
     private val ioScope = kotlinx.coroutines.CoroutineScope(
         kotlinx.coroutines.SupervisorJob() + ioDispatcher + app.yomu.core.common.AntiCrash.backgroundHandler,
     )
@@ -69,18 +73,16 @@ class TrashStore(context: Context) {
     init {
         ioScope.launch {
             val loaded = readFromDisk()
-            var needsFlush = false
-            synchronized(lock) {
-                loadedFromDisk = true
+            val needsFlush = synchronized(lock) {
                 val existing = _items.value
-                if (existing.isEmpty()) {
-                    if (loaded.isNotEmpty()) _items.value = loaded
-                } else if (loaded.isNotEmpty()) {
-                    val existingIds = existing.mapTo(HashSet()) { it.id }
-                    val merged = (existing + loaded.filterNot { it.id in existingIds }).take(MAX_ITEMS)
-                    _items.value = merged
-                    needsFlush = true
+                val changed = existing.isNotEmpty() || clearedDuringLoad || removedDuringLoad.isNotEmpty()
+                if (!clearedDuringLoad) {
+                    val seen = existing.mapTo(removedDuringLoad) { it.id }
+                    _items.value = (existing + loaded.filterNot { it.id in seen }).take(MAX_ITEMS)
                 }
+                removedDuringLoad.clear()
+                loadedFromDisk = true
+                changed
             }
             if (needsFlush) scheduleSave()
         }
@@ -274,6 +276,7 @@ class TrashStore(context: Context) {
 
     fun remove(id: String) {
         synchronized(lock) {
+            if (!loadedFromDisk) removedDuringLoad.add(id)
             _items.value = _items.value.filterNot { it.id == id }
         }
         scheduleSave()
@@ -281,6 +284,7 @@ class TrashStore(context: Context) {
 
     fun clear() {
         synchronized(lock) {
+            if (!loadedFromDisk) clearedDuringLoad = true
             _items.value = emptyList()
         }
         scheduleSave()
@@ -311,12 +315,8 @@ class TrashStore(context: Context) {
             savePending.set(false)
             val snapshot = synchronized(lock) { _items.value }
             runCatching {
-                file.parentFile?.mkdirs()
-                val tmp = File(file.parentFile, "items.json.tmp")
-                tmp.writeText(DataJson.encodeToString(ListSerializer(TrashItem.serializer()), snapshot))
-                if (!tmp.renameTo(file)) {
-                    tmp.copyTo(file, overwrite = true)
-                    tmp.delete()
+                app.yomu.data.importing.publishFile(file) { tmp ->
+                    tmp.writeText(DataJson.encodeToString(ListSerializer(TrashItem.serializer()), snapshot))
                 }
             }
         }

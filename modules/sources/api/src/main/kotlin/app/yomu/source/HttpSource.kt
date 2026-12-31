@@ -101,7 +101,7 @@ abstract class HttpSource : CatalogSource {
     protected suspend fun getText(url: String, headers: Headers = this.headers): String =
         client.newCall(Request.Builder().url(url).headers(headers).build()).awaitUse { r ->
             checkSuccess(url, r)
-            r.body.string()
+            r.body.boundedText()
         }
 
     /**
@@ -112,7 +112,7 @@ abstract class HttpSource : CatalogSource {
         client.newCall(Request.Builder().url(url).headers(headers).build()).awaitUse { r ->
             checkSuccess(url, r)
             val type = r.header("Content-Type").orEmpty()
-            val body = r.body.string()
+            val body = r.body.boundedText()
             if (type.contains("html", ignoreCase = true) || body.trimStart().startsWith("<")) {
                 throw WebViewRequiredException(r.request.url.toString())
             }

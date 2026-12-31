@@ -61,15 +61,19 @@ internal suspend fun TabsState.prepareActivityWhenIdle(shown: List<TopLevel>, qu
     }
 }
 
-/** Start local reads first. Only Activity also prepares its layout on a quiet first visit to Library. */
+internal suspend fun TabsState.prepareSettingsWhenIdle(shown: List<TopLevel>, quietWindow: suspend () -> Boolean) {
+    if (canPrepareSettings(shown) && quietWindow() && canPrepareSettings(shown)) prepare(TopLevel.SETTINGS)
+}
+
+/** Stagger the first layouts so neither competes with launch or a running transition. */
 @Composable
-internal fun PrepareHomeTabs(tabs: TabsState, shown: List<TopLevel>) {
+internal fun PrepareHomeTabs(tabs: TabsState, shown: List<TopLevel>, compact: Boolean) {
     if (LocalHomeEntering.current) return
     val stores = viewModel { TabStores() }
     val owner = LocalLifecycleOwner.current
     val view = LocalView.current
     val prepared = remember(tabs, shown) { mutableStateListOf<TopLevel>() }
-    LaunchedEffect(tabs, shown, owner, view) {
+    LaunchedEffect(tabs, shown, owner, view, compact) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             for (tab in preparationOrder(shown, tabs.composed)) {
                 if (tab in prepared) continue
@@ -77,11 +81,17 @@ internal fun PrepareHomeTabs(tabs: TabsState, shown: List<TopLevel>) {
                 if (tab !in tabs.composed) prepared.add(tab)
             }
             // A queue idle between animation frames is not enough. Wait for scrolling and the launch reveal to stop.
-            tabs.prepareActivityWhenIdle(shown) {
+            suspend fun quietWindow(): Boolean {
                 val lastDraw = view.drawingTime
                 delay(450)
                 nextIdleFrame()
-                view.hasWindowFocus() && view.drawingTime == lastDraw
+                return view.hasWindowFocus() && view.drawingTime == lastDraw
+            }
+            tabs.prepareActivityWhenIdle(shown, ::quietWindow)
+            if (compact && view.context.getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice == false) {
+                // Let a just-prepared Activity finish its first measure before sampling drawingTime.
+                nextIdleFrame()
+                tabs.prepareSettingsWhenIdle(shown, ::quietWindow)
             }
         }
     }

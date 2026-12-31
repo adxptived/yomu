@@ -1,5 +1,6 @@
 package app.yomu.data.book
 
+import app.yomu.data.importing.publishFile
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Entities
@@ -70,7 +71,7 @@ class EpubBuilder(var meta: EpubMeta) {
     data class Chapter(val title: String, val href: String, val xhtml: String, val level: Int)
     /** A contents entry; [anchor] points inside a chapter (a heading of one continuous document). */
     data class TocEntry(val title: String, val href: String, val anchor: String? = null, val level: Int = 0)
-    data class Resource(val href: String, val mediaType: String, val bytes: ByteArray)
+    data class Resource(val href: String, val mediaType: String, val bytes: ByteArray, val file: File? = null)
 
     val chapters = mutableListOf<Chapter>()
     /** An explicit table of contents; empty means "one entry per chapter". */
@@ -96,11 +97,18 @@ class EpubBuilder(var meta: EpubMeta) {
         chapters += Chapter(title, href, xhtml, level)
     }
 
-    fun addResource(name: String, mediaType: String, bytes: ByteArray): String {
+    fun addResource(name: String, mediaType: String, bytes: ByteArray): String =
+        registerResource(name, mediaType, bytes, null)
+
+    /** The caller keeps this file available until write finishes. */
+    fun addFileResource(name: String, mediaType: String, file: File): String =
+        registerResource(name, mediaType, ByteArray(0), file)
+
+    private fun registerResource(name: String, mediaType: String, bytes: ByteArray, file: File?): String {
         val folder = if (mediaType.startsWith("image/")) "images" else if (mediaType.contains("font")) "fonts" else "misc"
         var href = "$folder/" + name.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"), "_")
         if (resources.any { it.href == href }) href = "$folder/${resources.size}_" + href.substringAfterLast('/')
-        resources += Resource(href, mediaType, bytes)
+        resources += Resource(href, mediaType, bytes, file)
         return href
     }
 
@@ -113,7 +121,13 @@ class EpubBuilder(var meta: EpubMeta) {
             zip.text("OEBPS/styles.css", css)
             chapters.forEach { zip.text("OEBPS/${it.href}", it.xhtml) }
             resources.forEach { res ->
-                if (res.mediaType in PRECOMPRESSED_MIME_TYPES) zip.stored("OEBPS/${res.href}", res.bytes)
+                if (res.file != null) {
+                    zip.setLevel(Deflater.NO_COMPRESSION)
+                    zip.putNextEntry(ZipEntry("OEBPS/${res.href}"))
+                    res.file.inputStream().use { it.copyTo(zip, 64 * 1024) }
+                    zip.closeEntry()
+                    zip.setLevel(compressionLevel)
+                } else if (res.mediaType in PRECOMPRESSED_MIME_TYPES) zip.stored("OEBPS/${res.href}", res.bytes)
                 else zip.bytes("OEBPS/${res.href}", res.bytes)
             }
             zip.text("OEBPS/nav.xhtml", nav())
@@ -123,11 +137,9 @@ class EpubBuilder(var meta: EpubMeta) {
     }
 
     fun writeTo(file: File, compressionLevel: Int = Deflater.DEFAULT_COMPRESSION) {
-        file.parentFile?.mkdirs()
-        val tmp = File(file.parentFile, file.name + ".tmp")
-        tmp.outputStream().buffered().use { write(it, compressionLevel) }
-        if (file.exists()) file.delete()
-        tmp.renameTo(file)
+        publishFile(file) { tmp ->
+            tmp.outputStream().buffered().use { write(it, compressionLevel) }
+        }
     }
 
     private fun opf(id: String): String = buildString {
@@ -272,20 +284,19 @@ class EpubBuilder(var meta: EpubMeta) {
 
         /** Re-packs an extracted EPUB directory (editor working copy) into [out]; mimetype is stored first. */
         fun zipDirectory(dir: File, out: File) {
-            out.parentFile?.mkdirs()
-            val tmp = File(out.parentFile, out.name + ".tmp")
-            ZipOutputStream(tmp.outputStream().buffered()).use { zip ->
-                writeMimetype(zip)
-                dir.walkTopDown().filter { it.isFile }.forEach { f ->
-                    val name = f.relativeTo(dir).path.replace('\\', '/')
-                    if (name == "mimetype") return@forEach
-                    zip.putNextEntry(ZipEntry(name))
-                    f.inputStream().use { it.copyTo(zip) }
-                    zip.closeEntry()
+            require(dir.isDirectory) { "Missing EPUB working directory" }
+            publishFile(out) { tmp ->
+                ZipOutputStream(tmp.outputStream().buffered()).use { zip ->
+                    writeMimetype(zip)
+                    dir.walkTopDown().filter { it.isFile && it.absoluteFile != tmp && it.absoluteFile != out.absoluteFile }.forEach { f ->
+                        val name = f.relativeTo(dir).path.replace('\\', '/')
+                        if (name == "mimetype") return@forEach
+                        zip.putNextEntry(ZipEntry(name))
+                        f.inputStream().use { it.copyTo(zip) }
+                        zip.closeEntry()
+                    }
                 }
             }
-            if (out.exists()) out.delete()
-            tmp.renameTo(out)
         }
     }
 }

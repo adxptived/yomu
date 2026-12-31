@@ -421,6 +421,16 @@ private fun HeroSlideCard(
                             .take(2)
                     }
 
+                    val metaLine = remember(slide, context, slideGenres) {
+                        buildList {
+                            slide.enrichment?.year?.let { add(it.toString()) }
+                            slide.item.author?.takeIf { it.isNotBlank() }?.let(::add)
+                            if (slideGenres.isEmpty() && isEmpty()) {
+                                add(contentLabel(context, slide.source.content))
+                            }
+                        }.joinToString(" · ")
+                    }
+
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
                             text = slide.item.title,
@@ -431,15 +441,6 @@ private fun HeroSlideCard(
                             overflow = TextOverflow.Ellipsis,
                         )
 
-                        val metaLine = remember(slide, context, slideGenres) {
-                            buildList {
-                                slide.enrichment?.year?.let { add(it.toString()) }
-                                slide.item.author?.takeIf { it.isNotBlank() }?.let(::add)
-                                if (slideGenres.isEmpty() && isEmpty()) {
-                                    add(contentLabel(context, slide.source.content))
-                                }
-                            }.joinToString(" · ")
-                        }
                         if (metaLine.isNotEmpty()) {
                             Text(
                                 text = metaLine,
@@ -481,7 +482,7 @@ private fun HeroSlideCard(
                                 labels = slideGenres,
                                 onTagClick = onGenreClick,
                             )
-                        } else if (cleanDesc.isEmpty()) {
+                        } else if (cleanDesc.isEmpty() && metaLine != contentLabel(context, slide.source.content)) {
                             HeroGenrePillsRow(
                                 labels = listOf(contentLabel(context, slide.source.content)),
                                 onTagClick = null,

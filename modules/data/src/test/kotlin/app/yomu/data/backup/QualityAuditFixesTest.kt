@@ -59,6 +59,51 @@ class QualityAuditFixesTest {
     }
 
     @Test
+    fun localSourceListsFilesAndDiscardsOversizedMetadata() = runBlocking {
+        val dir = File(context.cacheDir, "local-test").apply { mkdirs() }
+        val title = File(dir, "Title").apply { mkdirs() }
+        val chapter = File(title, "ch1").apply { mkdirs() }
+        File(chapter, "01.png").writeText("page")
+        val details = File(title, "details.json")
+        val source = app.yomu.sources.local.LocalSource(context)
+        source.configure(mapOf("folder" to dir.toURI().toASCIIString()))
+        val item = source.getPopular(1).items.single()
+        assertEquals("Title", item.title)
+        assertEquals(1, source.getPages(source.getChapters(item).single()).size)
+        details.writeText("""{"title":"Override"}""")
+        assertEquals("Override", source.getDetails(item).title)
+        details.appendText(" ".repeat(1024 * 1024))
+        assertEquals("Title", source.getDetails(item).title)
+    }
+
+    @Test
+    fun trashWritesEarlyAddAndHonorsEarlyClearAndRemove() {
+        val queue = java.util.ArrayDeque<Runnable>()
+        val dispatcher = object : kotlinx.coroutines.CoroutineDispatcher() {
+            override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) {
+                queue.add(block)
+            }
+        }
+        fun drain() { while (queue.isNotEmpty()) queue.removeFirst().run() }
+        val first = TrashStore(context, dispatcher)
+        first.recordBook(testBook("First", "file:///first", 1L), null)
+        drain()
+        val second = TrashStore(context, dispatcher)
+        drain()
+        assertEquals("First", second.items.value.single().title)
+        val third = TrashStore(context, dispatcher)
+        third.remove(second.items.value.single().id)
+        third.recordBook(testBook("Second", "file:///second", 2L).copy(id = 2), null)
+        drain()
+        assertEquals("Second", third.items.value.single().title)
+        TrashStore(context, dispatcher).clear()
+        drain()
+        val last = TrashStore(context, dispatcher)
+        drain()
+        assertTrue(last.items.value.isEmpty())
+    }
+
+    @Test
     fun a1_autoBackupUsesDistinctNamingScheme() {
         val manual = backup.suggestedName()
         val auto = backup.autoSuggestedName()

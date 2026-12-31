@@ -4,6 +4,7 @@ import app.yomu.source.WebViewRequiredException
 import com.whl.quickjs.android.QuickJSLoader
 import com.whl.quickjs.wrapper.JSCallFunction
 import com.whl.quickjs.wrapper.QuickJSContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -20,7 +21,7 @@ import java.util.concurrent.atomic.AtomicReference
 /**
  * Native QuickJS adapter backed by `quickjs-android-wrapper` (`JS_ExecutePendingJob` enabled).
  * Loads native JNI lazily on execution/validation (so JVM unit tests never load native libs),
- * runs on [LnJsHost]'s single thread with memory/stack bounds, isolated capabilities
+ * runs on a worker managed by [LnJsHost] with memory/stack bounds, isolated capabilities
  * ([LnHttpBridge], [LnDomBridge], optional [LnPageRenderer]), bundled MIT/BSD/ISC libraries
  * (`lnreader-libs.js`), CommonJS exports, 3-namespace storage, and ES6 async Promises.
  */
@@ -125,6 +126,8 @@ class QuickJsLnEvaluator(
                     decodeCharset(text, charsetName)
                 },
             )
+            val caller = kotlinx.coroutines.currentCoroutineContext()
+            var storageFailure: Exception? = null
             if (onStorageMutate != null) {
                 global.setProperty(
                     "__nativeStorageOp",
@@ -135,21 +138,36 @@ class QuickJsLnEvaluator(
                             val ns = obj["ns"]?.jsonPrimitive?.contentOrNull.orEmpty()
                             val op = obj["op"]?.jsonPrimitive?.contentOrNull.orEmpty()
                             val key = obj["key"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                            onStorageMutate(ns, op, key, obj["value"])
-                        }
+                            caller.ensureActive()
+                            if (storageFailure == null) onStorageMutate(ns, op, key, obj["value"])
+                        }.onFailure { storageFailure = it as? Exception ?: throw it }
                         "ok"
                     },
                 )
             }
 
-            val libs = libsScriptProvider()
-            if (libs.isNotBlank()) ctx.evaluate(libs, "lnreader-libs.js")
+            var libsLoaded = false
+            global.setProperty(
+                "__nativeLoadLibs",
+                JSCallFunction {
+                    if (!libsLoaded) {
+                        libsLoaded = true
+                        val libs = libsScriptProvider()
+                        if (libs.isNotBlank()) ctx.evaluate(libs, "lnreader-libs.js")
+                    }
+                    "ok"
+                },
+            )
             val host = hostScriptProvider()
             if (host.isNotBlank()) ctx.evaluate(host, "lnreader-host.js")
+            ctx.evaluate(
+                "if (typeof __yomu_initStorage === 'function') __yomu_initStorage(${JsonPrimitive(encodedSettings)}, ${JsonPrimitive(encodedState)}, ${JsonPrimitive(encodedWeb)});",
+                "storage.js",
+            )
             ctx.evaluate(script, "plugin.js")
 
             ctx.evaluate(
-                "__yomu_invoke(${JsonPrimitive(call)}, ${JsonPrimitive(encodedArgs)}, ${JsonPrimitive(encodedSettings)}, ${JsonPrimitive(encodedState)}, ${JsonPrimitive(encodedWeb)});",
+                "__yomu_invoke(${JsonPrimitive(call)}, ${JsonPrimitive(encodedArgs)});",
                 "invoke.js",
             )
             var ticks = 0
@@ -160,7 +178,29 @@ class QuickJsLnEvaluator(
                 }
             }
             deferredWebViewException.get()?.let { throw it }
+            storageFailure?.let { throw it }
+            val jsErrorMeta = global.getProperty("__yomu_error_meta") as? String
             val jsError = global.getProperty("__yomu_error") as? String
+            if (!jsErrorMeta.isNullOrBlank()) {
+                val meta = runCatching { json.parseToJsonElement(jsErrorMeta) as? JsonObject }.getOrNull()
+                if (meta != null) {
+                    val code = meta["code"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val status = meta["status"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+                    val url = meta["url"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val message = meta["message"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    if (code.equals("CLOUDFLARE", ignoreCase = true) ||
+                        ((status == 403 || status == 503) && message.contains("cloudflare", ignoreCase = true))
+                    ) {
+                        throw WebViewRequiredException(url.ifBlank { "https://localhost/" })
+                    }
+                    if (status >= 400) {
+                        throw app.yomu.source.HttpStatusException(status, url)
+                    }
+                    if (message.isNotBlank()) {
+                        throw app.yomu.source.SourceException(message)
+                    }
+                }
+            }
             if (!jsError.isNullOrBlank()) error(jsError)
             (global.getProperty("__yomu_result") as? String) ?: "null"
         }

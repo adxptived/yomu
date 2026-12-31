@@ -86,19 +86,26 @@ class BookHtmlTest {
     }
 
     @Test
-    fun `books above 30 chapters bypass whole-book build so WebView layout stays fast`() = runBlocking {
-        val small = FakeDoc((0 until 10).map { "ch$it.xhtml" to "<html><body><p>Small $it</p></body></html>" })
-        val medium = FakeDoc((0 until 50).map { "ch$it.xhtml" to "<html><body><p>Medium $it</p></body></html>" })
-        val large = FakeDoc((0 until 120).map { "ch$it.xhtml" to "<html><body><p>Large $it</p></body></html>" })
-
-        assertTrue(BookHtml.shouldBuildSynchronously(small))
-        assertTrue(BookHtml.isEligible(small))
-        assertFalse(BookHtml.shouldBuildSynchronously(medium))
-        assertFalse(BookHtml.isEligible(medium))
-        assertEquals(null, BookHtml.build(medium))
+    fun `whole book synchronous and background builds have separate chapter budgets`() = runBlocking {
+        fun doc(count: Int) = FakeDoc(List(count) { "ch$it.xhtml" to "<html><body><p>Text $it</p></body></html>" })
+        assertTrue(BookHtml.shouldBuildSynchronously(doc(30)))
+        for (count in listOf(31, 50, 80)) {
+            val medium = doc(count)
+            assertFalse(BookHtml.shouldBuildSynchronously(medium))
+            assertTrue(BookHtml.isEligible(medium))
+            assertTrue(BookHtml.build(medium) != null)
+        }
+        val large = doc(81)
         assertFalse(BookHtml.shouldBuildSynchronously(large))
         assertFalse(BookHtml.isEligible(large))
         assertEquals(null, BookHtml.build(large))
+    }
+
+    @Test
+    fun `whole book limit includes encoded multibyte characters`() = runBlocking {
+        val body = "<p>" + "\u4E66".repeat(180_000) + "</p>"
+        val doc = FakeDoc(listOf("one.xhtml" to body, "two.xhtml" to body))
+        assertEquals(null, BookHtml.build(doc))
     }
 
     private class FakeDoc(

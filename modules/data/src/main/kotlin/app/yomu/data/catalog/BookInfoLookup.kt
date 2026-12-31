@@ -1,5 +1,6 @@
 package app.yomu.data.catalog
 
+import app.yomu.source.boundedText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -103,7 +104,7 @@ class BookInfoLookup(
                     val records = json.decodeFromString(ListSerializer(DiskCacheRecord.serializer()), file.readText())
                     val now = System.currentTimeMillis()
                     synchronized(cache) {
-                        for (r in records) {
+                        for (r in records.asReversed()) {
                             val ttl = if (r.info != null) HIT_CACHE_TTL_MS else MISS_CACHE_TTL_MS
                             if (now - r.atMs <= ttl && !cache.containsKey(r.key)) {
                                 cache[r.key] = CacheEntry(r.info, r.atMs)
@@ -119,17 +120,25 @@ class BookInfoLookup(
     private fun persistCacheAsync() {
         val file = cacheFile ?: return
         dedupScope.launch {
-            val snapshot = synchronized(cache) {
-                cache.entries.map { (k, v) -> DiskCacheRecord(k, v.info, v.atMs) }
-            }
             synchronized(diskWriteLock) {
+                val snapshot = synchronized(cache) {
+                    cache.entries.map { (k, v) -> DiskCacheRecord(k, v.info, v.atMs) }
+                }
                 runCatching {
-                    file.parentFile?.mkdirs()
-                    val tmp = File(file.parentFile, "${file.name}.tmp")
-                    tmp.writeText(json.encodeToString(ListSerializer(DiskCacheRecord.serializer()), snapshot))
-                    if (!tmp.renameTo(file)) {
-                        tmp.copyTo(file, overwrite = true)
-                        tmp.delete()
+                    val records = snapshot.asReversed().asSequence().map { json.encodeToString(DiskCacheRecord.serializer(), it).encodeToByteArray() }
+                    app.yomu.data.importing.publishFile(file) { tmp ->
+                        tmp.outputStream().buffered().use { out ->
+                            out.write('['.code)
+                            var used = 2L
+                            for (record in records) {
+                                val separator = if (used > 2) 1 else 0
+                                if (used + separator + record.size > MAX_DISK_CACHE_BYTES) continue
+                                if (separator != 0) out.write(','.code)
+                                out.write(record)
+                                used += separator + record.size
+                            }
+                            out.write(']'.code)
+                        }
                     }
                 }
             }
@@ -184,10 +193,13 @@ class BookInfoLookup(
                         } else {
                             null
                         }
-                    synchronized(cache) {
-                        cache[key] = CacheEntry(found, System.currentTimeMillis())
+                    val current = synchronized(cache) {
+                        if (inFlight[key] !== deferred) false else {
+                            cache[key] = CacheEntry(found, System.currentTimeMillis())
+                            true
+                        }
                     }
-                    persistCacheAsync()
+                    if (current) persistCacheAsync()
                     deferred.complete(found)
                 } catch (t: Throwable) {
                     deferred.completeExceptionally(t)
@@ -288,7 +300,7 @@ class BookInfoLookup(
                         if (!r.isSuccessful) {
                             cont.resume(null)
                         } else {
-                            val body = runCatching { r.body.string() }.getOrNull()
+                            val body = runCatching { r.body.boundedText() }.getOrNull()
                             cont.resume(body)
                         }
                     }

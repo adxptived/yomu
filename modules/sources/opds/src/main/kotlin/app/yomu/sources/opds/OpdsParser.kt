@@ -47,16 +47,18 @@ object OpdsParser {
         return runCatching { URI(base).resolve(href.replace(" ", "%20")).toString() }.getOrDefault(href)
     }
 
+    private fun Element.localTag(): String = tagName().substringAfter(':')
+
     fun parseAtom(xml: String, baseUrl: String): OpdsFeed {
         val doc = Jsoup.parse(xml, baseUrl, Parser.xmlParser())
-        val feed = doc.children().firstOrNull { it.tagName().substringAfter(':') == "feed" }
+        val feed = doc.children().firstOrNull { it.localTag() == "feed" }
             ?: throw SerializationException("Expected an OPDS Atom feed")
-        val feedLinks = feed.children().filter { it.tagName() == "link" }
+        val feedLinks = feed.children().filter { it.localTag() == "link" }
         fun feedLink(predicate: (Element) -> Boolean) = feedLinks.firstOrNull(predicate)?.attr("href")?.let { resolve(baseUrl, it) }
         val search = feedLinks.firstOrNull { it.attr("rel") == "search" }
-        val items = feed.children().filter { it.tagName() == "entry" }.mapNotNull { parseEntry(it, baseUrl) }
+        val items = feed.children().filter { it.localTag() == "entry" }.mapNotNull { parseEntry(it, baseUrl) }
         return OpdsFeed(
-            title = feed.children().firstOrNull { it.tagName() == "title" }?.text().orEmpty(),
+            title = feed.children().firstOrNull { it.localTag() == "title" }?.text().orEmpty(),
             items = items,
             nextUrl = feedLink { it.attr("rel") == "next" },
             searchUrl = search?.attr("href")?.let { resolve(baseUrl, it) },
@@ -67,9 +69,9 @@ object OpdsParser {
     }
 
     private fun parseEntry(e: Element, base: String): SItem? {
-        val title = e.children().firstOrNull { it.tagName() == "title" }?.text()?.trim().orEmpty()
+        val title = e.children().firstOrNull { it.localTag() == "title" }?.text()?.trim().orEmpty()
         if (title.isEmpty()) return null
-        val links = e.children().filter { it.tagName() == "link" }
+        val links = e.children().filter { it.localTag() == "link" }
         val acquisitions = links.filter { it.attr("rel").startsWith(ACQ) && !it.attr("rel").contains("borrow") && !it.attr("rel").contains("buy") }
             .mapNotNull { l ->
                 resolve(base, l.attr("href"))?.let {
@@ -79,15 +81,15 @@ object OpdsParser {
         val image = links.firstOrNull { it.attr("rel") == "http://opds-spec.org/image/thumbnail" || it.attr("rel") == "x-stanza-cover-image-thumbnail" }
             ?: links.firstOrNull { it.attr("rel").startsWith("http://opds-spec.org/image") || it.attr("rel") == "x-stanza-cover-image" }
         val nav = links.firstOrNull { it.attr("type").contains("profile=opds-catalog") || (it.attr("type").contains("atom+xml") && it.attr("rel") != "alternate") }
-        val authors = e.children().filter { it.tagName() == "author" }.mapNotNull { a -> a.children().firstOrNull { it.tagName() == "name" }?.text() }
-        val summary = e.children().firstOrNull { it.tagName() == "summary" || it.tagName() == "content" }?.let { c ->
+        val authors = e.children().filter { it.localTag() == "author" }.mapNotNull { a -> a.children().firstOrNull { it.localTag() == "name" }?.text() }
+        val summary = e.children().firstOrNull { it.localTag() == "summary" || it.localTag() == "content" }?.let { c ->
             if (c.attr("type") == "html") Jsoup.parse(Parser.unescapeEntities(c.text(), false)).text() else c.text()
         }
-        val lang = e.children().firstOrNull { it.tagName() == "dc:language" || it.tagName() == "dcterms:language" }?.text()
-        val genres = e.children().filter { it.tagName() == "category" }.map { it.attr("label").ifBlank { it.attr("term") } }.filter { it.isNotBlank() }
+        val lang = e.children().firstOrNull { it.tagName() == "dc:language" || it.tagName() == "dcterms:language" || it.localTag() == "language" }?.text()
+        val genres = e.children().filter { it.localTag() == "category" }.map { it.attr("label").ifBlank { it.attr("term") } }.filter { it.isNotBlank() }
         val isNav = acquisitions.isEmpty() && nav != null
         val url = if (isNav) resolve(base, nav.attr("href")) else (links.firstOrNull { it.attr("rel") == "alternate" }?.attr("href")?.let { resolve(base, it) }
-            ?: e.children().firstOrNull { it.tagName() == "id" }?.text() ?: title)
+            ?: e.children().firstOrNull { it.localTag() == "id" }?.text() ?: title)
         return SItem(
             url = url ?: return null,
             title = title,
@@ -113,8 +115,17 @@ object OpdsParser {
 
     fun fillTemplate(template: String, query: String): String {
         val q = java.net.URLEncoder.encode(query, "UTF-8")
-        return template.replace("{searchTerms}", q).replace("{?query}", "?query=$q").replace("{query}", q)
-            .replace(Regex("\\{[^}]*\\?}"), "").replace(Regex("\\{\\?[^}]*}"), "")
+        return template
+            .replace("{searchTerms}", q)
+            .replace("{searchTerms?}", q)
+            .replace("{query}", q)
+            .replace("{query?}", q)
+            .replace(Regex("\\{\\?([^}]*)}")) { m ->
+                val vars = m.groupValues[1].split(',').map { it.trim() }
+                val queryVar = vars.firstOrNull { it == "query" || it == "q" || it == "searchTerms" }
+                if (queryVar != null) "?$queryVar=$q" else ""
+            }
+            .replace(Regex("\\{[^}]*\\?}"), "")
     }
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
@@ -168,16 +179,18 @@ object OpdsParser {
             is JsonPrimitive -> t.contentOrNull
             is JsonObject -> t.values.firstOrNull()?.jsonPrimitive?.contentOrNull
             else -> null
-        } ?: return null
+        }?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         val links = p["links"]?.jsonArray.orEmpty().map { it.jsonObject }
         val acq = links.filter { l -> relOf(l).any { it.startsWith(ACQ) } }.mapNotNull { l ->
             val href = l["href"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-            SBookLink(resolve(base, href)!!, l["type"]?.jsonPrimitive?.contentOrNull ?: "application/octet-stream")
+            val resolved = resolve(base, href) ?: return@mapNotNull null
+            SBookLink(resolved, l["type"]?.jsonPrimitive?.contentOrNull ?: "application/octet-stream")
         }
         val image = p["images"]?.jsonArray?.firstOrNull()?.jsonObject?.get("href")?.jsonPrimitive?.contentOrNull
         val self = links.firstOrNull { l -> relOf(l).contains("self") }?.get("href")?.jsonPrimitive?.contentOrNull
+        val url = resolve(base, self ?: meta["identifier"]?.jsonPrimitive?.contentOrNull ?: title) ?: return null
         return SItem(
-            url = resolve(base, self ?: meta["identifier"]?.jsonPrimitive?.contentOrNull ?: title)!!,
+            url = url,
             title = title,
             author = names(meta["author"]).joinToString(", ").ifBlank { null },
             description = meta["description"]?.jsonPrimitive?.contentOrNull?.let { Jsoup.parse(it).text() },

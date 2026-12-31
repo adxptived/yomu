@@ -1,5 +1,6 @@
 package app.yomu.data.dictionary
 
+import app.yomu.source.boundedText
 import android.content.Context
 import android.net.Uri
 import androidx.room.withTransaction
@@ -392,7 +393,7 @@ class DictionaryRepository(
         val response = client().newCall(Request.Builder().url(url).build()).await()
         response.use { r ->
             if (!r.isSuccessful) return null
-            val root = json.parseToJsonElement(r.body.string()) as? JsonArray ?: return null
+            val root = json.parseToJsonElement(r.body.boundedText()) as? JsonArray ?: return null
             val entries = root.flatMap { el ->
                 val o = el.jsonObject
                 val head = o["word"]?.jsonPrimitive?.contentOrNull ?: word
@@ -420,7 +421,7 @@ class DictionaryRepository(
         val response = client().newCall(Request.Builder().url(url).header("Accept", "application/json").build()).await()
         response.use { r ->
             if (!r.isSuccessful) return null
-            val root = json.parseToJsonElement(r.body.string()).jsonObject
+            val root = json.parseToJsonElement(r.body.boundedText()).jsonObject
             val list = (root[lang] ?: root.values.firstOrNull()) as? JsonArray ?: return null
             val entries = list.map { el ->
                 val o = el.jsonObject

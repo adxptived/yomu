@@ -13,6 +13,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /** A note that has not been saved yet: what was typed, where, and when. */
 data class NoteDraft(
@@ -36,7 +38,7 @@ class NoteDrafts(private val file: File) {
 
     fun draft(key: String): NoteDraft? = read().firstOrNull { it.key == key }
 
-    fun put(key: String, bookId: Long, chapter: Int, offset: Int, text: String) {
+    fun put(key: String, bookId: Long, chapter: Int, offset: Int, text: String): Unit = synchronized(lock) {
         if (text.isBlank()) {
             remove(key)
             return
@@ -46,7 +48,7 @@ class NoteDrafts(private val file: File) {
         write(now.takeLast(MAX_DRAFTS))
     }
 
-    fun remove(key: String) {
+    fun remove(key: String): Unit = synchronized(lock) {
         val list = read()
         if (list.none { it.key == key }) return
         write(list.filterNot { it.key == key })
@@ -54,7 +56,7 @@ class NoteDrafts(private val file: File) {
 
     fun forBook(bookId: Long): List<NoteDraft> = read().filter { it.bookId == bookId }
 
-    private fun read(): List<NoteDraft> = synchronized(this) {
+    private fun read(): List<NoteDraft> = synchronized(lock) {
         if (!file.exists()) return emptyList()
         runCatching {
             val cutoff = System.currentTimeMillis() - MAX_AGE_MS
@@ -75,7 +77,7 @@ class NoteDrafts(private val file: File) {
         }.getOrDefault(emptyList())
     }
 
-    private fun write(list: List<NoteDraft>) = synchronized(this) {
+    private fun write(list: List<NoteDraft>) {
         val arr: List<JsonElement> = list.map {
             buildJsonObject {
                 put("key", it.key)
@@ -87,13 +89,21 @@ class NoteDrafts(private val file: File) {
             }
         }
         runCatching {
-            file.parentFile?.mkdirs()
-            file.writeText(JsonArray(arr).toString())
+            val parent = requireNotNull(file.absoluteFile.parentFile)
+            parent.mkdirs()
+            val tmp = File.createTempFile("drafts-", ".tmp", parent)
+            try {
+                tmp.writeText(JsonArray(arr).toString())
+                Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } finally {
+                tmp.delete()
+            }
         }
-        Unit
     }
 
     private companion object {
+        // All dialogs and reader instances share the same file. Lock the whole read-modify-write.
+        val lock = Any()
         const val MAX_DRAFTS = 50
         const val MAX_AGE_MS = 30L * 24 * 60 * 60 * 1000
     }

@@ -56,10 +56,12 @@ class AudiobookshelfSource(
     override fun getFilterList(): FilterList {
         val libs = cachedLibraries
         if (libs.size <= 1) return FilterList()
+        val defaultIdx = defaultLibraryId?.let { id -> libs.indexOfFirst { it.id == id } }?.takeIf { it >= 0 } ?: 0
         return FilterList(
             Filter.Select(
                 name = "Library",
                 values = libs.map { it.name },
+                state = defaultIdx,
                 keys = libs.map { it.id },
             ),
         )

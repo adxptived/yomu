@@ -78,9 +78,10 @@ class GoogleBooksSource(private val api: String = "https://www.googleapis.com/bo
             orderBy?.let { append("&orderBy=").append(enc(it)) }
         }
         val root = fetchJson(api + params)
-        val items = parse(root["items"] as? JsonArray ?: JsonArray(emptyList()))
+        val rawItems = root["items"] as? JsonArray ?: JsonArray(emptyList())
+        val items = parse(rawItems)
         val total = root["totalItems"]?.jsonPrimitive?.intOrNull ?: 0
-        return ItemsPage(items, start + items.size < total && items.size == PAGE)
+        return ItemsPage(items, start + rawItems.size < total && rawItems.size == PAGE)
     }
 
     override fun getFilterList(): FilterList = FilterList(
@@ -102,11 +103,12 @@ class GoogleBooksSource(private val api: String = "https://www.googleapis.com/bo
 
     override suspend fun search(query: String, filters: FilterList, page: Int): ItemsPage {
         val genre = selectedGenre(filters)
+        val subjectExpr = genre?.let { if (' ' in it) "subject:\"$it\"" else "subject:$it" }
         val trimmed = query.trim()
         val effective = when {
-            trimmed.isNotEmpty() && genre != null -> "$trimmed subject:$genre"
+            trimmed.isNotEmpty() && subjectExpr != null -> "$trimmed $subjectExpr"
             trimmed.isNotEmpty() -> trimmed
-            genre != null -> "subject:$genre"
+            subjectExpr != null -> subjectExpr
             else -> ""
         }
         return list(effective, page)
@@ -122,7 +124,8 @@ class GoogleBooksSource(private val api: String = "https://www.googleapis.com/bo
             }.getOrNull()
             if (!cached.isNullOrEmpty()) return cached
         }
-        val id = book.url.substringAfter("?id=", "").substringBefore('&').takeIf { it.isNotBlank() } ?: return emptyList()
+        val rawId = book.url.substringAfter("?id=", "").substringBefore('&').takeIf { it.isNotBlank() } ?: return emptyList()
+        val id = runCatching { java.net.URLDecoder.decode(rawId, "UTF-8") }.getOrDefault(rawId)
         val root = fetchJson("$api/${enc(id)}")
         return links(root["accessInfo"] as? JsonObject)
     }

@@ -56,7 +56,7 @@ class MangaDexSource(
 
     private fun mangaUrl(page: Int) = "$apiUrl/manga".toHttpUrl().newBuilder()
         .addQueryParameter("limit", LIMIT.toString())
-        .addQueryParameter("offset", ((page - 1) * LIMIT).toString())
+        .addQueryParameter("offset", (((page - 1).coerceAtLeast(0)) * LIMIT).toString())
         .addQueryParameter("includes[]", "cover_art")
         .addQueryParameter("includes[]", "author")
         .addQueryParameter("includes[]", "artist")
@@ -82,7 +82,9 @@ class MangaDexSource(
         val includedTags = LinkedHashSet<String>()
         val excludedTags = LinkedHashSet<String>()
         for (f in filters.leaves()) when {
-            f is Filter.Sort && f.name == SORT -> f.state?.let { s -> b.addQueryParameter("order[${f.keys[s.index]}]", if (s.ascending) "asc" else "desc") }
+            f is Filter.Sort && f.name == SORT -> f.state?.let { s ->
+                f.selectedKey?.let { key -> b.addQueryParameter("order[$key]", if (s.ascending) "asc" else "desc") }
+            }
             f is Filter.CheckBox && f.key.startsWith("status:") && f.state -> b.addQueryParameter("status[]", f.key.removePrefix("status:"))
             f is Filter.CheckBox && f.key.startsWith("demo:") && f.state -> b.addQueryParameter("publicationDemographic[]", f.key.removePrefix("demo:"))
             f is Filter.Select && f.name == RATING -> ratings = when (f.state) {
@@ -90,8 +92,8 @@ class MangaDexSource(
                 2 -> listOf("safe", "suggestive", "erotica")
                 else -> ratings
             }
-            f is Filter.Text && f.name == YEAR && f.state.toIntOrNull() != null -> b.addQueryParameter("year", f.state)
-            f is Filter.Select && f.name == ORIGINAL && f.state > 0 -> b.addQueryParameter("originalLanguage[]", f.selectedKey)
+            f is Filter.Text && f.name == YEAR -> f.state.trim().toIntOrNull()?.let { b.addQueryParameter("year", it.toString()) }
+            f is Filter.Select && f.name == ORIGINAL && f.state > 0 && f.selectedKey.isNotEmpty() -> b.addQueryParameter("originalLanguage[]", f.selectedKey)
             f is Filter.TriState && f.state != Filter.TriState.IGNORE -> {
                 val uuid = f.key.removePrefix("tag:").takeIf { it != f.key && it.isNotBlank() }
                     ?: MANGADEX_GENRE_UUIDS[f.name]

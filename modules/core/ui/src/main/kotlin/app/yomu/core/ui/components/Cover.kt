@@ -50,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -344,13 +345,25 @@ fun CoverImage(
     }
     val revision = if (isRemote) CoverCache.revision else 0
     val headers = if (isRemote) CoverCache.headersRevision else 0
-    var blocked by remember(model, revision, headers) {
+    var blocked by remember(model) {
         mutableStateOf(remote != null && CoverCache.failures.blocked(remote))
     }
-    var loaded by remember(model, revision) { mutableStateOf(false) }
+    var loaded by remember(model) { mutableStateOf(false) }
+    var reloadKey by remember(model) { mutableIntStateOf(0) }
+    var lastRevision by remember(model) { mutableIntStateOf(revision) }
+    var lastHeaders by remember(model) { mutableIntStateOf(headers) }
+    if (isRemote && (revision != lastRevision || headers != lastHeaders)) {
+        lastRevision = revision
+        lastHeaders = headers
+        // Keep already-loaded artwork steady across pull-to-refresh; only retry failed or unloaded covers.
+        if (!loaded || blocked) {
+            blocked = remote != null && CoverCache.failures.blocked(remote)
+            reloadKey++
+        }
+    }
     // Allocate a layer only while new artwork replaces its placeholder. Scrolling back
     // to a decoded memory hit must never replay the fade.
-    var reveal by remember(model, revision) { mutableStateOf<Animatable<Float, AnimationVector1D>?>(null) }
+    var reveal by remember(model) { mutableStateOf<Animatable<Float, AnimationVector1D>?>(null) }
     val fade = reveal
     if (fade != null) {
         LaunchedEffect(fade, reduceMotion) {
@@ -420,7 +433,7 @@ fun CoverImage(
                 )
             }
             if (isRemote) {
-                key(revision, headers) { renderImage() }
+                key(reloadKey) { renderImage() }
             } else {
                 renderImage()
             }

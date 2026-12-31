@@ -1,5 +1,6 @@
 package app.yomu.data.backup
 
+import app.yomu.source.boundedText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -63,7 +64,7 @@ class GitHubSyncBackend(
             when {
                 r.code == 404 -> return null
                 !r.isSuccessful -> fail(r, "reading $name")
-                else -> json.parseToJsonElement(r.body.string()).jsonObject
+                else -> json.parseToJsonElement(r.body.boundedText()).jsonObject
             }
         }
         if (meta["type"]?.jsonPrimitive?.content != "file") throw IOException("$name in the repository is not a file")
@@ -211,7 +212,7 @@ class GitHubSyncBackend(
             when {
                 r.code == 404 -> throw IOException("Repository $repo was not found or the token has no access to it")
                 !r.isSuccessful -> fail(r, "connecting")
-                else -> json.parseToJsonElement(r.body.string()).jsonObject
+                else -> json.parseToJsonElement(r.body.boundedText()).jsonObject
             }
         }
         // Reading positions, notes, words and book files must never land in a public repository.
@@ -286,7 +287,7 @@ class GitHubSyncBackend(
                 val create = authorized(Request.Builder().url("$api/user/repos"), token).post(body.toString().toRequestBody(JSON)).build()
                 client.newCall(create).execute().use { r ->
                     when {
-                        r.isSuccessful -> return@withContext json.parseToJsonElement(r.body.string()).jsonObject["full_name"]?.jsonPrimitive?.content
+                        r.isSuccessful -> return@withContext json.parseToJsonElement(r.body.boundedText()).jsonObject["full_name"]?.jsonPrimitive?.content
                             ?: throw IOException("GitHub did not return the new repository")
                         r.code == 403 || r.code == 404 -> throw IOException(
                             "The GitHub token cannot create repositories: create a private repository on GitHub and enter it, or give the token the Administration permission",
@@ -297,7 +298,7 @@ class GitHubSyncBackend(
                 // 422: the name is taken, most likely by an earlier run. Use it if it belongs to this account.
                 val user = client.newCall(authorized(Request.Builder().url("$api/user"), token).get().build()).execute().use { r ->
                     if (!r.isSuccessful) fail(r, "reading the account")
-                    json.parseToJsonElement(r.body.string()).jsonObject["login"]?.jsonPrimitive?.content
+                    json.parseToJsonElement(r.body.boundedText()).jsonObject["login"]?.jsonPrimitive?.content
                         ?: throw IOException("GitHub did not return the account name")
                 }
                 val full = "$user/$repoName"

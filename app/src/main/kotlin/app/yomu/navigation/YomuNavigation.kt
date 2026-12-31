@@ -208,6 +208,20 @@ internal fun trailName(destination: NavDestination, arguments: Bundle?): String 
     return (listOf(name) + ids).joinToString(" ")
 }
 
+@Composable
+private fun ReportStartupDestination(onHome: Boolean, reader: Boolean, tabs: TabsState) {
+    val activity = androidx.activity.compose.LocalActivity.current as? androidx.activity.ComponentActivity ?: return
+    if (activity.fullyDrawnReporter.isFullyDrawnReported) return
+    app.yomu.core.ui.components.StartupFrame(
+        when {
+            reader -> "readerRoute"
+            !onHome -> "destination"
+            tabs.selected != TopLevel.LIBRARY -> "otherTab"
+            else -> null
+        },
+    )
+}
+
 /**
  * App shell: adaptive navigation (bottom bar / rail) for the top-level tabs and all other screens on top.
  * [tabs] are the tabs of the bar in the user's order; the first one is the screen the app opens with. Hidden tabs keep
@@ -222,14 +236,7 @@ fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolea
     val tabsState = rememberSaveable(saver = TabsState.Saver) { TabsState(shown.first()) }
     val onHome = entry?.destination?.hasRoute(HomeRoute::class) == true
     if (app.yomu.core.ui.components.LocalReportLibraryFrame.current && entry != null) {
-        app.yomu.core.ui.components.StartupFrame(
-            when {
-                entry?.destination?.hasRoute(ReaderRoute::class) == true -> "readerRoute"
-                !onHome -> "destination"
-                tabsState.selected != TopLevel.LIBRARY -> "otherTab"
-                else -> null
-            },
-        )
+        ReportStartupDestination(onHome, entry?.destination?.hasRoute(ReaderRoute::class) == true, tabsState)
     }
     // Reading, editing and metadata matching take the full work area. Other destinations retain tab navigation.
     val onMetadataMatch = entry?.destination?.hasRoute(MetadataMatchRoute::class) == true
@@ -299,8 +306,6 @@ fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolea
             AppUpdateBadgeState(version = version, onClick = appUpdates::openDetails)
         }
     }
-    val currentTab = tabsState.selected.tab
-    val hostUpdateDialog = !onHome || (currentTab != NavTab.SETTINGS && currentTab != NavTab.CATALOG)
     val tabLabels = shown.map { androidx.compose.ui.res.stringResource(it.tab.label) }
     val hasUpdate = update != null
     val items = remember(shown, tabLabels, hasUpdate) {
@@ -490,9 +495,8 @@ fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolea
                 modifier = Modifier.onSizeChanged { if (it.height > 0) indicatorHeight = with(density) { it.height.toDp() } },
             )
         }
-        if (hostUpdateDialog) {
-            updateDialog?.let { release -> UpdateDialog(release, appUpdates) }
-        }
+        // Retained tabs and both settings panes can be composed together. Only the shell owns this window.
+        updateDialog?.let { release -> UpdateDialog(release, appUpdates) }
         globalTranslateText?.let { textToTranslate ->
             val trVm: TranslationViewModel = koinViewModel()
             TranslationSheet(
@@ -631,8 +635,8 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
             onOpenYouTubeLogin = { nav.openBrowser(YouTubeAuth.SIGN_IN_URL) },
         )
         screen<HomeRoute>(reduceState) {
-            PrepareHomeTabs(tabs, shown)
             val wide = windowWidthDp() >= TWO_PANE_MIN_WIDTH_DP.dp
+            PrepareHomeTabs(tabs, shown, compact = !wide)
             var settingsPane by rememberSaveable { mutableStateOf(SettingsSection.APPEARANCE.name) }
             TabsHost(tabs, reduceMotion, tabOrder = shown) { tab ->
                 CompositionLocalProvider(LocalNavBarInset provides LocalTabBarInset.current) {

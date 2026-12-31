@@ -5,6 +5,8 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -107,12 +109,15 @@ class LnPluginsUiTest {
         compose.onNodeWithText("+ Add repository").performClick()
         compose.onNodeWithText("LNReader").performClick()
         compose.onNode(hasSetTextAction()).performTextInput(repoUrl)
-        compose.onNodeWithText("Check").performScrollTo().performClick()
+        // Pasting a complete plugins.min.json address starts the preview automatically.
         awaitText("1 plugin available")
         assertEquals(false, repoUrl in runBlocking { settings.lnReaderRepos.get() })
         compose.onNode(hasText("Add repository") and hasClickAction()).performScrollTo().performClick()
         compose.awaitCondition { repoUrl in vm.lnRepos.value }
         assertEquals(1, server.requestCount)
+        // Open the persistent menu instead of relying on a transient snackbar.
+        compose.onNodeWithContentDescription("More").performClick()
+        compose.onNode(hasText("Available") and hasClickAction()).performClick()
         awaitText("UI Novel Source 2.1")
         assertEquals(true, repoUrl in runBlocking { settings.lnReaderRepos.get() })
 
@@ -138,6 +143,9 @@ class LnPluginsUiTest {
 
         // Adjust concurrency & delay controls
         compose.onNodeWithContentDescription("More").performClick()
+        compose.onNode(hasText("Repositories") and hasClickAction()).performClick()
+        awaitText("+ Add repository")
+        compose.onNode(hasScrollToIndexAction()).performScrollToKey("network")
         compose.onNodeWithText("Network limits").performClick()
         awaitText("500 ms")
         compose.onNode(hasText("4") and hasClickAction()).performClick()

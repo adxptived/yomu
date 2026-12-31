@@ -6,6 +6,7 @@ plugins {
 }
 dependencies {
     implementation(project(":core:common"))
+    implementation(project(":source-api"))
     // Everything extensions expect the host to provide at runtime ("common" bundle of extensions-source).
     api(libs.okhttp)
     api(libs.okhttp.brotli)

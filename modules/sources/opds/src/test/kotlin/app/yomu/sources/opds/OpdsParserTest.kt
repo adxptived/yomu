@@ -103,4 +103,39 @@ class OpdsParserTest {
         assertEquals("https://books.example.org/catalog/covers/moby.jpg", moby.thumbnailUrl)
         assertEquals(listOf("Sea"), moby.genres)
     }
+
+    @Test
+    fun `fillTemplate handles multi-param and optional search terms`() {
+        assertEquals("https://x.test/s?query=dune", OpdsParser.fillTemplate("https://x.test/s{?query,page}", "dune"))
+        assertEquals("https://x.test/s?q=dune", OpdsParser.fillTemplate("https://x.test/s?q={searchTerms?}", "dune"))
+    }
+
+    @Test
+    fun `atom feed with namespace prefix and json blank href are handled safely`() {
+        val prefixed = """<?xml version="1.0"?>
+            <atom:feed xmlns:atom="http://www.w3.org/2005/Atom">
+              <atom:title>Prefixed</atom:title>
+              <atom:entry>
+                <atom:title>Dune</atom:title>
+                <atom:author><atom:name>Frank Herbert</atom:name></atom:author>
+                <atom:link rel="http://opds-spec.org/acquisition" href="/dune.epub" type="application/epub+zip"/>
+              </atom:entry>
+            </atom:feed>"""
+        val atomFeed = OpdsParser.parseAtom(prefixed, base)
+        assertEquals("Prefixed", atomFeed.title)
+        assertEquals(1, atomFeed.items.size)
+        assertEquals("Dune", atomFeed.items.single().title)
+        assertEquals("Frank Herbert", atomFeed.items.single().author)
+
+        val jsonWithBlankHref = """{
+          "metadata": {"title": "Safe"},
+          "publications": [
+            {"metadata": {"title": "Valid"}, "links": [{"rel": "http://opds-spec.org/acquisition", "href": "   "}]},
+            {"metadata": {"title": "   "}, "links": []}
+          ]
+        }"""
+        val jsonFeed = OpdsParser.parseJson(jsonWithBlankHref, base)
+        assertEquals(listOf("Valid"), jsonFeed.items.map { it.title })
+        assertTrue(jsonFeed.items.single().links.isEmpty())
+    }
 }

@@ -26,6 +26,23 @@ class SavePublisherTest {
     @TempDir
     lateinit var dir: File
 
+    @Test
+    fun `workspace write preserves sibling files and discards interrupted staging`() {
+        val page = File(dir, "page")
+        val sibling = File(dir, "page.tmp").apply { writeText("asset") }
+        writeTextAtomic(page, "original")
+        val result = runCatching {
+            publishEditorFile(page) {
+                it.writeText("partial")
+                throw java.io.IOException("interrupted")
+            }
+        }
+        assertTrue(result.exceptionOrNull() is java.io.IOException)
+        assertEquals("original", page.readText())
+        assertEquals("asset", sibling.readText())
+        assertEquals(setOf(page, sibling), dir.listFiles()!!.toSet())
+    }
+
     private fun fixture(): Triple<File, File, File> {
         val original = File(dir, "book.epub").apply { writeText("original") }
         val staged = File(dir, "staged.epub").apply { writeText("staged") }

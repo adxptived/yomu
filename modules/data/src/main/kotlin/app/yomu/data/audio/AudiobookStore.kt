@@ -1,5 +1,6 @@
 package app.yomu.data.audio
 
+import app.yomu.data.importing.publishFile
 import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
@@ -151,20 +152,13 @@ class AudiobookStore(
     /** Replaces the manifest of [book] (only manifests in app storage, which every added one is). */
     internal fun writeManifest(book: Book, manifest: AudiobookManifest) {
         val file = manifestFile(book) ?: throw IOException("Not a stored audiobook manifest: ${book.uri}")
-        val tmp = File(file.parentFile, file.name + ".tmp")
-        tmp.writeText(json.encodeToString(AudiobookManifest.serializer(), manifest))
-        try {
-            // An atomic replace: File.renameTo refuses to overwrite an existing file on some file systems (Windows),
-            // which would leave a feed subscription unable to apply its second refresh.
-            java.nio.file.Files.move(
-                tmp.toPath(),
-                file.toPath(),
-                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-            )
-        } catch (e: IOException) {
-            tmp.delete()
-            throw IOException("Cannot replace ${file.name}", e)
-        }
+        saveManifest(file, manifest)
+    }
+
+    private fun saveManifest(file: File, manifest: AudiobookManifest) {
+        val bytes = json.encodeToString(AudiobookManifest.serializer(), manifest).encodeToByteArray()
+        if (bytes.size > MAX_MANIFEST_BYTES) throw IOException("Audiobook manifest is too large")
+        publishFile(file) { it.writeBytes(bytes) }
     }
 
     private fun manifestFile(book: Book): File? =
@@ -188,7 +182,7 @@ class AudiobookStore(
         val hash = "yaudio:" + sha1(manifest.sourceUrl ?: manifest.tracks.joinToString("\n") { it.uri })
         books.findByHash(hash)?.let { return@withContext ImportOutcome.Duplicate(manifest.title, it) }
         val file = File(dir, "${UUID.randomUUID()}.${AudiobookManifest.EXTENSION}")
-        file.writeText(json.encodeToString(AudiobookManifest.serializer(), manifest))
+        saveManifest(file, manifest)
         val id = try {
             books.insert(entity(manifest.title, manifest.authors, manifest.description, manifest.language, Uri.fromFile(file).toString(), false, file.length(), hash), manifest.authors, emptyList())
         } catch (e: Exception) {
@@ -443,7 +437,7 @@ class AudiobookStore(
         private const val MAX_PAGE = 4L * 1024 * 1024
         /** Covers are decoded into a bitmap next, so never buffer an unbounded remote/local image. */
         private const val MAX_COVER_BYTES = 16L * 1024 * 1024
-        private const val MAX_MANIFEST_BYTES = 2L * 1024 * 1024
+        internal const val MAX_MANIFEST_BYTES = 2L * 1024 * 1024
         private const val MAX_ZIP_BYTES = 8L * 1024 * 1024 * 1024
         private const val MAX_GAIN_CACHE = 256
         private const val MAX_CHAPTER_CACHE = 256

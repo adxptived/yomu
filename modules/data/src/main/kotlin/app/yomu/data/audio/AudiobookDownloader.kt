@@ -162,7 +162,7 @@ class AudiobookDownloader(
         val dir = store.downloadDir(book) ?: error("Not an online audiobook")
         dir.mkdirs()
         bookDownloadDirs[book.id] = dir
-        var manifest = store.manifest(book) ?: error("Not an online audiobook")
+        val manifest = store.manifest(book) ?: error("Not an online audiobook")
         val remote = manifest.tracks.indices.filter { isRemote(manifest.tracks[it].uri) }.toSet()
         val selected = AudioOffline.indices(manifest.tracks.size, remote, plan, fromTrack)
         requireSpace(dir.usableSpace)
@@ -186,17 +186,13 @@ class AudiobookDownloader(
             // Re-read manifest under per-book lock so concurrent remove() or feed refreshes are not clobbered.
             // Match by episode identity first so a feed refresh that shifted indices still attaches the file to the right episode.
             manifestLock(book.id).withLock {
-                val latest = store.manifest(book) ?: manifest
-                val targetIndex = latest.tracks.indexOfFirst { EpisodeIdentity.of(it) == trackIdentity }
-                    .takeIf { it >= 0 }
-                    ?: i.takeIf { it in latest.tracks.indices }
-                if (targetIndex != null) {
-                    manifest = latest.copy(
-                        tracks = latest.tracks.toMutableList().also {
-                            it[targetIndex] = latest.tracks[targetIndex].copy(file = "file://" + file.absolutePath)
-                        },
-                    )
-                    store.writeManifest(book, manifest)
+                val latest = store.manifest(book) ?: throw IOException("Audiobook no longer available")
+                val updated = attachDownload(latest, trackIdentity, file)
+                if (updated == null) {
+                    // A feed refresh removed this episode. Never redirect it to the old numeric position.
+                    if (latest.tracks.none { it.file?.removePrefix("file://") == file.absolutePath }) file.delete()
+                } else {
+                    store.writeManifest(book, updated)
                 }
             }
             completed++
@@ -275,14 +271,13 @@ class AudiobookDownloader(
             val dir = store.downloadDir(book) ?: return@withLock
             val targets = tracks ?: m.tracks.indices.toSet()
             val remaining = m.tracks.mapIndexed { index, track ->
-                if (index in targets) {
-                    track.file?.removePrefix("file://")?.let { runCatching { File(it).delete() } }
-                    track.copy(file = null)
-                } else {
-                    track
-                }
+                if (index in targets) track.copy(file = null) else track
             }
+            fun localFile(path: String) = File(path.removePrefix("file://")).absoluteFile.normalize()
+            val retained = remaining.mapNotNull { it.file?.let(::localFile) }.toSet()
+            val removed = m.tracks.mapNotNull { it.file?.let(::localFile) }.toSet() - retained
             store.writeManifest(book, m.copy(tracks = remaining))
+            removed.filter { it.parentFile == dir.absoluteFile.normalize() }.forEach { it.delete() }
             // The folder itself stays when some tracks are still offline; only a fully online book loses its directory.
             if (remaining.none { it.file != null }) dir.deleteRecursively()
         }
@@ -331,7 +326,10 @@ class AudiobookDownloader(
                 var pos = out.length()
                 var restarts = 0
                 // Continuing without a validator cannot prove that the remote file is still the one on disk.
-                if (pos > 0 && state.validator == null) {
+                if (pos == 0L || state.validator == null || length?.let { pos > it } == true) {
+                    state = Partial()
+                    length = source.length
+                    meta.delete()
                     out.setLength(0)
                     pos = 0
                 }
@@ -387,10 +385,13 @@ class AudiobookDownloader(
                                 if (contentType != null && (contentType.startsWith("text/html") || contentType == "application/xhtml+xml")) {
                                     throw IOException("Unexpected HTML response (possible captive portal)")
                                 }
+                                if (r.code != 200 && r.code != 206) throw IOException("Unexpected audio response: ${r.code}")
+                                val validator = RangeResume.ifRange(r.header("ETag"), r.header("Last-Modified"))
                                 if (r.code == 206) {
                                     val start = contentRangeStart(r.header("Content-Range"))
                                     val total = totalOf(r)
-                                    if (!sentRange || start == null || start != pos || (total != null && length != null && total != length)) {
+                                    val changed = pos > 0 && state.validator != null && validator != null && validator != state.validator
+                                    if (!sentRange || start != pos || changed || (total != null && length != null && total != length)) {
                                         // The server did not continue at our position, or the file changed since the first bytes.
                                         out.setLength(0)
                                         state = Partial()
@@ -403,18 +404,23 @@ class AudiobookDownloader(
                                     out.setLength(0)
                                     pos = 0
                                 }
+                                if (r.code == 200) {
+                                    length = r.body.contentLength().takeIf { it >= 0 }
+                                    mime = contentType ?: source.mimeType
+                                }
                                 mime = mime ?: contentType
-                                length = length ?: totalOf(r) ?: if (r.code == 200) r.body.contentLength().takeIf { it >= 0 } else null
+                                if (r.code == 206) length = length ?: totalOf(r)
                                 // Re-check free space once Content-Length is known.
                                 length?.let { totalBytes -> requireSpace(dir.usableSpace, (totalBytes - pos).coerceAtLeast(0L) + MIN_FREE_BYTES) }
                                 // Saved before the body is written: a crash leaves a file that can still be checked.
                                 state = Partial(
-                                    validator = RangeResume.ifRange(r.header("ETag"), r.header("Last-Modified")) ?: state.validator,
+                                    validator = validator ?: state.validator.takeIf { pos > 0 },
                                     length = length,
                                     itag = itag,
                                     mime = mime,
                                 )
-                                runCatching { meta.writeText(json.encodeToString(Partial.serializer(), state)) }
+                                app.yomu.data.importing.publishFile(meta) { it.writeText(json.encodeToString(Partial.serializer(), state)) }
+                                val startPosition = pos
                                 out.seek(pos)
                                 val buffer = ByteArray(64 * 1024)
                                 var checkedMagic = pos > 0
@@ -431,6 +437,10 @@ class AudiobookDownloader(
                                                 throw IOException("Unexpected HTML body (possible captive portal)")
                                             }
                                         }
+                                        if (length?.let { n > it - pos } == true) {
+                                            out.setLength(startPosition)
+                                            throw IOException("Audio response exceeds the expected size")
+                                        }
                                         out.write(buffer, 0, n)
                                         pos += n
                                         val now = System.currentTimeMillis()
@@ -439,6 +449,9 @@ class AudiobookDownloader(
                                             length?.let { progress((pos.toFloat() / it).coerceIn(0f, 1f)) }
                                         }
                                     }
+                                }
+                                if (pos == startPosition || (r.code == 200 && length != null && pos != length)) {
+                                    throw IOException("Empty or incomplete audio response")
                                 }
                                 // Without a known length, one whole response is the file.
                                 if (length == null) length = pos
@@ -469,7 +482,11 @@ class AudiobookDownloader(
             throw e
         }
         val file = File(dir, "$base.${extension(mime, track.uri)}")
-        if (!part.renameTo(file)) throw IOException("Cannot save ${file.name}")
+        if (part.length() <= 0) throw IOException("Empty audio file")
+        java.nio.file.Files.move(
+            part.toPath(), file.toPath(),
+            java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+        )
         meta.delete()
         return file
     }
@@ -643,6 +660,14 @@ class AudiobookDownloader(
         const val MAX_RUNS = 6
 
         fun workName(bookId: Long) = "audiobook_download_$bookId"
+
+        internal fun attachDownload(latest: AudiobookManifest, identity: String, file: File): AudiobookManifest? {
+            val index = latest.tracks.indexOfFirst { EpisodeIdentity.of(it) == identity }
+            if (index < 0) return null
+            return latest.copy(tracks = latest.tracks.toMutableList().also {
+                it[index] = it[index].copy(file = "file://" + file.absolutePath)
+            })
+        }
 
         /** Stable filename stem derived from the episode's identity hash so index shifts never overwrite another episode. */
         internal fun episodeFileBase(track: AudioTrack): String {

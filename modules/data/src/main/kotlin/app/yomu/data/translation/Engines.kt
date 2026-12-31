@@ -1,5 +1,6 @@
 package app.yomu.data.translation
 
+import app.yomu.source.boundedText
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -72,7 +73,7 @@ internal suspend fun OkHttpClient.call(request: Request): String {
         throw TranslationException(e.message ?: "Network error", TranslationException.Kind.NO_NETWORK, e)
     }
     response.use {
-        val body = it.body.string()
+        val body = it.body.boundedText()
         val retryAfter = it.header("Retry-After")?.trim()?.toLongOrNull()
         when {
             it.code == 429 -> throw TranslationException("Too many requests", TranslationException.Kind.RATE_LIMITED, retryAfterSeconds = retryAfter)

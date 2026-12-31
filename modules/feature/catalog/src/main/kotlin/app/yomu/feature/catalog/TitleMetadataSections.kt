@@ -15,8 +15,13 @@ import androidx.compose.ui.text.font.FontWeight
 import app.yomu.core.ui.R as CoreR
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -211,49 +216,101 @@ internal fun MetadataSummaryCard(
             if (animeList.isNotEmpty()) {
                 val ctx = androidx.compose.ui.platform.LocalContext.current
                 HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.35f))
-                Column(verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+                if (animeList.size == 1) {
+                    val single = animeList.first()
                     Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(MaterialTheme.shapes.small)
+                            .clickable { app.yomu.core.common.Share.openUrl(ctx, single.url) }
+                            .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(Icons.Outlined.LiveTv, null, Modifier.size(15.dp), tint = colors.primary)
-                        Text(
-                            stringResource(CoreR.string.tracker_related_anime),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.onSurface,
+                        Icon(Icons.Outlined.LiveTv, null, Modifier.size(16.dp), tint = colors.primary)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                stringResource(CoreR.string.tracker_related_anime),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.onSurfaceVariant,
+                            )
+                            Text(
+                                single.title,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Icon(
+                            Icons.AutoMirrored.Outlined.OpenInNew,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp),
+                            tint = colors.onSurfaceVariant,
                         )
                     }
-                    androidx.compose.foundation.layout.FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
-                        verticalArrangement = Arrangement.spacedBy(Dimens.xs),
-                    ) {
-                        animeList.take(4).forEach { anime ->
-                            Surface(
-                                onClick = { app.yomu.core.common.Share.openUrl(ctx, anime.url) },
-                                shape = MaterialTheme.shapes.small,
-                                color = colors.surfaceContainerHigh,
-                                border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f)),
+                } else {
+                    var animeExpanded by remember(animeList) { mutableStateOf(false) }
+                    Column {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(MaterialTheme.shapes.small)
+                                .clickable { animeExpanded = !animeExpanded }
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(Icons.Outlined.LiveTv, null, Modifier.size(16.dp), tint = colors.primary)
+                            Text(
+                                stringResource(CoreR.string.tracker_related_anime),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = colors.onSurface,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                animeList.size.toString(),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.onSurfaceVariant,
+                            )
+                            Icon(
+                                if (animeExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = colors.onSurfaceVariant,
+                            )
+                        }
+                        AnimatedVisibility(visible = animeExpanded) {
+                            Column(
+                                modifier = Modifier.padding(top = 2.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Icon(Icons.Outlined.PlayArrow, null, Modifier.size(14.dp), tint = colors.primary)
-                                    Text(
-                                        anime.title,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = colors.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false),
-                                    )
-                                    Icon(
-                                        Icons.AutoMirrored.Outlined.OpenInNew,
-                                        contentDescription = stringResource(R.string.tracker_page_open),
-                                        modifier = Modifier.size(13.dp),
-                                        tint = colors.primary.copy(alpha = 0.85f),
-                                    )
+                                animeList.forEach { anime ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(MaterialTheme.shapes.small)
+                                            .clickable { app.yomu.core.common.Share.openUrl(ctx, anime.url) }
+                                            .padding(horizontal = 4.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Icon(Icons.Outlined.PlayArrow, null, Modifier.size(15.dp), tint = colors.primary)
+                                        Text(
+                                            anime.title,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colors.onSurface,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Icon(
+                                            Icons.AutoMirrored.Outlined.OpenInNew,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(14.dp),
+                                            tint = colors.onSurfaceVariant,
+                                        )
+                                    }
                                 }
                             }
                         }

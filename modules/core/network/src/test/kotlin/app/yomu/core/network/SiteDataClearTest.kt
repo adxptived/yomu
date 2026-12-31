@@ -99,10 +99,24 @@ class SiteDataClearTest {
             flush()
         }
 
+        CookieLedger(file).flush()
         val restored = CookieLedger(file)
         assertEquals(setOf("session"), restored.keys("example.org").map { it.name }.toSet())
         assertTrue(restored.paths("example.org").containsAll(setOf("/", "/a", "/a/b")))
         assertFalse(file.readText().contains("session="))
+    }
+
+    @Test
+    fun `forget removes page paths even without recorded cookies after restart`() {
+        val file = File.createTempFile("paths", ".tsv").apply { deleteOnExit() }
+        CookieLedger(file).apply {
+            recordUrl("https://example.org/section")
+            flush()
+        }
+        val restored = CookieLedger(file)
+        assertTrue("/section" in restored.paths("example.org"))
+        assertEquals(0, restored.forget(listOf("example.org")))
+        assertTrue(CookieLedger(file).paths("example.org").isEmpty())
     }
 
     @Test

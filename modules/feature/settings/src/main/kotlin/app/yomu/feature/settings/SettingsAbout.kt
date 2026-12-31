@@ -575,9 +575,6 @@ fun CatalogUpdateBanner(updates: AppUpdates, modifier: Modifier = Modifier) {
     val version by updates.available.collectAsStateWithLifecycle(null)
     val dismissed by updates.dismissedVersion.collectAsStateWithLifecycle(null)
     val state by updates.state.collectAsStateWithLifecycle()
-    val dialog by updates.dialog.collectAsStateWithLifecycle()
-    // The banner opens the same details as the settings: notes, the suitable action and "Skip this version".
-    dialog?.let { release -> UpdateDialog(release, updates) }
     val shown = version?.takeIf { it != dismissed } ?: return
     val colors = MaterialTheme.colorScheme
     YomuCard(

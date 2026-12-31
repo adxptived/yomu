@@ -1,5 +1,6 @@
 package app.yomu.data.tracking
 
+import app.yomu.source.boundedText
 import app.yomu.domain.tracking.TrackEntry
 import app.yomu.domain.tracking.TrackSearchResult
 import app.yomu.domain.tracking.TrackService
@@ -33,7 +34,7 @@ class KitsuTracker(store: TrackerStore, keys: TrackerKeys, client: () -> OkHttpC
         return response.use { r ->
             // Never expose or log the token endpoint response: it may echo credentials.
             if (!r.isSuccessful) throw TrackerException("Kitsu: sign-in or token refresh failed (HTTP ${r.code})", unauthorized = r.code == 401, code = r.code)
-            val value = try { json.parseToJsonElement(r.body.string()) } catch (_: Exception) { throw TrackerException("Kitsu: invalid token response") }
+            val value = try { json.parseToJsonElement(r.body.boundedText()) } catch (_: Exception) { throw TrackerException("Kitsu: invalid token response") }
             val access = value["access_token"].str()?.takeIf { it.isNotBlank() } ?: throw TrackerException("Kitsu: missing access token")
             val seconds = value["expires_in"].long()?.takeIf { it in 1..315360000 } ?: 0L
             Tokens(access, value["refresh_token"].str()?.takeIf { it.isNotBlank() }, if (seconds > 0) System.currentTimeMillis() + seconds * 1000 else 0)
@@ -62,7 +63,7 @@ class KitsuTracker(store: TrackerStore, keys: TrackerKeys, client: () -> OkHttpC
         val req = request.newBuilder().header("Accept", "application/vnd.api+json").build()
         return client().newCall(req).await().use { r ->
             if (!r.isSuccessful) throw TrackerException(if (r.code == 401) "Kitsu: sign in again" else "Kitsu: HTTP ${r.code}", unauthorized = r.code == 401, code = r.code)
-            r.body.string()
+            r.body.boundedText()
         }
     }
     private suspend fun send(builder: Request.Builder, auth: Boolean = true): String {

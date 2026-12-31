@@ -31,9 +31,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
@@ -396,7 +398,7 @@ class GlassJoinDeviceTest {
                             Box(Modifier.fillMaxSize().hazeSource(haze).background(Color.Red))
                             FloatingNavBar(
                                 NavTab.entries.map { it.item() }, 0, true, {},
-                                modifier = Modifier.align(Alignment.BottomCenter),
+                                modifier = Modifier.align(Alignment.BottomCenter).testTag("mini-nav-dock"),
                                 windowInsets = WindowInsets(0), backdrop = haze,
                                 resume = NavResumeAction("Atlas", {}, {}, 0.45f),
                             )
@@ -432,11 +434,12 @@ class GlassJoinDeviceTest {
             }
         }
         val navTab = compose.onNodeWithText("Activity")
-        val mini = compose.onNodeWithText("Dune")
         val navBounds = navTab.fetchSemanticsNode().boundsInRoot
-        val miniBounds = mini.fetchSemanticsNode().boundsInRoot
+        // The outer dock starts at the bottom of the player including its bottom padding.
+        // This boundary lies inside the gap regardless of title and tab label metrics.
+        val dockBounds = compose.onNodeWithTag("mini-nav-dock").fetchSemanticsNode().boundsInRoot
         val gapX = navBounds.center.x.toInt()
-        val gapY = ((navBounds.top + miniBounds.bottom) / 2f).toInt()
+        val gapY = dockBounds.top.toInt()
         fun sample(name: String): Color {
             val image = compose.onRoot().captureToImage()
             saveFrame("mini-nav-$name", image)

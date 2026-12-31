@@ -1,5 +1,6 @@
 package app.yomu.sources.opds
 
+import app.yomu.source.boundedText
 import app.yomu.source.ConfigurableSource
 import app.yomu.source.FilterList
 import app.yomu.source.HttpSource
@@ -56,9 +57,12 @@ class OpdsSource(
     }
 
     override fun configure(values: Map<String, String>) {
-        values["url"]?.let { baseUrl = it }
+        values["url"]?.let { baseUrl = it.trim().trimEnd('/') }
         pages.clear()
         searchTemplate = null
+        rootSectionsCachedAt = 0L
+        cachedPopularUrl = null
+        cachedNewUrl = null
         username = values["username"]?.ifBlank { null }
         password = values["password"]?.ifBlank { null }
         apiKey = values["apiKey"]?.ifBlank { null }
@@ -109,7 +113,7 @@ class OpdsSource(
                 }
                 throw HttpStatusException(code, url, retryAfter)
             }
-            response.body.string() to response.request.url.toString()
+            response.body.boundedText() to response.request.url.toString()
         }
 
     private suspend fun load(url: String): OpdsFeed {
@@ -129,8 +133,9 @@ class OpdsSource(
     }
 
     private suspend fun paged(key: String, firstUrl: String, page: Int): ItemsPage {
-        val url = if (page == 1) firstUrl else pages[key]?.get(page) ?: return ItemsPage(emptyList(), false)
-        return rememberNext(key, url, page, load(url))
+        val safePage = page.coerceAtLeast(1)
+        val url = if (safePage == 1) firstUrl else pages[key]?.get(safePage) ?: return ItemsPage(emptyList(), false)
+        return rememberNext(key, url, safePage, load(url))
     }
 
     @Volatile
@@ -141,7 +146,8 @@ class OpdsSource(
     private var cachedNewUrl: String? = null
 
     private suspend fun browseRoot(key: String, page: Int, section: (OpdsFeed) -> String?): ItemsPage {
-        if (page > 1) return paged(key, baseUrl, page)
+        val safePage = page.coerceAtLeast(1)
+        if (safePage > 1) return paged(key, baseUrl, safePage)
         val now = System.currentTimeMillis()
         if (rootSectionsCachedAt > 0L && now - rootSectionsCachedAt < ROOT_CACHE_TTL_MS) {
             val cachedUrl = when (key) {
@@ -149,14 +155,14 @@ class OpdsSource(
                 "new" -> cachedNewUrl
                 else -> null
             }
-            if (cachedUrl != null) return paged(key, cachedUrl, page)
+            if (cachedUrl != null) return paged(key, cachedUrl, safePage)
         }
         val root = load(baseUrl)
         cachedPopularUrl = root.popularUrl?.takeUnless { it == baseUrl }
         cachedNewUrl = root.newUrl?.takeUnless { it == baseUrl }
         rootSectionsCachedAt = System.currentTimeMillis()
         val url = section(root)?.takeUnless { it == baseUrl }
-        return if (url == null) rememberNext(key, baseUrl, page, root) else paged(key, url, page)
+        return if (url == null) rememberNext(key, baseUrl, safePage, root) else paged(key, url, safePage)
     }
 
     override suspend fun getPopular(page: Int): ItemsPage = browseRoot("popular", page) { it.popularUrl }

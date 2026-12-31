@@ -1,5 +1,6 @@
 package app.yomu.feature.reader
 
+import app.yomu.data.importing.readBounded
 import android.content.Context
 import android.net.Uri
 import androidx.compose.ui.geometry.Offset
@@ -1595,7 +1596,7 @@ class ReaderViewModel(
             offset
         }
         val sourceHeaders = onlineEntry?.sourceId?.let { runCatching { catalog.bookDownloadHeaders(it, onlineEntry?.url.orEmpty()) }.getOrNull() }.orEmpty()
-        val imgCacheDir = File(context.cacheDir, "novel-images").apply { mkdirs() }
+        val imgCacheDir = File(context.cacheDir, "novel-images")
         val doc = WindowHtmlDocument(
             onlineEntry?.title ?: ch.name,
             loaded,
@@ -1604,29 +1605,12 @@ class ReaderViewModel(
                 runCatching {
                     val key = java.security.MessageDigest.getInstance("SHA-1").digest(imgUrl.toByteArray(Charsets.UTF_8))
                         .joinToString("") { "%02x".format(it) }
-                    val cachedFile = File(imgCacheDir, key)
-                    if (cachedFile.isFile && cachedFile.length() > 0L) {
-                        return@runCatching cachedFile.readBytes()
-                    }
-                    val req = okhttp3.Request.Builder().url(imgUrl).apply {
-                        sourceHeaders.forEach { (k, v) -> header(k, v) }
-                    }.build()
-                    app.yomu.source.SourceNetwork.client.newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) null
-                        else resp.body.byteStream().use { stream ->
-                            val out = java.io.ByteArrayOutputStream()
-                            val buf = ByteArray(16 * 1024)
-                            var total = 0
-                            while (true) {
-                                val n = stream.read(buf)
-                                if (n < 0) break
-                                total += n
-                                if (total > 10 * 1024 * 1024) return@use null
-                                out.write(buf, 0, n)
-                            }
-                            out.toByteArray().also { bytes ->
-                                if (bytes.isNotEmpty()) runCatching { cachedFile.writeBytes(bytes) }
-                            }
+                    loadNovelImage(File(imgCacheDir, key), pendingProgress) {
+                        val req = okhttp3.Request.Builder().url(imgUrl).apply {
+                            sourceHeaders.forEach { (k, v) -> header(k, v) }
+                        }.build()
+                        app.yomu.source.SourceNetwork.client.newCall(req).execute().use { resp ->
+                            if (!resp.isSuccessful) null else resp.body.byteStream().use { it.readBounded(NOVEL_IMAGE_LIMIT) }
                         }
                     }
                 }.getOrNull()
@@ -2607,7 +2591,7 @@ class ReaderViewModel(
                     PageEngine.MANGA -> pageFile(context) ?: return@execute
                     else -> pageBytes(context, "png")?.first ?: return@execute
                 }
-                val bytes = withContext(Dispatchers.IO) { file.readBytes() }
+                val bytes = withContext(Dispatchers.IO) { file.inputStream().use { it.readBounded(32L * 1024 * 1024) } }
                 books.setCover(args.bookId, bytes) ?: error("Cannot save the cover")
                 events.send(ReaderEvent.Message(R.string.reader_cover_set))
             }.onFailure {

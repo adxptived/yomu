@@ -748,7 +748,8 @@ class SourceBrowseViewModel(
 
     /** Only chosen filters are carried: defaults would overwrite what the other language has saved. */
     override suspend fun carryFiltersTo(targetId: Long) {
-        if (targetId == sourceId || !filtersReady.isCompleted || activeFilters.value.isEmpty()) return
+        if (targetId == sourceId || !filtersReady.isCompleted) return
+        if (SourceFilterState.active(filters.value, defaults).isEmpty()) return
         val json = runCatching { filters.value.saveState().toString() }.getOrNull() ?: return
         withContext(fileWrites) {
             runCatching { File(context.filesDir, "filters/$targetId.json").apply { parentFile?.mkdirs() }.writeText(json) }
@@ -876,12 +877,19 @@ class SourceBrowseViewModel(
 
     override fun applyFilterTemplate(name: String) {
         val template = filterTemplates.value.firstOrNull { it.name == name } ?: return
+        val base = defaults.deepCopy()
         viewModelScope.launch(ScreenErrors) {
             val applied = withContext(Dispatchers.Default) {
-                runCatching { filters.value.restoreState(Json.parseToJsonElement(template.state)) }
+                runCatching {
+                    base.restoreState(Json.parseToJsonElement(template.state))
+                    base
+                }
             }
-            if (applied.isSuccess) {
+            val next = applied.getOrNull()
+            if (next != null) {
+                filters.value = next
                 filterVersion.value++
+                epoch.value++
                 saveFilters()
             } else {
                 // The source changed since the template was saved: say so instead of doing nothing.
@@ -1157,8 +1165,14 @@ class GlobalSearchViewModel(
     fun toggleGenre(genreKey: String) {
         val resolved = GenreMatcher.findGenre(genreKey)?.key ?: genreKey.trim()
         if (resolved.isEmpty()) return
+        val cleanName = GenreMatcher.tagName(resolved)
         selectedGenres.update { current ->
-            if (resolved in current) current - resolved else current + resolved
+            val existing = current.firstOrNull { GenreMatcher.normalize(GenreMatcher.tagName(it)) == GenreMatcher.normalize(cleanName) }
+            when {
+                existing == resolved -> current - resolved
+                existing != null -> (current - existing) + resolved
+                else -> current + resolved
+            }
         }
         if (query.value.isNotBlank() || selectedGenres.value.isNotEmpty()) {
             submit()
@@ -2038,13 +2052,30 @@ class TitleViewModel(
                         return@collectLatest
                     }
                 }
-                if (service == TrackService.ANILIST || service == TrackService.SHIKIMORI || meta.providerKind == app.yomu.domain.model.MetadataProvider.MANGABAKA) {
-                    if (_trackerCharacters.value == null) _trackerCharacters.value = TrackerSectionState.Loading
-                    if (_trackerStaff.value == null) _trackerStaff.value = TrackerSectionState.Loading
-                    if (_trackerRecommendations.value == null) _trackerRecommendations.value = TrackerSectionState.Loading
+                val supportsSections = service == TrackService.ANILIST ||
+                    service == TrackService.SHIKIMORI ||
+                    meta.providerKind == app.yomu.domain.model.MetadataProvider.MANGABAKA
+                if (!network.online.value) {
+                    if (supportsSections) {
+                        val offlineErr = app.yomu.core.common.AppError.NoNetwork()
+                        if (_trackerCharacters.value == null) _trackerCharacters.value = TrackerSectionState.Failed(offlineErr)
+                        if (_trackerStaff.value == null) _trackerStaff.value = TrackerSectionState.Failed(offlineErr)
+                        if (_trackerRecommendations.value == null) _trackerRecommendations.value = TrackerSectionState.Failed(offlineErr)
+                    }
+                    network.online.first { it }
+                }
+                if (supportsSections) {
+                    if (_trackerCharacters.value == null || _trackerCharacters.value is TrackerSectionState.Failed) {
+                        _trackerCharacters.value = TrackerSectionState.Loading
+                    }
+                    if (_trackerStaff.value == null || _trackerStaff.value is TrackerSectionState.Failed) {
+                        _trackerStaff.value = TrackerSectionState.Loading
+                    }
+                    if (_trackerRecommendations.value == null || _trackerRecommendations.value is TrackerSectionState.Failed) {
+                        _trackerRecommendations.value = TrackerSectionState.Loading
+                    }
                 }
                 kotlinx.coroutines.delay(TRANSITION_SETTLE_MS)
-                network.online.first { it }
                 coroutineScope {
                     val detailsResult = try {
                         Result.success(
@@ -2112,11 +2143,17 @@ class TitleViewModel(
                             _trackerRecommendations.value = null
                         }
                     } else {
-                        // Details failed: still attempt individual sections for AniList so characters/staff/recs never silently vanish
-                        if (service == TrackService.ANILIST) {
-                            fetchTrackerSection(service, meta.id, TrackerSection.CHARACTERS, append = false)
-                            fetchTrackerSection(service, meta.id, TrackerSection.STAFF, append = false)
-                            fetchTrackerSection(service, meta.id, TrackerSection.RECOMMENDATIONS, append = false)
+                        val err = detailsResult.exceptionOrNull() ?: IllegalStateException("Failed to load metadata details")
+                        if (supportsSections) {
+                            if (_trackerCharacters.value is TrackerSectionState.Loading) {
+                                _trackerCharacters.value = TrackerSectionState.Failed(err)
+                            }
+                            if (_trackerStaff.value is TrackerSectionState.Loading) {
+                                _trackerStaff.value = TrackerSectionState.Failed(err)
+                            }
+                            if (_trackerRecommendations.value is TrackerSectionState.Loading) {
+                                _trackerRecommendations.value = TrackerSectionState.Failed(err)
+                            }
                         } else {
                             _trackerCharacters.value = null
                             _trackerStaff.value = null

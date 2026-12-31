@@ -491,7 +491,7 @@ class AudiobookshelfClient(
             return a.scheme == b.scheme && a.host == b.host && a.port == b.port
         }
 
-        private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+        private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
         private fun JsonObject.str(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
         private fun JsonObject.int(key: String) = (this[key] as? JsonPrimitive)?.intOrNull
         private fun JsonObject.long(key: String) = (this[key] as? JsonPrimitive)?.longOrNull

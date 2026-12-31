@@ -18,7 +18,6 @@ import org.jsoup.nodes.Document
 import timber.log.Timber
 import java.io.File
 import java.security.MessageDigest
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The whole book as one HTML document: every chapter becomes a `<section data-yomu-chapter="i">`, so the WebView lays
@@ -34,7 +33,7 @@ object BookHtml {
     const val MARKER = "<!--__YOMU_BOOK__-->"
 
     /** Bump when the builder output changes: old cached documents are rebuilt. */
-    private const val VERSION = 7
+    private const val VERSION = 8
     internal const val MAX_BYTES = 1024 * 1024
     internal const val MAX_CHAPTERS = 80
     internal const val SYNC_MAX_BYTES = 512 * 1024
@@ -45,7 +44,7 @@ object BookHtml {
     /** A linked stylesheet larger than this stays a shared link: inlining it per chapter would blow up the document. */
     private const val MAX_SHEET_BYTES = 512 * 1024
 
-    private val bookLocks = ConcurrentHashMap<Long, Mutex>()
+    private val bookLocks = Array(64) { Mutex() }
 
     /** A cache, not data: Android may empty it and Settings → Storage clears it; the document is simply rebuilt. */
     private fun dir(context: Context): File = File(context.cacheDir, "book-html").apply { mkdirs() }
@@ -150,7 +149,7 @@ object BookHtml {
         // A fixed-layout page sizes itself to the screen; it cannot join a reflowed document.
         if ((0 until doc.chapterCount).any { doc.isFixedLayout(it) }) return@withContext null
 
-        val lock = bookLocks.computeIfAbsent(bookId) { Mutex() }
+        val lock = bookLocks[(bookId % bookLocks.size).toInt()]
         lock.withLock {
             val wanted = wantedKey(sourceKey, headerRedundancy)
             val file = cacheFile(context, bookId, wanted)
@@ -167,10 +166,8 @@ object BookHtml {
             val tmp = File(dir(context), "${bookId}_${keyHash(wanted)}.${System.nanoTime()}.tmp")
             try {
                 tmp.writeText(built)
-                if (!tmp.renameTo(file)) {
-                    if (file.exists()) file.delete()
-                    if (!tmp.renameTo(file)) return@withLock null
-                }
+                currentCoroutineContext().ensureActive()
+                if (!tmp.renameTo(file)) return@withLock file.takeIf { it.isFile && it.length() > 0L }
                 prune(context, keepFile = file)
                 file
             } finally {
@@ -241,8 +238,14 @@ object BookHtml {
                     continue
                 }
                 val decodedPath = EpubPaths.decode(href.removePrefix("/"))
-                val css = runCatching { doc.resource(decodedPath) }.getOrNull()
-                    ?.takeIf { it.size <= MAX_SHEET_BYTES }
+                currentCoroutineContext().ensureActive()
+                val css = try {
+                    doc.resource(decodedPath)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }?.takeIf { it.size <= MAX_SHEET_BYTES }
                     ?.let { String(it, Charsets.UTF_8) }
                     ?.takeIf { "@import" !in it }
                 if (css != null) {
@@ -265,7 +268,7 @@ object BookHtml {
             append("</head><body>")
             append(sections)
             append("</body></html>")
-        }
+        }.takeIf { it.length <= MAX_BYTES && it.encodeToByteArray().size <= MAX_BYTES }
     }
 
     private fun escape(text: String): String =

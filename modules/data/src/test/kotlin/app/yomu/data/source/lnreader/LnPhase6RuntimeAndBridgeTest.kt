@@ -219,7 +219,7 @@ class LnPhase6RuntimeAndBridgeTest {
         server.enqueue(MockResponse().setBody("// tampered code"))
 
         val bridge = LnHttpBridge({ http }, delayMsProvider = { 0L })
-        val host = LnJsHost { _, fn, args, _ ->
+        val host = LnJsHost { _, fn, args, _, _ ->
             when (fn) {
                 "searchNovels" -> """[{"path":"/book/1","name":"Search ${args.first()}"}]"""
                 "parseNovel" -> """{"path":"/book/1","name":"Book One","chapters":[{"path":"/ch/1","name":"Ch 1"}]}"""

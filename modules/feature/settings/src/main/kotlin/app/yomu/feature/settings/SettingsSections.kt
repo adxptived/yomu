@@ -1505,7 +1505,7 @@ internal fun ColumnScope.CatalogSection(vm: SettingsViewModel, links: SettingsLi
     SettingsAnchor(providerLabel) { PreferenceHeader(providerLabel) }
     val providers = app.yomu.domain.model.MetadataProvider.entries.map { it to it.displayName }
     SettingsCard {
-        ChoicePref(vm, s.metadataProviderManga, R.string.set_metadata_provider_manga, providers, icon = Icons.Outlined.AutoStories)
+        ChoicePref(vm, s.metadataProviderManga, R.string.set_metadata_provider_manga, providers, icon = ActionIcons.Manga)
         ChoicePref(vm, s.metadataProviderNovel, R.string.set_metadata_provider_novel, providers, icon = Icons.AutoMirrored.Outlined.MenuBook)
     }
     Hint(stringResource(R.string.set_metadata_provider_hint))

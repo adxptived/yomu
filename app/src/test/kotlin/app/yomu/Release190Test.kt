@@ -42,6 +42,7 @@ import app.yomu.navigation.TabsHost
 import app.yomu.navigation.TabsState
 import app.yomu.navigation.TopLevel
 import app.yomu.navigation.prepareActivityWhenIdle
+import app.yomu.navigation.prepareSettingsWhenIdle
 import app.yomu.ui.CrashReportDialog
 import app.yomu.ui.crashSummary
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
@@ -155,6 +156,35 @@ class Release190Test {
         assertEquals(shown, tabs.composed.toList())
         assertEquals(TopLevel.LIBRARY, tabs.selected)
         tabs.prepareActivityWhenIdle(shown) { error("Already prepared") }
+    }
+
+    @Test
+    fun settingsWaitForActivityAndTheirOwnQuietWindow() = runBlocking {
+        val shown = listOf(TopLevel.LIBRARY, TopLevel.HISTORY, TopLevel.SETTINGS)
+        val tabs = TabsState(TopLevel.LIBRARY)
+        tabs.prepareSettingsWhenIdle(shown) { error("Activity is still pending") }
+        tabs.prepareActivityWhenIdle(shown) { true }
+        tabs.prepareSettingsWhenIdle(shown - TopLevel.SETTINGS) { error("Hidden tab") }
+        tabs.prepareSettingsWhenIdle(shown) { false }
+        assertEquals(shown.take(2), tabs.composed.toList())
+        tabs.prepareSettingsWhenIdle(shown) { true }
+        assertEquals(shown, tabs.composed.toList())
+        assertEquals(TopLevel.LIBRARY, tabs.selected)
+        tabs.prepareSettingsWhenIdle(shown) { error("Already prepared") }
+    }
+
+    @Test
+    fun leavingAndReturningDuringPreparationCancelsSettingsWarmup() = runBlocking {
+        val tabs = TabsState(TopLevel.LIBRARY)
+        val shown = listOf(TopLevel.LIBRARY, TopLevel.HISTORY, TopLevel.SETTINGS)
+        tabs.prepareActivityWhenIdle(shown) { true }
+        tabs.prepareSettingsWhenIdle(shown) {
+            tabs.select(TopLevel.HISTORY)
+            tabs.select(TopLevel.LIBRARY)
+            true
+        }
+        assertEquals(shown.take(2), tabs.composed.toList())
+        tabs.prepareSettingsWhenIdle(shown) { error("No longer the first visit") }
     }
 
     private class Probe : ViewModel()

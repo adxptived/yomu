@@ -1,5 +1,6 @@
 package app.yomu.data.tracking
 
+import app.yomu.source.boundedText
 import app.yomu.domain.tracking.TrackEntry
 import app.yomu.domain.tracking.TrackSearchResult
 import app.yomu.domain.tracking.TrackService
@@ -40,7 +41,7 @@ class MangaUpdatesTracker(store: TrackerStore, keys: TrackerKeys, client: () -> 
         val response = client().newCall(Request.Builder().url("$baseUrl/v1/account/login").put(body).build()).await()
         response.use { r ->
             if (!r.isSuccessful) throw TrackerException("MangaUpdates: sign-in failed (HTTP ${r.code})", unauthorized = r.code == 401, code = r.code)
-            val value = try { json.parseToJsonElement(r.body.string()) } catch (_: Exception) { throw TrackerException("MangaUpdates: invalid sign-in response") }
+            val value = try { json.parseToJsonElement(r.body.boundedText()) } catch (_: Exception) { throw TrackerException("MangaUpdates: invalid sign-in response") }
             val context = value["context"].obj() ?: throw TrackerException("MangaUpdates: invalid sign-in response")
             val token = context["session_token"].str()?.takeIf { it.isNotBlank() } ?: throw TrackerException("MangaUpdates: missing session token")
             val uid = context["uid"].long()?.takeIf { it > 0 } ?: throw TrackerException("MangaUpdates: invalid account ID")

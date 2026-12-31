@@ -151,7 +151,17 @@ val dataModule = module {
                 hostScriptProvider = { hostScript },
             )
         }
-        LnJsHost(evaluate = { script, call, args, pluginSettings -> evaluator(script, call, args, pluginSettings) })
+        LnJsHost(evaluate = { script, call, args, pluginSettings, plugin ->
+            if (plugin == null) {
+                evaluator(script, call, args, pluginSettings)
+            } else {
+                val manager = get<LnPluginManager>()
+                val id = plugin.manifest.id
+                evaluator(script, call, args, pluginSettings, manager.stateStorage(id), manager.webStorage(id)) { ns, op, key, value ->
+                    manager.mutateStorage(plugin, ns, op, key, value)
+                }
+            }
+        })
     }
     single { LnPluginManager(androidContext(), validator = { script -> get<LnJsHost>().validate(script) }, httpBridge = get()) }
     single { SourceManager(androidContext(), get(), get(), get(), get(), getOrNull(), getOrNull(), get()) }

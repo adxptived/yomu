@@ -38,6 +38,8 @@ import kotlinx.serialization.json.put
 import timber.log.Timber
 import java.io.File
 import java.io.IOException
+import java.nio.file.StandardCopyOption
+import java.nio.file.Files
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
@@ -388,6 +390,9 @@ class AppUpdates(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var job: Job? = null
+    // Serialize pending-file writes and deletes without doing disk IO on the UI thread.
+    private val pendingIo = Dispatchers.IO.limitedParallelism(1)
+    private var backgroundGeneration = 0L
 
     /** One request at a time: an automatic check at start and a tap on "Check" share the same answer. */
     private val checkLock = Mutex()
@@ -505,15 +510,28 @@ class AppUpdates(
     }
 
     /** Downloads and verifies the APK of [release], then opens the installer. */
+    @Synchronized
     fun download(release: ReleaseInfo) {
         _dialog.value = null
         if (release.apkUrl == null || _state.value is UpdateState.Downloading) return
         _state.value = UpdateState.Downloading(release, null)
         val bg = background
         if (bg != null) {
-            scope.launch(Dispatchers.IO) {
-                savePending(release)
-                bg.start(release)
+            val generation = ++backgroundGeneration
+            scope.launch(pendingIo) {
+                try {
+                    savePending(release)
+                    synchronized(this@AppUpdates) {
+                        if (generation == backgroundGeneration) bg.start(release)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    clearPending()
+                    synchronized(this@AppUpdates) {
+                        if (generation == backgroundGeneration) _state.value = UpdateState.Failed(e, release)
+                    }
+                }
             }
             return
         }
@@ -548,12 +566,14 @@ class AppUpdates(
         _state.value = UpdateState.Downloading(release, null)
     }
 
+    @Synchronized
     fun cancelDownload() {
         val s = _state.value as? UpdateState.Downloading ?: return
         val bg = background
         if (bg != null) {
+            backgroundGeneration++
             bg.cancel()
-            scope.launch(Dispatchers.IO) { clearPending() }
+            scope.launch(pendingIo) { clearPending() }
             _state.value = UpdateState.Available(s.release)
         } else {
             job?.cancel()
@@ -598,7 +618,14 @@ class AppUpdates(
             put("checksumsUrl", release.checksumsUrl)
             put("notes", release.notes)
         }
-        runCatching { pendingFile().writeText(o.toString()) }.onFailure { Timber.w(it, "Could not save the pending update") }
+        val target = pendingFile()
+        val tmp = File.createTempFile("update-", ".tmp", target.parentFile)
+        try {
+            tmp.writeText(o.toString())
+            Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            tmp.delete()
+        }
     }
 
     private fun pendingFile() = File(context.noBackupFilesDir, "update-pending.json")
@@ -814,8 +841,7 @@ object UpdateDownloader {
         if (release.apkSize > 0 && offset >= release.apkSize) {
             // An entire partial file can be recovered after a crash before rename.
             if (offset == release.apkSize && expected != null && sha256(part) == expected) {
-                target.delete()
-                if (!part.renameTo(target)) throw IOException("Could not save $name")
+                Files.move(part.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
                 identity.delete()
                 return@withContext target
             }
@@ -891,8 +917,7 @@ object UpdateDownloader {
             identity.delete()
             throw UpdateChecksumException(name)
         }
-        target.delete()
-        if (!part.renameTo(target)) throw IOException("Could not save $name")
+        Files.move(part.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
         identity.delete()
         target
     }

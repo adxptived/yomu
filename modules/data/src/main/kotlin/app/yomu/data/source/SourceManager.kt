@@ -220,8 +220,12 @@ class SourceManager(
 
     private fun createLnSource(plugin: LnPlugin, manager: LnPluginManager, host: LnJsHost): LnCatalogSource {
         val pluginId = plugin.manifest.id
-        val runtime = LnPluginRuntime(baseUrl = plugin.manifest.site, content = plugin.manifest.sourceContent()) { fn, args ->
-            host.call(manager.code(pluginId), fn, args, manager.settings(pluginId))
+        val runtime = LnPluginRuntime(
+            baseUrl = plugin.manifest.site,
+            content = plugin.manifest.sourceContent(),
+            filterCacheFile = java.io.File(plugin.directory, "filters-cache.json"),
+        ) { fn, args ->
+            host.call(manager.code(pluginId), fn, args, manager.settings(pluginId), plugin)
         }
         return LnCatalogSource(plugin.manifest, runtime)
     }

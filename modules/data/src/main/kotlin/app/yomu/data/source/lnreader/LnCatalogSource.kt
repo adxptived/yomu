@@ -24,7 +24,7 @@ internal class LnCatalogSource(
     override val supportsLatest: Boolean = content == SourceContent.NOVEL
 
     override fun getFilterList(): FilterList = runCatching {
-        runBlocking { runtime.filterList() }
+        runBlocking { kotlinx.coroutines.withTimeoutOrNull(5_000L) { runtime.filterList() } } ?: FilterList()
     }.getOrDefault(FilterList())
 
     override suspend fun getPopular(page: Int): ItemsPage = runtime.popular(page)
@@ -32,7 +32,7 @@ internal class LnCatalogSource(
         if (supportsLatest) runtime.latest(page) else ItemsPage(emptyList(), false)
 
     override suspend fun search(query: String, filters: FilterList, page: Int): ItemsPage =
-        if (query.isBlank() && filters.isNotEmpty()) {
+        if (query.isBlank()) {
             runtime.popular(page, filters = filters, showLatest = false)
         } else {
             runtime.search(query, page)

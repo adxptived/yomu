@@ -335,7 +335,7 @@ class EditorViewModel(
         val bytes = Files.open(context, uri).use { it.readBounded(MAX_MARKDOWN_BYTES) }
         val text = TextDecoding.decode(bytes).replace("\r\n", "\n").replace('\r', '\n')
         markdownFile.parentFile?.mkdirs()
-        markdownFile.writeText(text, Charsets.UTF_8)
+        writeTextAtomic(markdownFile, text)
     }
 
     private val maxComicInfoBytes = 1024L * 1024
@@ -594,7 +594,7 @@ class EditorViewModel(
             return
         }
         edit(R.string.editor_step_edit_markdown, { listOf(MARKDOWN_WORK_FILE) }) {
-            markdownFile.writeText(text, Charsets.UTF_8)
+            writeTextAtomic(markdownFile, text)
             if (pendingMarkdownText == text) pendingMarkdownText = null
         }
     }
@@ -606,7 +606,7 @@ class EditorViewModel(
         if (kind != EditorKind.MARKDOWN) return
         val staged = pendingMarkdownText ?: return
         markdownFile.parentFile?.mkdirs()
-        markdownFile.writeText(staged, Charsets.UTF_8)
+        writeTextAtomic(markdownFile, staged)
         _markdown.value = _markdown.value?.copy(text = staged)
         pendingMarkdownText = null
     }

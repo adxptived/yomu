@@ -73,7 +73,7 @@ class History(private val root: File, private val dir: File, private val limit: 
         val created = (listFiles() - existing - declared.toSet()).sorted()
         if (created.isNotEmpty()) {
             val absent = File(stepDir, "before.absent")
-            absent.writeText((absent.readLines().filter { it.isNotEmpty() } + created).joinToString("\n"))
+            writeTextAtomic(absent, (absent.readLines().filter { it.isNotEmpty() } + created).joinToString("\n"))
         }
         val step = Step(id, label, declared + created)
         // A new change drops the redo tail.
@@ -147,21 +147,21 @@ class History(private val root: File, private val dir: File, private val limit: 
             if (src.isFile) src.copyTo(File(target, path), overwrite = true) else absent += path
         }
         stepDir.mkdirs()
-        File(stepDir, "$kind.absent").writeText(absent.joinToString("\n"))
+        writeTextAtomic(File(stepDir, "$kind.absent"), absent.joinToString("\n"))
     }
 
     private fun restore(stepDir: File, kind: String, files: List<String>) {
-        val absent = File(stepDir, "$kind.absent").takeIf { it.exists() }?.readLines()?.filter { it.isNotEmpty() }?.toSet().orEmpty()
+        val absent = File(stepDir, "$kind.absent").readLines().filter { it.isNotEmpty() }.toSet()
         val source = File(stepDir, kind)
+        // Verify the entire snapshot before replacing even the first working file.
+        check(files.all { it in absent || File(source, it).isFile }) { "Incomplete editor snapshot" }
         files.forEach { path ->
             val dst = File(root, path)
             if (path in absent) {
-                dst.delete()
+                check(!dst.exists() || dst.delete()) { "Cannot restore absent file" }
             } else {
-                val src = File(source, path)
-                if (src.isFile) {
-                    dst.parentFile?.mkdirs()
-                    src.copyTo(dst, overwrite = true)
+                publishEditorFile(dst) { tmp ->
+                    File(source, path).inputStream().use { input -> tmp.outputStream().use { input.copyTo(it) } }
                 }
             }
         }
@@ -197,14 +197,11 @@ class History(private val root: File, private val dir: File, private val limit: 
             val obj = Json.parseToJsonElement(file.readText()).jsonObject
             steps.clear()
             obj["steps"]?.jsonArray?.forEach { e ->
-                val o = e as? kotlinx.serialization.json.JsonObject ?: return@forEach
-                val id = runCatching { o["id"]?.jsonPrimitive?.long }.getOrNull() ?: return@forEach
-                val label = o["label"]?.jsonPrimitive?.content ?: return@forEach
-                val files = o["files"]?.jsonArray?.mapNotNull { runCatching { it.jsonPrimitive.content }.getOrNull() } ?: return@forEach
-                val step = Step(id, label, files)
-                // A step whose snapshot directory is gone can never be undone or redone: drop it instead of
-                // pointing undo at nothing.
-                if (File(dir, step.id.toString()).isDirectory) steps += step
+                val o = e.jsonObject
+                val id = o.getValue("id").jsonPrimitive.long
+                val label = o.getValue("label").jsonPrimitive.content
+                val files = o.getValue("files").jsonArray.map { it.jsonPrimitive.content }
+                steps += Step(id, label, files)
             }
             // Duplicated or non-increasing ids would make undo delete another step's snapshot.
             val ids = steps.map { it.id }
@@ -213,7 +210,16 @@ class History(private val root: File, private val dir: File, private val limit: 
             nextId = maxOf(obj["nextId"]?.jsonPrimitive?.long ?: 1L, (steps.maxOfOrNull { it.id } ?: 0L) + 1)
             baseId = obj["baseId"]?.jsonPrimitive?.long ?: 0L
             savedId = obj["savedId"]?.jsonPrimitive?.long ?: if (legacyDirty) -1L else currentId
-            if (steps.size != obj["steps"]?.jsonArray?.size) savedId = -1L
+            // Missing snapshots break the chain. Keep only steps reachable from the saved cursor.
+            val start = (0 until position).lastOrNull { !File(dir, steps[it].id.toString()).isDirectory }?.plus(1) ?: 0
+            val end = (position until steps.size).firstOrNull { !File(dir, steps[it].id.toString()).isDirectory } ?: steps.size
+            if (start > 0 || end < steps.size) {
+                savedId = -1L
+                if (start > 0) baseId = steps[start - 1].id
+                steps.subList(end, steps.size).clear()
+                steps.subList(0, start).clear()
+                position -= start
+            }
         }.onFailure {
             steps.clear()
             position = 0

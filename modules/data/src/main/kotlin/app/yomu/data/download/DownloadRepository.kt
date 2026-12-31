@@ -754,24 +754,25 @@ class DownloadRepository(
                 val requestedExt = extensionFor(t.mimeType, t.url)
                 val expectsText = requestedExt == ".html" || requestedExt == ".txt" || requestedExt == ".fb2" || requestedExt == ".md" || "html" in t.mimeType.orEmpty()
                 if (!expectsText && contentType?.startsWith("text/html") == true && ImageSniffer.looksLikeText(ImageSniffer.head(part))) {
-                    val sample = runCatching { part.inputStream().use { it.readNBytes(16_384).decodeToString() } }.getOrDefault("")
+                    val sample = runCatching { part.inputStream().use { app.yomu.data.book.EpubParser.readPrefix(it, 16_384).decodeToString() } }.getOrDefault("")
                     part.delete()
                     if (BookFormatSniffer.looksLikeChallengeHtml(sample)) {
                         throw AppError.NeedsWebView(t.url)
                     }
                     throw UnexpectedContentException("HTML instead of ${t.mimeType ?: ext}")
                 }
-                val resolvedExt = if (ext.isBlank() || ext == ".bin" || ext == ".dat") {
-                    BookFormatSniffer.detectExtension(part) ?: ext
-                } else {
-                    ext
-                }
-                val name = Files.sanitize(disposition?.let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrNull() } ?: (t.title + resolvedExt))
+                val resolvedExt = resolveBookExtension(part, ext)
+                val name = Files.sanitize(disposition?.let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrNull() } ?: t.title)
                 if (!stillRunning(t.id)) return
                 // Perform file move and library import outside the queue mutex so other downloads and Pause/Cancel
                 // are never blocked behind a large library import.
                 val (dest, outcome, finalPath) = withContext(NonCancellable) {
-                    val target = uniqueFile(booksDir, if (name.contains('.')) name else name + resolvedExt)
+                    val target = uniqueFile(booksDir, when {
+                        resolvedExt.isEmpty() -> name
+                        name.endsWith(resolvedExt, ignoreCase = true) -> name
+                        ext in setOf(".bin", ".dat", ".zip") && name.endsWith(ext, ignoreCase = true) -> name.dropLast(ext.length) + resolvedExt
+                        else -> name + resolvedExt
+                    })
                     validatorFile.delete()
                     if (!part.renameTo(target)) {
                         part.copyTo(target, overwrite = false)
@@ -1754,6 +1755,11 @@ class DownloadRepository(
             return f
         }
 
+        internal fun resolveBookExtension(file: File, ext: String): String =
+            if (ext.isBlank() || ext in setOf(".bin", ".dat", ".zip")) {
+                BookFormatSniffer.detectExtension(file) ?: ext
+            } else ext
+
         fun extensionFor(mime: String?, name: String): String {
             val m = mime.orEmpty().lowercase()
             val fromName = name.substringBefore('?').substringAfterLast('/').substringAfterLast('.', "").lowercase()
@@ -1776,7 +1782,7 @@ class DownloadRepository(
                 "application/zip" in m -> ".zip"
                 "html" in m && fromName !in setOf("epub", "pdf", "fb2", "mobi") -> ".html"
                 fromName.isNotEmpty() && fromName.length <= 5 -> ".$fromName"
-                else -> ".epub"
+                else -> ""
             }
         }
     }

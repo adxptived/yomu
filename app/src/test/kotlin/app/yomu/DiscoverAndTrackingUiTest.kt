@@ -349,7 +349,7 @@ class DiscoverAndTrackingUiTest {
         }
 
         awaitText("Time read")
-        val horizontalPager = hasScrollAction() and androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.HorizontalScrollAxisRange)
+        val horizontalPager = hasScrollToIndexAction() and androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.HorizontalScrollAxisRange)
         compose.onNode(horizontalPager).performScrollToIndex(2)
         awaitText("Favorite genres")
         awaitText("Cyberpunk")

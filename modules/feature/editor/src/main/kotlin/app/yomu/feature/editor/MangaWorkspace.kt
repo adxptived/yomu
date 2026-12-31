@@ -125,12 +125,12 @@ class MangaWorkspace(val root: File) {
     fun savePages(list: List<MangaPage>) {
         val json =
             JsonArray(list.map { p -> buildJsonObject { put("file", p.file); if (p.rotation != 0) put("rotation", p.rotation) } })
-        File(root, PAGES).writeText(json.toString())
+        writeTextAtomic(File(root, PAGES), json.toString())
         pages = list
     }
 
     fun saveInfo(value: ComicInfo) {
-        File(root, INFO).writeText(infoToJson(value).toString())
+        writeTextAtomic(File(root, INFO), infoToJson(value).toString())
         info = value
     }
 
@@ -207,8 +207,8 @@ class MangaWorkspace(val root: File) {
         /** Creates a working copy from already extracted page files (relative to [root]). */
         fun create(root: File, files: List<String>, info: ComicInfo): MangaWorkspace {
             root.mkdirs()
-            File(root, PAGES).writeText(JsonArray(files.map { buildJsonObject { put("file", it) } }).toString())
-            File(root, INFO).writeText(infoToJson(info).toString())
+            writeTextAtomic(File(root, PAGES), JsonArray(files.map { buildJsonObject { put("file", it) } }).toString())
+            writeTextAtomic(File(root, INFO), infoToJson(info).toString())
             return MangaWorkspace(root)
         }
 

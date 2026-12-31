@@ -13,6 +13,26 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class LnPluginManagerTest {
     @Test
+    fun storageIsScopedAndOldRevisionsCannotWrite() = runBlocking {
+        val manager = LnPluginManager(RuntimeEnvironment.getApplication()) { true }
+        val manifest = LnPluginManifest(id = "test.storage", name = "Storage", version = "1")
+        val plugin = manager.install(manifest, "first")
+        val value = kotlinx.serialization.json.JsonPrimitive(42)
+        manager.mutateStorage(plugin, "state", "set", "x", value)
+        manager.mutateStorage(plugin, "web", "set", "x", value)
+        manager.mutateStorage(plugin, "web", "set", "y", value)
+        manager.mutateStorage(plugin, "web", "delete", "x", null)
+        assertEquals(mapOf("y" to "42"), manager.webStorage(manifest.id))
+        assertEquals(mapOf("x" to "42"), manager.stateStorage(manifest.id))
+        assertTrue(manager.webStorage("test.other").isEmpty())
+        manager.mutateStorage(plugin, "state", "clear", "", null)
+        assertTrue(manager.stateStorage(manifest.id).isEmpty())
+        manager.install(manifest.copy(version = "2"), "second")
+        assertTrue(runCatching { manager.mutateStorage(plugin, "web", "clear", "", null) }.isFailure)
+        assertEquals(mapOf("y" to "42"), manager.webStorage(manifest.id))
+    }
+
+    @Test
     fun `rejected update keeps the previous revision and plugin settings`() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val manifest = LnPluginManifest(id = "test.novel", name = "Novel", version = "1")

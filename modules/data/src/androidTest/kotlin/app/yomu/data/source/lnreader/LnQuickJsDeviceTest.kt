@@ -21,19 +21,41 @@ import java.security.MessageDigest
 
 @RunWith(AndroidJUnit4::class)
 class LnQuickJsDeviceTest {
+    private val pluginId = "device.test." + java.util.UUID.randomUUID().toString().replace("-", "")
     private lateinit var server: MockWebServer
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Before
     fun setup() {
-        File(context.filesDir, "lnplugins").deleteRecursively()
         server = MockWebServer().apply { start() }
     }
 
     @After
     fun cleanup() {
         server.shutdown()
-        File(context.filesDir, "lnplugins").deleteRecursively()
+        File(context.filesDir, "lnplugins/$pluginId").deleteRecursively()
+    }
+
+    @Test
+    fun storageIsReadyAtModuleLoadAndPersistsAcrossContexts() = runBlocking {
+        val hostScript = context.assets.open("lnreader-host.js").bufferedReader().use { it.readText() }
+        val evaluator = QuickJsLnEvaluator(hostScriptProvider = { hostScript })
+        val manager = LnPluginManager(context) { true }
+        val code = """
+            const {storage, localStorage, sessionStorage} = require('@libs/storage');
+            const mode = storage.get('mode');
+            module.exports = {
+              save() { localStorage.set('x', 42); sessionStorage.set('s', 'ok'); },
+              read() { return [mode, localStorage.get('x'), sessionStorage.get('s')]; }
+            };
+        """.trimIndent()
+        val plugin = manager.install(LnPluginManifest(id = pluginId, name = "Storage", version = "1"), code)
+        manager.saveSettings(pluginId, mapOf("mode" to "dark"))
+        suspend fun call(method: String) = evaluator(
+            code, method, emptyList(), manager.settings(pluginId), manager.stateStorage(pluginId), manager.webStorage(pluginId),
+        ) { ns, op, key, value -> manager.mutateStorage(plugin, ns, op, key, value) }
+        call("save")
+        assertEquals("""["dark",42,"ok"]""", call("read"))
     }
 
     private fun localhostUrl(path: String): String =
@@ -93,7 +115,7 @@ class LnQuickJsDeviceTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
                 "/plugins.min.json" -> MockResponse().setBody(
-                    """[{"id":"device.test","name":"Device Test Novel","version":"1.0","lang":"en","url":"/plugin.js","site":"$base","sha256":"$sha256"}]""",
+                    """[{"id":"$pluginId","name":"Device Test Novel","version":"1.0","lang":"en","url":"/plugin.js","site":"$base","sha256":"$sha256"}]""",
                 )
                 "/plugin.js" -> MockResponse().setBody(pluginCode)
                 "/popular?page=1" -> MockResponse().setBody(
@@ -116,7 +138,7 @@ class LnQuickJsDeviceTest {
         val httpBridge = LnHttpBridge({ OkHttpClient() }, delayMsProvider = { 0L })
         val domBridge = LnDomBridge()
         val evaluator = QuickJsLnEvaluator(httpBridge, domBridge) { hostScript }
-        val host = LnJsHost(evaluate = { s, c, a, cfg -> evaluator(s, c, a, cfg) })
+        val host = LnJsHost(evaluate = { s, c, a, cfg, _ -> evaluator(s, c, a, cfg) })
         val manager = LnPluginManager(context, validator = { script -> host.validate(script) }, httpBridge = httpBridge)
 
         val manifests = manager.fetchRepositoryIndex(localhostUrl("/plugins.min.json"))

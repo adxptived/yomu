@@ -310,9 +310,11 @@ object GenreMatcher {
             if (itemGenres.isEmpty()) return false
             val tokens = HashSet<String>()
             for (raw in itemGenres) {
+                val parts = splitRawTag(raw)
+                if (parts.none { part -> part.any(Char::isLetterOrDigit) }) continue
                 val fullNorm = normalize(raw)
                 if (fullNorm.isNotEmpty()) tokens.add(fullNorm)
-                for (part in splitRawTag(raw)) {
+                for (part in parts) {
                     val token = normalize(part)
                     if (token.isNotEmpty()) {
                         tokens.add(token)

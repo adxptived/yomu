@@ -107,7 +107,7 @@ class NovelAndBookDownloadTest {
             assertTrue(rewritten.contains("""src="images/img_000.png""""))
             assertTrue(File(chDir, "images/img_000.png").isFile)
 
-            File(chDir, "index.html").writeText(Xhtml.page("Chapter 1", rewritten, null, css = ""))
+            File(chDir, "index.html").writeText(Xhtml.page("Chapter 1", rewritten + """<img src="images/img_000.png"/>""", null, css = ""))
             assertTrue(ChapterDownloadFiles.valid(ContentType.NOVEL, chDir))
 
             val ch2File = tmp.newFile("ch2.html").apply {
@@ -129,6 +129,7 @@ class NovelAndBookDownloadTest {
                     entries += e.name
                 }
             }
+            assertEquals(1, entries.count { it.endsWith("img_000.png") })
             assertTrue("mimetype" in entries)
             assertTrue("META-INF/container.xml" in entries)
             assertTrue("OEBPS/content.opf" in entries)

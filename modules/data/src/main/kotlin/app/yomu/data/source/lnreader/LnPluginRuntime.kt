@@ -34,6 +34,7 @@ internal class LnPluginRuntime(
     private val baseUrl: String = "",
     private val content: SourceContent = SourceContent.NOVEL,
     private val clockMs: () -> Long = { System.currentTimeMillis() },
+    private val filterCacheFile: java.io.File? = null,
     private val call: suspend (function: String, args: List<String>) -> String,
 ) {
     @Volatile
@@ -64,13 +65,39 @@ internal class LnPluginRuntime(
 
     suspend fun filterSpecs(): List<LnFilterMapper.FilterSpec> {
         cachedFilterSpecs?.let { return it }
-        val specs = runCatching {
+        filterCacheFile?.takeIf { it.isFile }?.let { file ->
+            val fromDisk = runCatching {
+                val obj = json.parseToJsonElement(file.readText()) as? JsonObject
+                LnFilterMapper.parseSpecs(obj)
+            }.getOrNull()
+            if (fromDisk != null) {
+                cachedFilterSpecs = fromDisk
+                return fromDisk
+            }
+        }
+        return try {
             val raw = call("__yomu_meta", emptyList())
             val obj = json.parseToJsonElement(raw) as? JsonObject
-            LnFilterMapper.parseSpecs(obj?.get("filters") as? JsonObject)
-        }.getOrDefault(emptyList())
-        cachedFilterSpecs = specs
-        return specs
+            val filtersObj = obj?.get("filters") as? JsonObject
+            val specs = LnFilterMapper.parseSpecs(filtersObj)
+            cachedFilterSpecs = specs
+            filterCacheFile?.let { file ->
+                runCatching {
+                    val tmp = java.io.File(file.parentFile, "${file.name}.tmp")
+                    tmp.writeText((filtersObj ?: JsonObject(emptyMap())).toString())
+                    if (!tmp.renameTo(file)) {
+                        file.writeText(tmp.readText())
+                        tmp.delete()
+                    }
+                }
+            }
+            specs
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            // Do not cache transient errors/timeouts as emptyList().
+            emptyList()
+        }
     }
 
     suspend fun filterList(): FilterList = LnFilterMapper.toFilterList(filterSpecs())
@@ -96,8 +123,11 @@ internal class LnPluginRuntime(
     suspend fun latest(page: Int): ItemsPage = popular(page, FilterList(), showLatest = true)
 
     private fun novels(raw: String): ItemsPage {
-        val entries = json.decodeFromString<List<Novel>>(raw)
-        return ItemsPage(entries.mapNotNull { it.item(baseUrl, content) }, entries.isNotEmpty())
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty() || trimmed == "null") return ItemsPage(emptyList(), false)
+        val entries = json.decodeFromString<List<Novel>>(trimmed)
+        val items = entries.mapNotNull { it.item(baseUrl, content) }
+        return ItemsPage(items, items.isNotEmpty())
     }
 
     suspend fun details(item: SItem, forceRefresh: Boolean = false): Pair<SItem, List<SChapter>> {
@@ -130,21 +160,30 @@ internal class LnPluginRuntime(
         }
         val collected = ArrayList<Chapter>()
         val startPage = if (cached != null && cached.totalPages in 1 until totalPages) {
-            // Incremental tail refresh: keep already-cached pages and fetch only new tail pages.
-            cached.totalPages + 1
+            // Re-fetch the previous tail page too so chapters added before it spilled onto page N+1 are not missed.
+            cached.totalPages
         } else {
             1
-        }
-        if (startPage == 1 && initialChapters.isNotEmpty()) {
-            collected.addAll(initialChapters)
         }
         val baseChapters = if (startPage > 1 && cached != null) cached.chapters else emptyList()
         val seenUrls = HashSet<String>(baseChapters.size + initialChapters.size)
         baseChapters.forEach { seenUrls.add(it.url) }
+        if (startPage == 1 && initialChapters.isNotEmpty()) {
+            initialChapters.forEach { ch ->
+                if (ch.path.isNotBlank() && seenUrls.add(ch.path)) {
+                    collected.add(ch)
+                }
+            }
+        }
 
         val firstPageToFetch = if (startPage == 1 && initialChapters.isNotEmpty()) 2 else startPage
+        var complete = true
         for (page in firstPageToFetch..totalPages) {
-            val pageDto = fetchPageWithRetry(novelPath, page) ?: break
+            val pageDto = fetchPageWithRetry(novelPath, page)
+            if (pageDto == null) {
+                complete = false
+                break
+            }
             pageDto.chapters.forEach { ch ->
                 if (ch.path.isNotBlank() && seenUrls.add(ch.path)) {
                     collected.add(ch)
@@ -156,22 +195,23 @@ internal class LnPluginRuntime(
         } else {
             baseChapters + mapChapters(collected, startIndex = baseChapters.size)
         }
-        chapterCache[novelPath] = CachedChapters(now, totalPages, merged)
+        if (complete) {
+            chapterCache[novelPath] = CachedChapters(now, totalPages, merged)
+        }
         return merged
     }
 
     private suspend fun fetchPageWithRetry(novelPath: String, page: Int): PageResult? {
-        var lastErr: Throwable? = null
         repeat(2) { attempt ->
             try {
                 val raw = call("parsePage", listOf(novelPath, page.toString()))
                 return json.decodeFromString<PageResult>(raw)
-            } catch (t: Throwable) {
-                lastErr = t
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
                 if (attempt == 0) delay(PAGE_RETRY_DELAY_MS)
             }
         }
-        if (lastErr != null) return null
         return null
     }
 
@@ -182,7 +222,7 @@ internal class LnPluginRuntime(
             idx++
             SChapter(
                 url = ch.path,
-                name = ch.name,
+                name = decodeHtmlEntities(ch.name),
                 number = ch.chapterNumber ?: idx.toFloat(),
                 dateUpload = parseReleaseTime(ch.releaseTime),
             )
@@ -194,7 +234,8 @@ internal class LnPluginRuntime(
         synchronized(contentCache) {
             contentCache[chapter.url]?.takeIf { now - it.fetchedAtMs < CHAPTER_CONTENT_TTL_MS }?.let { return it.html }
         }
-        val html = json.decodeFromString<String>(call("parseChapter", listOf(chapter.url)))
+        val rawHtml = call("parseChapter", listOf(chapter.url)).trim()
+        val html = if (rawHtml.isEmpty() || rawHtml == "null") "" else json.decodeFromString<String>(rawHtml)
         if (html.isNotBlank()) {
             synchronized(contentCache) {
                 contentCache[chapter.url] = CachedChapterContent(now, html)
@@ -271,11 +312,11 @@ internal class LnPluginRuntime(
             val parsedGenres = parseGenres(genres).ifEmpty { parseGenres(genre) }
             return SItem(
                 url = url,
-                title = name,
-                author = author,
-                artist = artist,
-                description = summary,
-                genres = parsedGenres,
+                title = decodeHtmlEntities(name),
+                author = author?.let(::decodeHtmlEntities),
+                artist = artist?.let(::decodeHtmlEntities),
+                description = summary?.let(::decodeHtmlEntities),
+                genres = parsedGenres.map(::decodeHtmlEntities),
                 status = parseStatus(status),
                 thumbnailUrl = normalizeImageUrl(cover, baseUrl),
                 type = sourceContent,
@@ -296,6 +337,8 @@ internal class LnPluginRuntime(
     )
 
     companion object {
+        private fun decodeHtmlEntities(raw: String): String =
+            if ('&' in raw) org.jsoup.parser.Parser.unescapeEntities(raw, false) else raw
         private const val MAX_CHAPTER_PAGES = 500
         private const val CHAPTER_CACHE_TTL_MS = 7L * 24 * 60 * 60_000L
         private const val DETAILS_DEDUPE_TTL_MS = 30_000L

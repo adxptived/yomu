@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.util
 
+import app.yomu.source.boundedText
 import okhttp3.Response
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
@@ -22,5 +23,5 @@ fun Element.attrOrText(css: String): String {
  * @param html the body of the response. Use only if the body was read before calling this method.
  */
 fun Response.asJsoup(html: String? = null): Document {
-    return Jsoup.parse(html ?: body.string(), request.url.toString())
+    return Jsoup.parse(html ?: body.boundedText(), request.url.toString())
 }

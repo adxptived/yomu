@@ -469,7 +469,7 @@ private fun TrackCard(
                             else stringResource(R.string.track_chapters, read),
                         )
                     },
-                    leadingIcon = { Icon(Icons.Outlined.MenuBook, null, Modifier.size(18.dp)) },
+                    leadingIcon = { Icon(ActionIcons.Book, null, Modifier.size(18.dp)) },
                 )
                 Box {
                     YomuAssistChip(

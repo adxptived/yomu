@@ -4,15 +4,17 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
-/** Writes [text] to a sibling temp file and renames it over [file], so a kill mid-write never leaves a torn file. */
-internal fun writeTextAtomic(file: File, text: String) {
-    file.parentFile?.mkdirs()
-    val tmp = File(file.parentFile, file.name + ".tmp")
-    tmp.writeText(text)
+internal fun writeTextAtomic(file: File, text: String) = publishEditorFile(file) { it.writeText(text) }
+
+internal fun publishEditorFile(file: File, write: (File) -> Unit) {
+    val parent = file.absoluteFile.parentFile
+    parent?.mkdirs()
+    val tmp = File.createTempFile(".yomu-", ".tmp", parent)
     try {
+        write(tmp)
         Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-    } catch (e: Exception) {
-        Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+    } finally {
+        tmp.delete()
     }
 }
 

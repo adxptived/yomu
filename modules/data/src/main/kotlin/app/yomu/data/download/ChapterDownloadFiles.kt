@@ -53,14 +53,7 @@ object ChapterDownloadFiles {
             }
         }
         val target = manifestFileFor(dir)
-        val tmp = File(target.parentFile, "${target.name}.${System.nanoTime()}.tmp")
-        runCatching {
-            tmp.writeText(lines)
-            if (!tmp.renameTo(target)) {
-                target.delete()
-                tmp.renameTo(target)
-            }
-        }.onFailure { tmp.delete() }
+        app.yomu.data.importing.publishFile(target) { it.writeText(lines) }
     }
 
     private fun crc32(file: File): Long {

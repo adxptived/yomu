@@ -327,8 +327,8 @@ fun HistoryPane(
                 ) {
                     listOf(
                         Triple("all", stringResource(CoreR.string.pages_filter_all), Icons.Outlined.GridView),
-                        Triple("books", stringResource(CoreR.string.history_filter_books), Icons.AutoMirrored.Outlined.MenuBook),
-                        Triple("manga", stringResource(CoreR.string.history_filter_manga), Icons.Outlined.AutoStories),
+                        Triple("books", stringResource(CoreR.string.history_filter_books), ActionIcons.Book),
+                        Triple("manga", stringResource(CoreR.string.history_filter_manga), ActionIcons.Manga),
                         Triple("audio", stringResource(CoreR.string.history_filter_audio), Icons.Outlined.Headphones),
                     ).forEach { (key, label, icon) ->
                         YomuFilterChip(

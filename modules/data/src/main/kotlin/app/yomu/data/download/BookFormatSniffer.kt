@@ -87,24 +87,21 @@ object BookFormatSniffer {
         ZipFile(file).use { zip ->
             val mimetype = zip.getEntry("mimetype")
             if (mimetype != null) {
-                val content = zip.getInputStream(mimetype).use { it.readBytes().decodeToString().trim() }
+                val content = zip.getInputStream(mimetype).use { app.yomu.data.book.EpubParser.readPrefix(it, 128).decodeToString().trim() }
                 if (content.equals("application/epub+zip", ignoreCase = true)) return@use ".epub"
+                if (content == "application/vnd.oasis.opendocument.text") return@use ".odt"
             }
-            var hasContainer = false
-            var hasWordDoc = false
+            if (zip.getEntry("META-INF/container.xml") != null) return@use ".epub"
+            if (zip.getEntry("word/document.xml") != null) return@use ".docx"
             var hasImages = false
             val entries = zip.entries()
             var checked = 0
             while (entries.hasMoreElements() && checked < 64) {
                 val name = entries.nextElement().name
                 checked++
-                if (name == "META-INF/container.xml") hasContainer = true
-                if (name.startsWith("word/") || name == "[Content_Types].xml") hasWordDoc = true
                 if (FormatDetector.isImage(name)) hasImages = true
             }
             when {
-                hasContainer -> ".epub"
-                hasWordDoc -> ".docx"
                 hasImages -> ".cbz"
                 else -> null
             }

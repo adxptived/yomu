@@ -36,8 +36,11 @@ sealed class Filter<T>(val name: String, var state: T) {
 class FilterList(val list: List<Filter<*>> = emptyList()) : List<Filter<*>> by list {
     constructor(vararg filters: Filter<*>) : this(filters.toList())
 
-    /** All leaf filters, flattening groups. */
-    fun leaves(): List<Filter<*>> = list.flatMap { if (it is Filter.Group) it.filters else listOf(it) }
+    /** All leaf filters, recursively flattening nested groups. */
+    fun leaves(): List<Filter<*>> = flattenLeaves(list)
+
+    private fun flattenLeaves(items: List<Filter<*>>): List<Filter<*>> =
+        items.flatMap { if (it is Filter.Group) flattenLeaves(it.filters) else listOf(it) }
 
     /**
      * A copy with the same structure and states that does not change when this list is edited (a running search keeps
@@ -70,11 +73,12 @@ class FilterList(val list: List<Filter<*>> = emptyList()) : List<Filter<*>> by l
     }
 
     private fun entryOf(f: Filter<*>): JsonElement = JsonObject(
-        mapOf(
-            KIND to JsonPrimitive(kindOf(f)),
-            NAME to JsonPrimitive(f.name),
-            VALUE to if (f is Filter.Group) JsonArray(f.filters.map(::entryOf)) else stateOf(f),
-        ),
+        buildMap {
+            put(KIND, JsonPrimitive(kindOf(f)))
+            put(NAME, JsonPrimitive(f.name))
+            filterKey(f)?.takeIf { it != f.name }?.let { put(KEY, JsonPrimitive(it)) }
+            put(VALUE, if (f is Filter.Group) JsonArray(f.filters.map(::entryOf)) else stateOf(f))
+        },
     )
 
     private fun restoreList(filters: List<Filter<*>>, arr: JsonArray) {
@@ -99,8 +103,19 @@ class FilterList(val list: List<Filter<*>> = emptyList()) : List<Filter<*>> by l
         }
     }
 
-    private fun sameFilter(f: Filter<*>, e: JsonObject): Boolean =
-        (e[KIND] as? JsonPrimitive)?.content == kindOf(f) && (e[NAME] as? JsonPrimitive)?.content == f.name
+    private fun filterKey(f: Filter<*>): String? = when (f) {
+        is Filter.CheckBox -> f.key
+        is Filter.TriState -> f.key
+        else -> null
+    }
+
+    private fun sameFilter(f: Filter<*>, e: JsonObject): Boolean {
+        if ((e[KIND] as? JsonPrimitive)?.content != kindOf(f)) return false
+        val savedKey = (e[KEY] as? JsonPrimitive)?.content
+        val currentKey = filterKey(f)
+        if (savedKey != null && currentKey != null) return savedKey == currentKey
+        return (e[NAME] as? JsonPrimitive)?.content == f.name
+    }
 
     private fun applyEntry(f: Filter<*>, e: JsonObject) {
         val v = e[VALUE] ?: return
@@ -139,6 +154,7 @@ class FilterList(val list: List<Filter<*>> = emptyList()) : List<Filter<*>> by l
     private companion object {
         const val KIND = "t"
         const val NAME = "n"
+        const val KEY = "k"
         const val VALUE = "v"
 
         fun kindOf(f: Filter<*>): String = when (f) {

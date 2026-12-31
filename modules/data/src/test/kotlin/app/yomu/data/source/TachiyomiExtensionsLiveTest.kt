@@ -147,13 +147,17 @@ class TachiyomiExtensionsLiveTest {
             require(popular.items.isNotEmpty()) { "popular is empty" }
             var steps = "popular=${popular.items.size}"
             stage = "latest"
-            if (s.supportsLatest) steps += " latest=" + runCatching { s.getLatest(1).items.size }.getOrElse { "ERR(${it.message?.take(60)})" }
-            // Find a title that has at least one readable chapter (official sites lock some chapters).
+            if (s.supportsLatest) steps += " latest=" + s.getLatest(1).items.size
+            // Find a title that has at least one readable chapter (official sites lock or age-gate some titles/chapters).
             var tried = 0
+            var lastError: Throwable? = null
             for (item in popular.items.take(4)) {
                 tried++
                 stage = "details #$tried ${item.url}"
-                val (details, chapters) = s.getDetailsAndChapters(item)
+                val (details, chapters) = runCatching { s.getDetailsAndChapters(item) }.getOrElse { e ->
+                    lastError = e
+                    continue
+                }
                 if (chapters.isEmpty()) continue
                 val candidates = (chapters.take(2) + chapters.takeLast(2)).distinctBy { it.url }
                 for (ch in candidates) {
@@ -163,11 +167,13 @@ class TachiyomiExtensionsLiveTest {
                     stage = "image ${pages.first().imageUrl ?: pages.first().url}"
                     val bytes = firstImage(s, pages.first())
                     stage = "search"
-                    val search = runCatching { s.search(details.title.take(12), s.getFilterList(), 1).items.size }.getOrElse { -1 }
+                    // A single-comic source can legitimately return no matches. A failed request must fail the check.
+                    val search = s.search(details.title.take(12), s.getFilterList(), 1).items.size
                     return@withTimeout "$steps details='${details.title.take(40)}' (author=${details.author?.take(20)}, cover=${details.thumbnailUrl != null}) " +
                         "chapters=${chapters.size} '${ch.name.take(30)}' pages=${pages.size} image=${bytes}B search=$search filters=${s.getFilterList().size} tried=$tried"
                 }
             }
+            lastError?.let { throw it }
             error("$steps: no readable chapter in the first $tried titles")
         }
     }

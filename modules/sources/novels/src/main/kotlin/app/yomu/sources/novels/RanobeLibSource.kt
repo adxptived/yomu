@@ -62,7 +62,10 @@ class RanobeLibSource(
         return list(page) {
             if (query.isNotBlank()) addQueryParameter("q", query.trim())
             for (f in filters.leaves()) when {
-                f is Filter.Sort && f.name == SORT -> f.selectedKey?.let { addQueryParameter("sort_by", it) }
+                f is Filter.Sort && f.name == SORT -> {
+                    f.selectedKey?.let { addQueryParameter("sort_by", it) }
+                    f.state?.let { s -> addQueryParameter("sort_type", if (s.ascending) "asc" else "desc") }
+                }
                 f is Filter.CheckBox && f.key.startsWith("status:") && f.state ->
                     addQueryParameter("status[]", f.key.removePrefix("status:"))
                 f is Filter.TriState && f.state != Filter.TriState.IGNORE -> {
@@ -125,9 +128,10 @@ class RanobeLibSource(
     }
 
     private suspend fun list(page: Int, query: okhttp3.HttpUrl.Builder.() -> Unit): ItemsPage {
+        val safePage = page.coerceAtLeast(1)
         val url = "$apiUrl/api/manga".toHttpUrl().newBuilder()
             .addQueryParameter("site_id[]", SITE_ID)
-            .addQueryParameter("page", page.toString())
+            .addQueryParameter("page", safePage.toString())
             .apply(query)
             .build().toString()
         val root = json.parseToJsonElement(getJsonText(url)).jsonObject

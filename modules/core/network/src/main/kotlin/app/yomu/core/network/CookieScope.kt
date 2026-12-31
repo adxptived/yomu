@@ -119,8 +119,8 @@ class CookieLedger(private val file: File? = null) {
         val wanted = hosts.map(::hostKey).toSet()
         val before = entries.size
         entries.removeAll { it.host in wanted }
-        paths.removeAll { it.first in wanted }
-        if (entries.size != before) save()
+        val pathsChanged = paths.removeAll { it.first in wanted }
+        if (pathsChanged || entries.size != before) save()
         return before - entries.size
     }
 
@@ -147,6 +147,7 @@ class CookieLedger(private val file: File? = null) {
     /** Immediately persists any pending changes (used on shutdown and in tests). */
     @Synchronized
     fun flush() {
+        ensureLoaded()
         saveScheduled.set(false)
         save()
     }
@@ -155,14 +156,9 @@ class CookieLedger(private val file: File? = null) {
         if (file == null) return
         if (!saveScheduled.compareAndSet(false, true)) return
         saveExecutor.schedule({
-            saveScheduled.set(false)
-            val snapshot = synchronized(this) {
-                buildString {
-                    entries.forEach { append("C\t").append(it.host).append('\t').append(it.path).append('\t').append(it.name).append('\n') }
-                    paths.forEach { (host, path) -> append("P\t").append(host).append('\t').append(path).append('\n') }
-                }
+            synchronized(this) {
+                if (saveScheduled.compareAndSet(true, false)) save()
             }
-            writeSnapshot(snapshot)
         }, SAVE_DEBOUNCE_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
     }
 
@@ -179,10 +175,15 @@ class CookieLedger(private val file: File? = null) {
         val f = file ?: return
         runCatching {
             f.parentFile?.mkdirs()
-            val tmp = File(f.parentFile, f.name + ".tmp")
-            tmp.writeText(snapshot)
-            if (!tmp.renameTo(f)) {
-                tmp.copyTo(f, overwrite = true)
+            val tmp = File.createTempFile("cookies-", ".tmp", f.absoluteFile.parentFile)
+            try {
+                tmp.writeText(snapshot)
+                java.nio.file.Files.move(
+                    tmp.toPath(), f.toPath(),
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                )
+            } finally {
                 tmp.delete()
             }
         }

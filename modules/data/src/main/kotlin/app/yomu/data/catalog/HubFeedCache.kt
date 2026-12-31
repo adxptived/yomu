@@ -214,12 +214,7 @@ class HubFeedCache(
                     sources = sources.map(CachedSourceMeta::from),
                     savedAtMs = savedAtMs,
                 )
-                val tmp = File(file.parentFile, "${file.name}.tmp")
-                tmp.writeText(json.encodeToString(envelope))
-                if (!tmp.renameTo(file)) {
-                    file.writeText(tmp.readText())
-                    tmp.delete()
-                }
+                app.yomu.data.importing.publishFile(file) { tmp -> tmp.writeText(json.encodeToString(envelope)) }
             }.onFailure { Timber.w(it, "Failed to persist hub source snapshot") }
         }
     }

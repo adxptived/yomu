@@ -47,6 +47,7 @@ object SourceFilterState {
         x = 31 * x + f.name.hashCode()
         if (f is Filter.Group) x = 31 * x + signature(f.filters)
         if (f is Filter.Select) x = 31 * x + f.values.hashCode()
+        if (f is Filter.Sort) x = 31 * x + f.values.hashCode()
         x
     }
 

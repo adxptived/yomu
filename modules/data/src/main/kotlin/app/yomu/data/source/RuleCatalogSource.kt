@@ -100,6 +100,7 @@ data class SourceRuleSpec(
  * Runtime [HttpSource] backed by a [SourceRuleSpec].
  */
 class RuleCatalogSource(val spec: SourceRuleSpec) : HttpSource() {
+    override val id: Long = app.yomu.source.SourceIds.generate("rule:${spec.id}", "all")
     override val name: String = spec.name
     override val lang: String = spec.lang
     override val baseUrl: String = spec.baseUrl.trimEnd('/')
@@ -107,30 +108,36 @@ class RuleCatalogSource(val spec: SourceRuleSpec) : HttpSource() {
         SourceContent.valueOf(spec.content.uppercase())
     }.getOrDefault(SourceContent.MANGA)
     override val supportsLatest: Boolean = spec.latest != null
+    override val supportsSearch: Boolean = spec.search != null
 
     override fun headersBuilder(): Headers.Builder = super.headersBuilder().apply {
         spec.headers.forEach { (k, v) -> set(k, v) }
     }
+
+    override fun imageHeaders(): Map<String, String> = spec.headers
 
     override suspend fun getPopular(page: Int): ItemsPage = fetchListing(spec.popular, page, null)
 
     override suspend fun getLatest(page: Int): ItemsPage =
         fetchListing(spec.latest ?: spec.popular, page, null)
 
-    override suspend fun search(query: String, filters: FilterList, page: Int): ItemsPage =
-        fetchListing(spec.search ?: spec.popular, page, query)
+    override suspend fun search(query: String, filters: FilterList, page: Int): ItemsPage {
+        val searchRule = spec.search ?: return ItemsPage(emptyList(), false)
+        return fetchListing(searchRule, page, query)
+    }
 
     private suspend fun fetchListing(rule: SourceRuleSpec.ListingRule, page: Int, query: String?): ItemsPage {
+        val safePage = page.coerceAtLeast(1)
         val path = rule.url
-            .replace("{page}", page.toString())
+            .replace("{page}", safePage.toString())
             .replace("{query}", URLEncoder.encode(query.orEmpty(), "UTF-8"))
         val url = resolveUrl(path)
         val doc = Jsoup.parse(getText(url), url)
         val elements = doc.select(rule.list)
         val items = elements.mapNotNull { el ->
-            val link = extract(el, rule.link)?.let(::resolveUrl)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val link = extract(el, rule.link)?.let { resolveUrl(it, url) }?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             val title = extract(el, rule.title)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            val cover = rule.cover?.let { extract(el, it) }?.let(::resolveUrl)
+            val cover = rule.cover?.let { extract(el, it) }?.let { resolveUrl(it, url) }
             SItem(url = link, title = title, thumbnailUrl = cover, type = content, language = lang)
         }
         val hasNext = rule.next?.let { doc.select(it).isNotEmpty() } ?: false
@@ -170,7 +177,7 @@ class RuleCatalogSource(val spec: SourceRuleSpec) : HttpSource() {
             artist = rule.artist?.let { doc.selectFirst(it)?.text()?.trim() }?.takeIf { it.isNotBlank() } ?: item.artist,
             description = rule.description?.let { doc.selectFirst(it)?.text()?.trim() }?.takeIf { it.isNotBlank() } ?: item.description,
             genres = rule.genres?.let { doc.select(it).mapNotNull { g -> g.text().trim().takeIf(String::isNotEmpty) } }?.ifEmpty { item.genres } ?: item.genres,
-            thumbnailUrl = rule.cover?.let { extract(doc, it) }?.let(::resolveUrl) ?: item.thumbnailUrl,
+            thumbnailUrl = rule.cover?.let { extract(doc, it) }?.let { resolveUrl(it, doc.location().ifBlank { baseUrl }) } ?: item.thumbnailUrl,
             status = status,
             initialized = true,
         )
@@ -184,8 +191,9 @@ class RuleCatalogSource(val spec: SourceRuleSpec) : HttpSource() {
     }
 
     private fun parseChapters(doc: org.jsoup.nodes.Document, rule: SourceRuleSpec.ChaptersRule): List<SChapter> {
+        val pageBase = doc.location().ifBlank { baseUrl }
         val list = doc.select(rule.list).mapNotNull { el ->
-            val link = extract(el, rule.link)?.let(::resolveUrl)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val link = extract(el, rule.link)?.let { resolveUrl(it, pageBase) }?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             val title = extract(el, rule.name)?.takeIf { it.isNotBlank() } ?: link.substringAfterLast('/')
             SChapter(url = link, name = title)
         }
@@ -197,7 +205,7 @@ class RuleCatalogSource(val spec: SourceRuleSpec) : HttpSource() {
         val url = resolveUrl(chapter.url)
         val doc = Jsoup.parse(getText(url), url)
         return doc.select(rule.list).mapNotNull { el ->
-            extract(el, rule.image)?.let(::resolveUrl)?.takeIf { it.isNotBlank() }
+            extract(el, rule.image)?.let { resolveUrl(it, url) }?.takeIf { it.isNotBlank() }
         }.mapIndexed { idx, img -> Page(idx, imageUrl = img) }
     }
 
@@ -210,10 +218,10 @@ class RuleCatalogSource(val spec: SourceRuleSpec) : HttpSource() {
         return root.html()
     }
 
-    private fun resolveUrl(raw: String): String {
+    private fun resolveUrl(raw: String, contextUrl: String = "$baseUrl/"): String {
         if (raw.startsWith("http://", true) || raw.startsWith("https://", true)) return raw
         if (raw.startsWith("//")) return "https:$raw"
-        return runCatching { URI(baseUrl).resolve(raw).toString() }.getOrDefault("$baseUrl/${raw.trimStart('/')}")
+        return runCatching { URI(contextUrl).resolve(raw).toString() }.getOrDefault("$baseUrl/${raw.trimStart('/')}")
     }
 
     /**

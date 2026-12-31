@@ -293,6 +293,14 @@ class ResumablePageFetcherTest {
     }
 
     @Test
+    fun `failed refresh keeps the last complete image`() = runBlocking {
+        val out = File(dir, "old.img").apply { writeBytes(png()) }
+        answer = { MockResponse.Builder().code(404).build() }
+        assertTrue(runCatching { fetch(out) }.isFailure)
+        assertArrayEquals(png(), out.readBytes())
+    }
+
+    @Test
     fun `the validated image replaces a stale final file atomically`() = runBlocking {
         val full = png()
         val base = "007.img"

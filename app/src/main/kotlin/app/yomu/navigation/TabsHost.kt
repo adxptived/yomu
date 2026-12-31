@@ -73,6 +73,11 @@ class TabsState(initial: TopLevel, val start: TopLevel = initial) {
 
     internal fun canPrepareActivity(shown: List<TopLevel>): Boolean =
         firstVisit && TopLevel.HISTORY in shown && composed.singleOrNull() == TopLevel.LIBRARY
+
+    internal fun canPrepareSettings(shown: List<TopLevel>): Boolean =
+        firstVisit && selected == TopLevel.LIBRARY && TopLevel.SETTINGS in shown &&
+            composed.all { it == TopLevel.LIBRARY || it == TopLevel.HISTORY } &&
+            (TopLevel.HISTORY !in shown || TopLevel.HISTORY in composed)
     private val reselects = androidx.compose.runtime.mutableStateMapOf<TopLevel, Int>()
 
     fun reselectVersion(tab: TopLevel): Int = reselects[tab] ?: 0
@@ -87,6 +92,7 @@ class TabsState(initial: TopLevel, val start: TopLevel = initial) {
     fun select(tab: TopLevel) {
         prepare(tab)
         if (tab == selected) return
+        firstVisit = false
         selected = tab
         ErrorLog.screen(tab.trailName)
     }
@@ -231,7 +237,9 @@ fun TabsHost(
 
     Layout(
         // A stationary opaque slot already paints the entire host. Only movement exposes the backing.
-        modifier = if (peek != null || blend != null) modifier.background(MaterialTheme.colorScheme.background) else modifier,
+        modifier = if (peek != null || (slideTransition && blend != null)) {
+            modifier.background(MaterialTheme.colorScheme.background)
+        } else modifier,
         content = {
             for (tab in state.composed) {
                 key(tab) {
@@ -310,7 +318,7 @@ fun TabsHost(
                     val s = BACK_PEEK_SCALE + (1f - BACK_PEEK_SCALE) * back.value
                     scaleX = s
                     scaleY = s
-                } else if (transition != null) {
+                } else if (transition != null && slideTransition) {
                     translationX = transition.belowX(progress.value)
                 }
             }

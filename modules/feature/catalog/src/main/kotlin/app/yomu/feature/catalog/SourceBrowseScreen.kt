@@ -546,12 +546,20 @@ private fun SearchPage(
     val templates by model.filterTemplates.collectAsStateWithLifecycle()
     val focusManager = LocalFocusManager.current
     var editing by rememberSaveable { mutableStateOf(false) }
+    var editedWhileOpen by remember { mutableStateOf(false) }
     val showPanel = results == null || editing
     val reduceMotion = LocalReduceMotion.current
     val run: () -> Unit = {
         focusManager.clearFocus()
         editing = false
+        editedWhileOpen = false
         model.submit()
+    }
+    val onPanelFilterChanged = remember(model) {
+        {
+            editedWhileOpen = true
+            onFilterChanged()
+        }
     }
 
     Column(Modifier.fillMaxSize().padding(top = topInset)) {
@@ -574,7 +582,12 @@ private fun SearchPage(
             }
             if (filters.isNotEmpty()) {
                 CatalogFilterButton(active.size) {
-                    if (results == null) run() else editing = !editing
+                    if (results == null || (editing && editedWhileOpen)) {
+                        run()
+                    } else {
+                        editing = !editing
+                        if (editing) editedWhileOpen = false
+                    }
                 }
             }
         }
@@ -603,13 +616,19 @@ private fun SearchPage(
                     },
                     onClearHistory = model::clearSearchHistory,
                     onRemoveHistory = model::removeSearchQuery,
-                    onChanged = onFilterChanged,
-                    onReset = model::resetFilters,
+                    onChanged = onPanelFilterChanged,
+                    onReset = {
+                        editedWhileOpen = true
+                        model.resetFilters()
+                    },
                     onReload = onReload,
                     onSearch = run,
                     templates = templates,
                     onSaveTemplate = model::saveFilterTemplate,
-                    onApplyTemplate = model::applyFilterTemplate,
+                    onApplyTemplate = {
+                        editedWhileOpen = true
+                        model.applyFilterTemplate(it)
+                    },
                     onDeleteTemplate = model::deleteFilterTemplate,
                     bottomInset = bottomInset,
                 )

@@ -182,6 +182,27 @@ class LnPluginManager(
         writeMapFile(pluginId, "web.json", values, ".web-")
     }
 
+    /** Merge each operation with the latest map, even when two pages load concurrently. */
+    @Synchronized
+    internal fun mutateStorage(plugin: LnPlugin, namespace: String, op: String, key: String, value: kotlinx.serialization.json.JsonElement?) {
+        val id = plugin.manifest.id
+        check(activeDirectory(pluginDirectory(id)) == plugin.directory) { "Plugin revision changed" }
+        val file = when (namespace) {
+            "db" -> "settings.json"
+            "state" -> "state.json"
+            "web" -> "web.json"
+            else -> error("Unknown storage namespace")
+        }
+        val values = readMapFile(id, file).toMutableMap()
+        when (op) {
+            "clear" -> values.clear()
+            "delete" -> values.remove(key)
+            "set" -> values[key] = if (namespace == "db" && value is kotlinx.serialization.json.JsonPrimitive) value.content else value.toString()
+            else -> error("Unknown storage operation")
+        }
+        writeMapFile(id, file, values, ".storage-")
+    }
+
     private fun readMapFile(pluginId: String, fileName: String): Map<String, String> {
         val file = AtomicFile(pluginDirectory(pluginId).child(fileName))
         return runCatching {

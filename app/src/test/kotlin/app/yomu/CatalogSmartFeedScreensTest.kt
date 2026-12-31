@@ -426,6 +426,14 @@ class CatalogSmartFeedScreensTest {
         @Suppress("UNCHECKED_CAST")
         val updates = ExtensionManager::class.java.getDeclaredField("_updates").apply { isAccessible = true }
             .get(manager) as MutableStateFlow<List<ExtensionUpdate>>
+        // The Updates pane only offers bulk review when at least one repository is active.
+        @Suppress("UNCHECKED_CAST")
+        val stores = ExtensionManager::class.java.getDeclaredField("_stores").apply { isAccessible = true }
+            .get(manager) as MutableStateFlow<List<app.yomu.data.source.StoreState>>
+        stores.value = listOf(app.yomu.data.source.StoreState(
+            url = candidate.storeUrl, name = "Fixture", badge = null, signingKey = null, website = null,
+            addedAt = 1L, extensionCount = 1, error = null,
+        ))
         updates.value = listOf(ExtensionUpdate(installed, candidate))
         compose.setContent {
             YomuTheme(forceDark = false) {
@@ -512,6 +520,8 @@ class CatalogSmartFeedScreensTest {
         assertTrue(!linkOpened)
         dialogBack()
         compose.mainClock.advanceTimeBy(600)
+        compose.onNodeWithText("Mine").performClick()
+        compose.awaitNode(hasText("Manage") and hasClickAction())
         compose.onNodeWithText("Manage").performClick()
         compose.onNodeWithContentDescription("Installed extensions").performClick()
         compose.awaitNode(hasText("Manga", substring = true))
@@ -653,10 +663,13 @@ class CatalogSmartFeedScreensTest {
         compose.onNode(androidx.compose.ui.test.isDialog()).captureRoboImage("build/outputs/roborazzi/catalog_tags_list.png")
         verifyActionColumn("List")
         compose.waitUntil(5_000) { runBlocking { settings.catalogSearchTagsLayout.get() } == SearchTagsLayout.GROUPS }
-        compose.onNodeWithText("Filters").performClick()
-        compose.onNodeWithText("Manga").performClick()
-        compose.onNodeWithText("Novels").performClick()
-        compose.onNodeWithText("Strict tag matching").performClick()
+        val inFilters = hasAnyAncestor(androidx.compose.ui.test.isDialog()) and hasClickAction()
+        for (label in listOf("Filters", "Manga", "Novels", "Strict tag matching")) {
+            val option = hasText(label) and inFilters
+            compose.awaitNode(option, timeoutMillis = 8_000)
+            compose.onNode(option).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+            compose.mainClock.advanceTimeBy(500)
+        }
         awaitText("Apply · 4")
         compose.onNodeWithText("Saved").performClick()
         compose.onNodeWithText("Save filters").performClick()

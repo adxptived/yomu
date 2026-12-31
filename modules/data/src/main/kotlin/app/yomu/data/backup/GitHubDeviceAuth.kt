@@ -1,5 +1,6 @@
 package app.yomu.data.backup
 
+import app.yomu.source.boundedText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -67,7 +68,7 @@ class GitHubDeviceAuth(private val client: OkHttpClient, private val endpoint: S
         val request = Request.Builder().url("$endpoint/$path").header("Accept", "application/json").post(body).build()
         client.newCall(request).execute().use { response ->
             check(response.isSuccessful) { "GitHub authorization request failed (HTTP ${response.code})" }
-            response.body.string()
+            response.body.boundedText()
         }
     }
 }
