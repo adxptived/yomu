@@ -1,4 +1,4 @@
-- Google Drive sync, PDF-to-EPUB conversion, and EPUB saving for downloaded web novels.
-- Reading comfort: eye-rest reminders, chapter peeking without losing your place, one-tap highlights, read-aloud from any sentence, and new manga options.
-- Redesigned Sources with auto-updating extensions, faster library tracking, and richer Shikimori, MyAnimeList & MangaBaka pages.
-- Smarter For You picks, custom cover badges, refreshed audio widgets, and more reliable YouTube & catalogs.
+- Google Drive sync, reliable large-library backups, and PDF/web-novel export to EPUB.
+- Library upgrades: pin favorites to the top, Focus hub, flexible tile layouts, and custom cover badges.
+- Reading comfort: eye-rest reminders, chapter peeking, one-tap highlights, read-aloud from any sentence, and new manga options.
+- Redesigned Sources & Tracking with rating sync, setup guide, richer Shikimori/MAL/MangaBaka pages, fixed tracker login, and smarter For You picks.

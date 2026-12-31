@@ -1,4 +1,4 @@
-- Synchro Google Drive, conversion de PDF en EPUB et sauvegarde EPUB des webnovels téléchargés.
-- Confort de lecture : pauses visuelles, aperçu de chapitre sans perdre sa page, surlignage rapide, lecture audio depuis une phrase et options manga.
-- Espace Sources repensé avec mises à jour auto des extensions, suivi plus rapide et fiches enrichies Shikimori, MyAnimeList et MangaBaka.
-- Recommandations Pour vous plus pertinentes, badges de couverture, widgets audio et YouTube plus fiable.
+- Synchro Google Drive, sauvegardes fiables pour grandes bibliothèques et export PDF/webnovels en EPUB.
+- Bibliothèque enrichie : épingler ses favoris en haut, Focus hub, mises en page flexibles et badges de couverture.
+- Confort de lecture : pauses visuelles, aperçu de chapitre, surlignage rapide, lecture audio et options manga.
+- Sources et Suivi repensés avec synchro des notes, guide, connexion AniList/MAL corrigée et Pour vous plus pertinent.
