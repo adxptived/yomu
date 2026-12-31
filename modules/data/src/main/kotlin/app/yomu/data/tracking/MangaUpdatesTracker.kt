@@ -6,6 +6,8 @@ import app.yomu.domain.tracking.TrackSearchResult
 import app.yomu.domain.tracking.TrackService
 import app.yomu.domain.tracking.TrackStatus
 import app.yomu.source.await
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
@@ -41,7 +43,8 @@ class MangaUpdatesTracker(store: TrackerStore, keys: TrackerKeys, client: () -> 
         val response = client().newCall(Request.Builder().url("$baseUrl/v1/account/login").put(body).build()).await()
         response.use { r ->
             if (!r.isSuccessful) throw TrackerException("MangaUpdates: sign-in failed (HTTP ${r.code})", unauthorized = r.code == 401, code = r.code)
-            val value = try { json.parseToJsonElement(r.body.boundedText()) } catch (_: Exception) { throw TrackerException("MangaUpdates: invalid sign-in response") }
+            val rawBody = withContext(Dispatchers.IO) { r.body.boundedText() }
+            val value = try { json.parseToJsonElement(rawBody) } catch (_: Exception) { throw TrackerException("MangaUpdates: invalid sign-in response") }
             val context = value["context"].obj() ?: throw TrackerException("MangaUpdates: invalid sign-in response")
             val token = context["session_token"].str()?.takeIf { it.isNotBlank() } ?: throw TrackerException("MangaUpdates: missing session token")
             val uid = context["uid"].long()?.takeIf { it > 0 } ?: throw TrackerException("MangaUpdates: invalid account ID")

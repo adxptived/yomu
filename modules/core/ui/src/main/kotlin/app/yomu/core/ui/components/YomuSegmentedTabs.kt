@@ -83,6 +83,8 @@ fun YomuOptions(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    // Disable inside a scrolling sheet to avoid pulling the parent down to this row on open.
+    revealSelection: Boolean = true,
 ) {
     YomuSegmentedTabs(
         tabs = labels.mapIndexed { index, label -> YomuSegmentedTab(index.toString(), label) },
@@ -91,6 +93,7 @@ fun YomuOptions(
         modifier = modifier,
         contentPadding = PaddingValues(0.dp),
         glass = true,
+        revealSelection = revealSelection,
     )
 }
 

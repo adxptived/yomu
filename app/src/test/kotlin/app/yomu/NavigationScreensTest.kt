@@ -333,8 +333,10 @@ class NavigationScreensTest {
     fun mixedLibraryShowsCatalogSectionOnce() {
         val koin = GlobalContext.get()
         val settings = koin.get<AppSettings>()
+        val wasUnified = runBlocking { settings.libraryUnified.get() }
         val wasShelfHidden = runBlocking { settings.libraryShelfHidden.get() }
         runBlocking {
+            settings.libraryUnified.set(false)
             settings.libraryShelfHidden.set(false)
             importBook("Local Reader Book", "mixed-local.epub")
             koin.get<app.yomu.core.database.YomuDatabase>().catalog().insert(
@@ -372,7 +374,10 @@ class NavigationScreensTest {
                 )
             }
         } finally {
-            runBlocking { settings.libraryShelfHidden.set(wasShelfHidden) }
+            runBlocking {
+                settings.libraryShelfHidden.set(wasShelfHidden)
+                settings.libraryUnified.set(wasUnified)
+            }
         }
     }
 

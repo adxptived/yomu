@@ -391,13 +391,30 @@ private suspend fun resolveImageSize(context: Context, model: Any): Pair<Int, In
     }.getOrNull()
 }
 
+private const val MAX_DECODED_IMAGE_PIXELS = 16_000_000L
+
+private fun computeSampleSize(width: Int, height: Int, maxPixels: Long = MAX_DECODED_IMAGE_PIXELS): Int {
+    if (width <= 0 || height <= 0) return 1
+    var sample = 1
+    while ((width.toLong() / sample) * (height.toLong() / sample) > maxPixels) {
+        sample *= 2
+    }
+    return sample
+}
+
 private suspend fun loadBitmap(context: Context, model: Any): Bitmap? = withContext(Dispatchers.IO) {
     if (model is File && model.exists()) {
-        return@withContext BitmapFactory.decodeFile(model.absolutePath)
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(model.absolutePath, bounds)
+        val opts = BitmapFactory.Options().apply { inSampleSize = computeSampleSize(bounds.outWidth, bounds.outHeight) }
+        return@withContext BitmapFactory.decodeFile(model.absolutePath, opts)
     }
     if (model is Uri) {
         return@withContext runCatching {
-            context.contentResolver.openInputStream(model)?.use { BitmapFactory.decodeStream(it) }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(model)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            val opts = BitmapFactory.Options().apply { inSampleSize = computeSampleSize(bounds.outWidth, bounds.outHeight) }
+            context.contentResolver.openInputStream(model)?.use { BitmapFactory.decodeStream(it, null, opts) }
         }.getOrNull()
     }
     runCatching {

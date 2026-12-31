@@ -181,14 +181,17 @@ fun Modifier.glassFinish(
             }
         }
     } else null
+    val insideSheet = LocalInsideSheet.current
     val fill = when (backdrop) {
         is GlassBackdrop.Capture -> Modifier.hazeEffect(backdrop.state) {
-            backgroundColor = scheme.background
+            // Inside a translucent YomuSheet, an opaque backgroundColor erases the sheet's frosted window blur.
+            backgroundColor = if (insideSheet && role == GlassFinishRole.TopBar) Color.Transparent else scheme.background
             blurRadius = role.blur
             inputScale = HazeInputScale.Auto
             if (HazeDefaults.blurEnabled()) mask = tail
             tints = if (backdrop.untinted) emptyList() else listOf(HazeTint(tint))
             fallbackTint = HazeTint(when {
+                insideSheet && role == GlassFinishRole.TopBar -> Color.Transparent
                 role == GlassFinishRole.TopBar && backdrop.untinted -> base.copy(alpha = 0.22f)
                 else -> base
             })

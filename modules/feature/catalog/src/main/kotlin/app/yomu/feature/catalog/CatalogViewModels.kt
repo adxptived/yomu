@@ -466,7 +466,17 @@ class CatalogHomeViewModel(
 
     /** Adds the titles to the tab or takes them out of it. */
     fun setTab(entryIds: Collection<Long>, tabId: Long, member: Boolean) = viewModelScope.launch(ScreenErrors) { catalog.tabs.setOnline(entryIds, tabId, member) }
-    fun removeFromLibrary(entryIds: Collection<Long>) = viewModelScope.launch(ScreenErrors) { entryIds.forEach { catalog.setFavorite(it, false) } }
+    fun removeFromLibrary(entryIds: Collection<Long>) = viewModelScope.launch(ScreenErrors) {
+        entryIds.forEach { catalog.setFavorite(it, false) }
+        val pinKeys = entryIds.map { "online:$it" }.toSet()
+        settings.libraryPins.update { it - pinKeys }
+    }
+
+    val libraryPins: StateFlow<Set<String>> = settings.libraryPins.stateIn(viewModelScope)
+
+    fun togglePin(key: String) = viewModelScope.launch(ScreenErrors) {
+        settings.libraryPins.update { if (key in it) it - key else it + key }
+    }
 
     fun setSourceSort(mode: SourceSortMode) = viewModelScope.launch(ScreenErrors) { settings.sourceSort.set(mode) }
 
@@ -2288,9 +2298,18 @@ class TitleViewModel(
         if (name.isNotBlank()) onCreated(catalog.tabs.create(name))
     }
 
+    val libraryPins: StateFlow<Set<String>> = settings.libraryPins.stateIn(viewModelScope)
+
+    fun togglePin(key: String) = viewModelScope.launch(ScreenErrors) {
+        settings.libraryPins.update { if (key in it) it - key else it + key }
+    }
+
     fun setFavorite(favorite: Boolean, tabIds: Set<Long> = emptySet()) = viewModelScope.launch(ScreenErrors) {
         runCatchingApp { catalog.setFavorite(entryId, favorite, tabIds) }
-            .onSuccess { _events.send(CatalogEvent.Message(if (favorite) R.string.title_added else R.string.title_removed)) }
+            .onSuccess {
+                if (!favorite) settings.libraryPins.update { it - "online:$entryId" }
+                _events.send(CatalogEvent.Message(if (favorite) R.string.title_added else R.string.title_removed))
+            }
             .onFailure { _events.send(CatalogEvent.Failure(it)) }
     }
 

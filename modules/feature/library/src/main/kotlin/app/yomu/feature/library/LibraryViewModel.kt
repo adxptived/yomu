@@ -474,16 +474,52 @@ class LibraryViewModel(
     val sort = settings.librarySort.stateIn(viewModelScope)
     val ascending = settings.libraryAscending.stateIn(viewModelScope)
     val grid = settings.libraryGrid.stateIn(viewModelScope)
+    val layout: StateFlow<app.yomu.core.datastore.LibraryLayout> = combine(
+        settings.libraryLayout.flow,
+        settings.libraryGrid.flow,
+    ) { layout, grid ->
+        when {
+            !grid && layout.isGrid -> app.yomu.core.datastore.LibraryLayout.LIST
+            grid && !layout.isGrid -> app.yomu.core.datastore.LibraryLayout.GRID
+            else -> layout
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), settings.libraryLayout.default)
     val coverBadge = settings.libraryCoverBadge.stateIn(viewModelScope)
     val columns = settings.gridColumns.stateIn(viewModelScope)
+    val showAuthor = settings.libraryShowAuthor.stateIn(viewModelScope)
+    val showProgress = settings.libraryShowProgress.stateIn(viewModelScope)
+    val showUnreadBadge = settings.libraryShowUnreadBadge.stateIn(viewModelScope)
     /** The long-press wheel: drag to an action and lift (a game wheel), or tap an action. */
     val radialDrag = settings.radialDrag.stateIn(viewModelScope)
     val showContinue = settings.showContinueReading.stateIn(viewModelScope)
+    val headerStyle = settings.libraryHeaderStyle.stateIn(viewModelScope)
 
     /** The "From the catalog" row: hidden by the user, and whether it sits under the books. */
+    val pins = settings.libraryPins.stateIn(viewModelScope)
+    // A pin must be accessible even when its original page has not been loaded yet.
+    val pinnedBooks = pins.flatMapLatest { keys ->
+        val sources = keys.mapNotNull { key ->
+            val id = (app.yomu.data.library.LibraryProjectionKey.parse(key) as? app.yomu.data.library.LibraryProjectionKey.Book)?.id
+            id?.let { books.observeBook(it) }
+        }
+        if (sources.isEmpty()) flowOf(emptyList<Book>()) else combine(sources) { it.filterNotNull() }
+    }.combine(pendingDelete) { list, pending -> list.filterNot { it.id in pending } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val recentRow = settings.libraryRecentRow.stateIn(viewModelScope)
+    val compactPins = settings.libraryCompactPins.stateIn(viewModelScope)
+    val movingControls = settings.libraryMovingControls.stateIn(viewModelScope)
+    fun setRecentRow(value: Boolean) = viewModelScope.launch(ScreenErrors) { settings.libraryRecentRow.set(value) }
+    fun setCompactPins(value: Boolean) = viewModelScope.launch(ScreenErrors) { settings.libraryCompactPins.set(value) }
+    fun setMovingControls(value: Boolean) = viewModelScope.launch(ScreenErrors) { settings.libraryMovingControls.set(value) }
+    fun pin(key: String, value: Boolean) = viewModelScope.launch(ScreenErrors) {
+        settings.libraryPins.update { if (value) it + key else it - key }
+    }
+
     val unified = settings.libraryUnified.stateIn(viewModelScope)
     fun setUnified(value: Boolean) = viewModelScope.launch(ScreenErrors) { settings.libraryUnified.set(value) }
     fun setContinue(value: Boolean) = viewModelScope.launch(ScreenErrors) { settings.showContinueReading.set(value) }
+    fun setHeaderStyle(value: app.yomu.core.datastore.LibraryHeaderStyle) = viewModelScope.launch(ScreenErrors) { settings.libraryHeaderStyle.set(value) }
     fun toggleHideFinished() = filter.update {
         it.copy(statuses = if (it.statuses == unfinishedStatuses) emptySet() else unfinishedStatuses)
     }
@@ -667,7 +703,24 @@ class LibraryViewModel(
     /** Selects the sort without touching the direction: the display sheet has its own direction row. */
     fun chooseSort(value: LibrarySort) = viewModelScope.launch(ScreenErrors) { settings.librarySort.set(value) }
 
-    fun setGrid(value: Boolean) = viewModelScope.launch(ScreenErrors) { settings.libraryGrid.set(value) }
+    fun setGrid(value: Boolean) = viewModelScope.launch(ScreenErrors) {
+        settings.setLibraryLayout(
+            if (value) app.yomu.core.datastore.LibraryLayout.GRID
+            else app.yomu.core.datastore.LibraryLayout.LIST,
+        )
+    }
+
+    fun setLayout(value: app.yomu.core.datastore.LibraryLayout) = viewModelScope.launch(ScreenErrors) {
+        settings.setLibraryLayout(value)
+    }
+
+    fun setCoverBadge(value: app.yomu.core.datastore.LibraryCoverBadge) = viewModelScope.launch(ScreenErrors) {
+        settings.libraryCoverBadge.set(value)
+    }
+
+    fun setShowAuthor(value: Boolean) = viewModelScope.launch(ScreenErrors) { settings.libraryShowAuthor.set(value) }
+    fun setShowProgress(value: Boolean) = viewModelScope.launch(ScreenErrors) { settings.libraryShowProgress.set(value) }
+    fun setShowUnreadBadge(value: Boolean) = viewModelScope.launch(ScreenErrors) { settings.libraryShowUnreadBadge.set(value) }
     fun setColumns(value: Int) = viewModelScope.launch(ScreenErrors) { settings.gridColumns.set(value) }
 
     /** Explicit order direction, for the display sheet's own control (not tied to re-picking the sort). */
@@ -1024,7 +1077,10 @@ class LibraryViewModel(
     private suspend fun bookCounts(ids: Set<Long>): Map<Long, Int> = ids.flatMap { tabs.bookTabsOf(it) }.groupingBy { it }.eachCount()
 
     /** Removes an online title from the library (and from its tabs). */
-    fun removeOnline(itemId: Long) = viewModelScope.launch(ScreenErrors) { catalog.setFavorite(itemId, false) }
+    fun removeOnline(itemId: Long) = viewModelScope.launch(ScreenErrors) {
+        catalog.setFavorite(itemId, false)
+        settings.libraryPins.update { it - "online:$itemId" }
+    }
 
     fun addTag(ids: Set<Long>, tag: String) = viewModelScope.launch(ScreenErrors) { books.addTag(ids, tag); clearSelection() }
 
@@ -1069,6 +1125,7 @@ class LibraryViewModel(
     fun commitDelete(ids: Set<Long>, deleteFiles: Boolean = false) = viewModelScope.launch(ScreenErrors) {
         try {
             books.delete(ids, deleteFiles)
+            settings.libraryPins.update { keys -> keys - ids.map { "book:$it" }.toSet() }
             if (deleteFiles) clearSelection()
         } finally {
             pendingDelete.update { it - ids }

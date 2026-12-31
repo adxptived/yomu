@@ -8,6 +8,8 @@ import app.yomu.domain.tracking.TrackEntry
 import app.yomu.domain.tracking.TrackSearchResult
 import app.yomu.domain.tracking.TrackService
 import app.yomu.source.await
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -255,7 +257,8 @@ abstract class Tracker(
                 continue
             }
             val retryWaitMs = response.use { r ->
-                val body = r.body.boundedText()
+                // await() only waits for headers. OAuth callbacks resume on the activity's main thread.
+                val body = withContext(Dispatchers.IO) { r.body.boundedText() }
                 when {
                     r.isSuccessful -> return body
                     allowNotFound && r.code == 404 -> return null

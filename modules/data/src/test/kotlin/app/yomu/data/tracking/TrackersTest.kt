@@ -78,6 +78,33 @@ class TrackersTest {
     }
 
     @Test
+    fun loginReadsResponseBodyOffTheCallingThread() = runBlocking {
+        val caller = Thread.currentThread()
+        val readers = CopyOnWriteArrayList<Thread>()
+        val monitored = client.newBuilder().eventListener(object : okhttp3.EventListener() {
+            override fun responseBodyStart(call: okhttp3.Call) {
+                readers += Thread.currentThread()
+            }
+        }).build()
+        val tracker = AniListTracker(store, keys, { monitored }, apiUrl = url("/graphql"))
+        val state = tracker.startAuth().toHttpUrl().queryParameter("state")
+        answer = { _, _ -> json("""{"data":{"Viewer":{"id":7,"name":"neko"}}}""") }
+        tracker.finishLogin("yomu://anilist-auth#access_token=test&state=$state")
+        val mal = MyAnimeListTracker(store, keys, { monitored }, apiUrl = url("/v2"), authBase = url("/oauth2"))
+        val malState = mal.startAuth().toHttpUrl().queryParameter("state")
+        answer = { request, _ ->
+            if (request.path == "/oauth2/token") {
+                json("""{"access_token":"test","refresh_token":"refresh","expires_in":3600}""")
+            } else {
+                json("""{"id":8,"name":"reader"}""")
+            }
+        }
+        mal.finishLogin("yomu://myanimelist-auth?code=test&state=$malState")
+        assertEquals(3, readers.size)
+        assertFalse("Network read on the login caller", caller in readers)
+    }
+
+    @Test
     fun aniListKeepsThePreviousAccountWhenTheNewProfileHasNoId() = runBlocking {
         val service = TrackService.ANILIST
         val t = AniListTracker(store, keys, { client }, apiUrl = url("/graphql"))

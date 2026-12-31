@@ -228,11 +228,22 @@ class WordsViewModel(private val context: Context, private val words: WordReposi
         runCatching {
             val dir = File(context.filesDir, "word_images").also { it.mkdirs() }
             val dest = File(dir, "w_${System.currentTimeMillis()}_${java.util.UUID.randomUUID().toString().take(8)}.jpg")
+            val maxDim = 960
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                android.graphics.BitmapFactory.decodeStream(stream, null, bounds)
+            } ?: return@runCatching null
+            var sample = 1
+            if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                while (bounds.outWidth / (sample * 2) >= maxDim || bounds.outHeight / (sample * 2) >= maxDim) {
+                    sample *= 2
+                }
+            }
+            val decodeOpts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
             val decoded = context.contentResolver.openInputStream(uri)?.use { stream ->
-                android.graphics.BitmapFactory.decodeStream(stream)
+                android.graphics.BitmapFactory.decodeStream(stream, null, decodeOpts)
             } ?: return@runCatching null
             try {
-                val maxDim = 960
                 val scaled = if (decoded.width > maxDim || decoded.height > maxDim) {
                     val ratio = maxDim.toFloat() / maxOf(decoded.width, decoded.height)
                     android.graphics.Bitmap.createScaledBitmap(

@@ -64,9 +64,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -87,6 +91,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.common.Files
 import app.yomu.core.common.TimeFormat
 import app.yomu.core.datastore.LibraryCoverBadge
+import app.yomu.core.datastore.LibraryHeaderStyle
+import app.yomu.core.datastore.LibraryLayout
 import app.yomu.core.datastore.Pref
 import app.yomu.core.datastore.SecretPref
 import app.yomu.core.datastore.SecretState
@@ -102,6 +108,7 @@ import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.AnimatedCheckIcon
 import app.yomu.core.ui.components.ExpressiveSlider
 import app.yomu.core.ui.components.ConfirmDialog
+import app.yomu.core.ui.components.FilterActionOverlay
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
@@ -111,6 +118,9 @@ import app.yomu.core.ui.components.LauncherIconImage
 import app.yomu.core.ui.components.LocalLauncherIcons
 import app.yomu.core.ui.components.NavTab
 import app.yomu.core.ui.components.PreferenceHeader
+import app.yomu.core.ui.components.SheetListCard
+import app.yomu.core.ui.components.SheetRowDivider
+import app.yomu.core.ui.components.SheetTitle
 import app.yomu.core.ui.components.TextInputDialog
 import app.yomu.core.ui.components.YomuCard
 import app.yomu.core.ui.components.YomuCheckbox
@@ -118,6 +128,7 @@ import app.yomu.core.ui.components.YomuDialog
 import app.yomu.core.ui.components.YomuFilterChip
 import app.yomu.core.ui.components.YomuRadioButton
 import app.yomu.core.ui.components.YomuSecondaryButton
+import app.yomu.core.ui.components.YomuSheet
 import app.yomu.core.ui.components.YomuTextButton
 import app.yomu.core.ui.components.animateMotionFloat
 import app.yomu.core.ui.components.glassAccent
@@ -126,6 +137,7 @@ import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.glassSelection
 import app.yomu.core.ui.components.pressPulse
 import app.yomu.core.ui.components.rememberHaptic
+import dev.chrisbanes.haze.hazeSource
 import app.yomu.core.ui.theme.Accent
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.core.ui.theme.yomuAccentContainerColor
@@ -845,10 +857,29 @@ internal fun ColumnScope.LibrarySection(vm: SettingsViewModel) {
     var removeFolder by remember { mutableStateOf<String?>(null) }
     val pick =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let(vm::addScanFolder) }
+    val currentLayout by s.libraryLayout.state()
+    val headerStyle by s.libraryHeaderStyle.state()
+    val resume by s.showContinueReading.state()
+    val mixed by s.libraryUnified.state()
+
+    PreferenceHeader(stringResource(R.string.set_lib_group_display))
     SettingsCard {
-        SwitchPref(vm, s.libraryGrid, R.string.set_grid)
-        val auto = stringResource(R.string.set_auto)
-        IntSliderPref(vm, s.gridColumns, R.string.set_columns, 0..6, label = { if (it == 0) auto else it.toString() })
+        ChoicePref(
+            vm = vm,
+            pref = s.libraryLayout,
+            title = R.string.set_lib_layout,
+            options = listOf(
+                LibraryLayout.GRID to stringResource(R.string.set_lib_layout_grid),
+                LibraryLayout.COMPACT_GRID to stringResource(R.string.set_lib_layout_cover_grid),
+                LibraryLayout.DETAILED_LIST to stringResource(R.string.set_lib_layout_detailed_list),
+                LibraryLayout.LIST to stringResource(R.string.set_lib_layout_list),
+            ),
+            after = { s.libraryGrid.set(s.libraryLayout.get().isGrid) },
+        )
+        if (currentLayout.isGrid) {
+            val auto = stringResource(R.string.set_auto)
+            IntSliderPref(vm, s.gridColumns, R.string.set_columns, 0..6, label = { if (it == 0) auto else it.toString() })
+        }
         ChoicePref(vm, s.libraryCoverBadge, R.string.set_cover_badge, listOf(
             LibraryCoverBadge.ICON to stringResource(R.string.set_badge_icon),
             LibraryCoverBadge.TYPE to stringResource(R.string.set_badge_type),
@@ -856,10 +887,37 @@ internal fun ColumnScope.LibrarySection(vm: SettingsViewModel) {
             LibraryCoverBadge.ICON_FORMAT to stringResource(R.string.set_badge_both),
             LibraryCoverBadge.NONE to stringResource(R.string.set_badge_none),
         ))
-        SwitchPref(vm, s.showContinueReading, R.string.set_show_continue)
-        // The row itself can be hidden or moved from the library; this is the way back.
-        SwitchPref(vm, s.libraryShelfHidden, R.string.set_catalog_shelf, R.string.set_catalog_shelf_sum, inverted = true)
+        SwitchPref(vm, s.libraryShowAuthor, R.string.set_lib_show_author)
+        SwitchPref(vm, s.libraryShowProgress, R.string.set_lib_show_progress)
+        SwitchPref(vm, s.libraryShowUnreadBadge, R.string.set_lib_show_unread)
         SwitchPref(vm, s.hideCovers, R.string.set_hide_covers, R.string.set_hide_covers_sum)
+    }
+
+    PreferenceHeader(stringResource(R.string.set_lib_group_sections))
+    SettingsCard {
+        ChoicePref(
+            vm = vm,
+            pref = s.libraryHeaderStyle,
+            title = R.string.set_lib_header_style,
+            options = listOf(
+                LibraryHeaderStyle.FOCUS to stringResource(R.string.set_lib_header_focus),
+                LibraryHeaderStyle.SEPARATE to stringResource(R.string.set_lib_header_separate),
+            ),
+        )
+        SwitchPref(vm, s.showContinueReading, R.string.set_show_continue)
+        if (resume) SwitchPref(vm, s.libraryRecentRow, R.string.set_lib_recent)
+        if (headerStyle == LibraryHeaderStyle.SEPARATE) {
+            SwitchPref(vm, s.libraryCompactPins, R.string.set_lib_compact)
+        }
+        SwitchPref(vm, s.libraryMovingControls, R.string.set_lib_move)
+        SwitchPref(vm, s.libraryUnified, R.string.set_lib_unified)
+        if (!mixed) {
+            SwitchPref(vm, s.libraryShelfHidden, R.string.set_catalog_shelf, R.string.set_catalog_shelf_sum, inverted = true)
+        }
+    }
+
+    PreferenceHeader(stringResource(R.string.set_lib_group_files))
+    SettingsCard {
         ChoicePref(vm, s.importMode, R.string.set_import_mode, listOf(
             "COPY" to stringResource(R.string.set_import_copy),
             "LINK" to stringResource(R.string.set_import_link),
@@ -2569,77 +2627,193 @@ internal fun ColumnScope.BackupSection(vm: SettingsViewModel, onOpenSync: () -> 
         val p = selected.manifest
         var replace by remember(selected) { mutableStateOf(false) }
         var chosen by remember(selected) { mutableStateOf(BackupCategory.entries.toSet()) }
-        YomuDialog(
-            onDismissRequest = vm::dismissBackupPreview,
-            title = { Text(stringResource(R.string.set_restore_preview_title)) },
-            text = {
+        val scrollState = rememberScrollState()
+        val displayName = selected.displayName?.takeIf { it.isNotBlank() }
+        val formattedDate = p.createdAt.takeIf { it > 0 }?.let {
+            stringResource(R.string.set_restore_preview_date, TimeFormat.formatDateTime(context, timeFormat, it))
+        }
+        YomuSheet(
+            onDismiss = vm::dismissBackupPreview,
+            maxHeightFraction = 0.82f,
+        ) {
+            SheetTitle(
+                text = stringResource(R.string.set_restore_preview_title),
+                subtitle = displayName ?: formattedDate,
+            )
+            FilterActionOverlay(
+                modifier = Modifier.weight(1f, fill = false),
+                action = { backdrop ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                    ) {
+                        GlassButton(
+                            onClick = vm::dismissBackupPreview,
+                            backdrop = backdrop,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(stringResource(CoreR.string.cancel))
+                        }
+                        GlassButton(
+                            onClick = { vm.confirmRestore(BackupOptions(merge = !replace, categories = chosen)) },
+                            accent = !replace,
+                            destructive = replace,
+                            enabled = chosen.isNotEmpty(),
+                            backdrop = backdrop,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(stringResource(R.string.set_restore))
+                        }
+                    }
+                },
+            ) { bottomInset, backdrop ->
                 Column(
-                    Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                    Modifier
+                        .fillMaxWidth()
+                        .hazeSource(backdrop)
+                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                        .drawWithContent {
+                            drawContent()
+                            if (scrollState.canScrollBackward) {
+                                val h = size.height.coerceAtLeast(1f)
+                                val fadePx = 16.dp.toPx().coerceAtMost(h * 0.25f)
+                                drawRect(
+                                    brush = Brush.verticalGradient(
+                                        0f to Color.Transparent,
+                                        (fadePx / h) to Color.Black,
+                                        1f to Color.Black,
+                                    ),
+                                    blendMode = BlendMode.DstIn,
+                                )
+                            }
+                        }
+                        .verticalScroll(scrollState)
+                        .padding(top = Dimens.xs, bottom = bottomInset),
                     verticalArrangement = Arrangement.spacedBy(Dimens.xs),
                 ) {
-                    selected.displayName?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
-                    if (p.createdAt > 0) {
-                        val whenMade = TimeFormat.formatDateTime(context, timeFormat, p.createdAt)
-                        Text(stringResource(R.string.set_restore_preview_date, whenMade))
-                    }
-                    Text(stringResource(R.string.set_restore_preview_counts, p.books, p.highlights, p.notes, p.bookmarks, p.words))
-                    Text(
-                        if (p.bookFiles > 0) stringResource(R.string.set_restore_preview_files, p.bookFiles, Files.humanSize(p.bytes))
-                        else stringResource(R.string.set_restore_preview_no_files),
-                    )
-                    val selectedBytes = if (BackupCategory.FILES in chosen) p.bytes else 0L
-                    Text(stringResource(R.string.set_restore_preview_selected_size, Files.humanSize(selectedBytes)))
-                    val availableSpace = selected.availableBytes
-                    Text(
-                        if (availableSpace == null) stringResource(R.string.set_restore_preview_available_unknown)
-                        else stringResource(R.string.set_restore_preview_available_size, Files.humanSize(availableSpace)),
-                    )
-                    if (!replace) Text(stringResource(R.string.set_restore_preview_merge))
-                    BackupCategory.entries.forEach { category ->
-                        val count = p.categories[category] ?: 0
-                        Row(
-                            Modifier.fillMaxWidth().heightIn(min = Dimens.touch).toggleable(value = category in chosen, role = Role.Checkbox) {
-                                chosen = if (it) chosen + category else chosen - category
-                            },
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            YomuCheckbox(
-                                checked = category in chosen,
-                                onCheckedChange = null,
-                            )
-                            Column(Modifier.padding(start = Dimens.xs)) {
-                                Text(backupCategoryLabel(category), style = MaterialTheme.typography.bodyMedium)
-                                Text("$count", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    SheetListCard {
+                        Column(Modifier.fillMaxWidth()) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.m),
+                                verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+                            ) {
+                                if (displayName != null && formattedDate != null) {
+                                    Text(
+                                        formattedDate,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Text(
+                                    stringResource(R.string.set_restore_preview_counts, p.books, p.highlights, p.notes, p.bookmarks, p.words),
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                            SheetRowDivider()
+                            Column(
+                                Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.m),
+                                verticalArrangement = Arrangement.spacedBy(Dimens.xxs),
+                            ) {
+                                Text(
+                                    if (p.bookFiles > 0) stringResource(R.string.set_restore_preview_files, p.bookFiles, Files.humanSize(p.bytes))
+                                    else stringResource(R.string.set_restore_preview_no_files),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                val selectedBytes = if (BackupCategory.FILES in chosen) p.bytes else 0L
+                                Text(
+                                    stringResource(R.string.set_restore_preview_selected_size, Files.humanSize(selectedBytes)),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                val availableSpace = selected.availableBytes
+                                Text(
+                                    if (availableSpace == null) stringResource(R.string.set_restore_preview_available_unknown)
+                                    else stringResource(R.string.set_restore_preview_available_size, Files.humanSize(availableSpace)),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                         }
                     }
-                    Row(
-                        Modifier.fillMaxWidth().clickable { replace = !replace },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        YomuCheckbox(checked = replace, onCheckedChange = { replace = it })
-                        Column(Modifier.padding(start = Dimens.xs)) {
-                            Text(stringResource(R.string.set_restore_replace), style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                stringResource(R.string.set_restore_replace_sum),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.error,
-                            )
+
+                    SheetListCard {
+                        Column(Modifier.fillMaxWidth()) {
+                            BackupCategory.entries.forEachIndexed { index, category ->
+                                if (index > 0) SheetRowDivider()
+                                val count = p.categories[category] ?: 0
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = Dimens.touch)
+                                        .toggleable(value = category in chosen, role = Role.Checkbox) {
+                                            chosen = if (it) chosen + category else chosen - category
+                                        }
+                                        .padding(horizontal = Dimens.l, vertical = Dimens.xs),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    YomuCheckbox(
+                                        checked = category in chosen,
+                                        onCheckedChange = null,
+                                    )
+                                    Text(
+                                        backupCategoryLabel(category),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f).padding(horizontal = Dimens.s),
+                                    )
+                                    Text(
+                                        "$count",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (count > 0) 0.9f else 0.55f),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    SheetListCard {
+                        Column(Modifier.fillMaxWidth()) {
+                            if (!replace) {
+                                Text(
+                                    stringResource(R.string.set_restore_preview_merge),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.m),
+                                )
+                                SheetRowDivider()
+                            }
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = Dimens.touch)
+                                    .toggleable(value = replace, role = Role.Checkbox) { replace = it }
+                                    .padding(horizontal = Dimens.l, vertical = Dimens.m),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                YomuCheckbox(checked = replace, onCheckedChange = null)
+                                Column(
+                                    Modifier.weight(1f).padding(start = Dimens.s),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        stringResource(R.string.set_restore_replace),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = if (replace) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        stringResource(R.string.set_restore_replace_sum),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
-            },
-            confirmButton = {
-                GlassButton(
-                    accent = true,
-                    enabled = chosen.isNotEmpty(),
-                    onClick = { vm.confirmRestore(BackupOptions(merge = !replace, categories = chosen)) },
-                ) {
-                    Text(stringResource(R.string.set_restore))
-                }
-            },
-            dismissButton = { YomuSecondaryButton(onClick = vm::dismissBackupPreview) { Text(stringResource(CoreR.string.cancel)) } },
-        )
+            }
+        }
     }
     if (confirmReset) {
         ConfirmDialog(stringResource(R.string.set_reset_all), stringResource(R.string.set_reset_all_confirm), stringResource(R.string.set_reset), onConfirm = vm::resetAll, onDismiss = { confirmReset = false }, destructive = true)

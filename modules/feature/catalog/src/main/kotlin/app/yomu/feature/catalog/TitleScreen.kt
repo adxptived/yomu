@@ -1,5 +1,6 @@
 package app.yomu.feature.catalog
 
+import androidx.compose.material.icons.filled.PushPin
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.outlined.Save
@@ -446,6 +447,7 @@ private fun TitleContent(
     val numberWidth = rememberNumberWidth(chapters, stats.total)
 
     val e = entry
+    val libraryPins by viewModel.libraryPins.collectAsStateWithLifecycle()
     val exportNovelEpub = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/epub+zip"),
     ) { uri ->
@@ -660,6 +662,18 @@ private fun TitleContent(
                                 MoreActionIcon(expanded = showMenu, contentDescription = stringResource(CoreR.string.more))
                             }
                             YomuDropdownMenu(showMenu, onDismissRequest = { showMenu = false }) {
+                                if (e?.favorite == true) {
+                                    val key = "online:${e.id}"
+                                    val pinned = key in libraryPins
+                                    YomuMenuItem(
+                                        text = stringResource(if (pinned) R.string.lib_unpin else R.string.lib_pin),
+                                        icon = Icons.Default.PushPin,
+                                        onClick = {
+                                            showMenu = false
+                                            viewModel.togglePin(key)
+                                        },
+                                    )
+                                }
                                 YomuMenuItem(
                                     text = stringResource(R.string.title_refresh),
                                     icon = ActionIcons.Refresh,

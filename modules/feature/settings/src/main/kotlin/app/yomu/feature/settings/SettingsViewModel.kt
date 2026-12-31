@@ -882,5 +882,20 @@ class SettingsViewModel(
         loadLogs()
     }
 
-    suspend fun readLog(file: File): String = withContext(Dispatchers.IO) { runCatching { file.readText().take(200_000) }.getOrDefault("") }
+    suspend fun readLog(file: File): String = withContext(Dispatchers.IO) {
+        runCatching {
+            val maxChars = 200_000
+            file.bufferedReader().use { reader ->
+                val out = StringBuilder(minOf(file.length().toInt().coerceAtLeast(0), maxChars))
+                val buf = CharArray(8192)
+                while (out.length < maxChars) {
+                    val toRead = minOf(buf.size, maxChars - out.length)
+                    val n = reader.read(buf, 0, toRead)
+                    if (n < 0) break
+                    out.append(buf, 0, n)
+                }
+                out.toString()
+            }
+        }.getOrDefault("")
+    }
 }

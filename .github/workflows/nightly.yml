@@ -1,6 +1,7 @@
 # A rolling "nightly" pre-release with APKs of the newest commit on main, published after CI passed on it.
 # The APK names never change, so these links always point to the newest build:
 #   https://github.com/<owner>/<repo>/releases/download/nightly/yomu-nightly-arm64-v8a.apk
+#   https://github.com/<owner>/<repo>/releases/download/nightly/yomu-nightly-armeabi-v7a.apk
 #   https://github.com/<owner>/<repo>/releases/download/nightly/yomu-nightly-x86_64.apk
 # versionName gets a "-nightly.<run>" suffix; "Check for updates" in the app ignores pre-releases.
 name: Nightly

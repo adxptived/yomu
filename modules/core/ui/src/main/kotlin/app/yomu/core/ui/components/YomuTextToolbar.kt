@@ -2,8 +2,17 @@ package app.yomu.core.ui.components
 
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuItem
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuKeys
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuSession
@@ -17,6 +26,10 @@ import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -26,9 +39,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -37,13 +52,23 @@ import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.platform.TextToolbar
 import androidx.compose.ui.platform.TextToolbarStatus
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import app.yomu.core.ui.R
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
+import kotlin.math.roundToInt
 
 /** Global handler to translate selected text from any SelectionContainer or text field. */
 val LocalTextTranslate = compositionLocalOf<((String) -> Unit)?> { null }
@@ -220,16 +245,13 @@ fun YomuTextToolbarHost(
             }
 
             if (quickItems.isNotEmpty()) {
-                val bounds = menu.dataProvider.contentBounds(coords)
-                val verticalOffsetPx = with(density) { 108.dp.toPx() }
-                val windowAnchor = coords.localToWindow(Offset(bounds.center.x, bounds.bottom + verticalOffsetPx))
-                QuickActionMenu(
-                    radial = true,
-                    anchor = windowAnchor,
+                val localBounds = menu.dataProvider.contentBounds(coords)
+                val topLeft = coords.localToWindow(localBounds.topLeft)
+                val windowBounds = Rect(topLeft, localBounds.size)
+                FloatingTextActionBar(
+                    bounds = windowBounds,
                     items = quickItems,
                     onDismiss = { menu.session.close() },
-                    onActionChosen = { menu.session.close() },
-                    focusable = false,
                 )
             }
         } else {
@@ -258,16 +280,98 @@ fun YomuTextToolbarHost(
                     }
                 }
                 if (items.isNotEmpty()) {
-                    val verticalOffsetPx = with(density) { 44.dp.toPx() }
-                    val anchor = Offset(active.rect.center.x, active.rect.bottom + verticalOffsetPx)
-                    QuickActionMenu(
-                        radial = true,
-                        anchor = anchor,
+                    FloatingTextActionBar(
+                        bounds = active.rect,
                         items = items,
                         onDismiss = { legacyRequest = null },
-                        onActionChosen = { legacyRequest = null },
-                        focusable = false,
                     )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Compact non-focusable Liquid Glass floating toolbar for text selection (Copy, Translate, Select all, etc.).
+ * Keeps native text selection handles intact without popping up the full radial wheel over descriptions.
+ */
+@Composable
+private fun FloatingTextActionBar(
+    bounds: Rect,
+    items: List<QuickMenuItem>,
+    onDismiss: () -> Unit,
+) {
+    val density = LocalDensity.current
+    val marginPx = with(density) { 12.dp.roundToPx() }
+    val aboveGapPx = with(density) { 12.dp.roundToPx() }
+    val belowGapPx = with(density) { 28.dp.roundToPx() }
+    val topSafePx = with(density) { 48.dp.roundToPx() }
+
+    val positionProvider = remember(bounds, marginPx, aboveGapPx, belowGapPx, topSafePx) {
+        object : PopupPositionProvider {
+            override fun calculatePosition(
+                anchorBounds: IntRect,
+                windowSize: IntSize,
+                layoutDirection: LayoutDirection,
+                popupContentSize: IntSize,
+            ): IntOffset {
+                val maxX = (windowSize.width - popupContentSize.width - marginPx).coerceAtLeast(marginPx)
+                val x = (bounds.center.x.roundToInt() - popupContentSize.width / 2).coerceIn(marginPx, maxX)
+                val aboveY = bounds.top.roundToInt() - popupContentSize.height - aboveGapPx
+                val belowY = bounds.bottom.roundToInt() + belowGapPx
+                val maxY = (windowSize.height - popupContentSize.height - marginPx).coerceAtLeast(topSafePx)
+                val y = if (aboveY >= topSafePx) aboveY else belowY.coerceIn(topSafePx, maxY)
+                return IntOffset(x, y)
+            }
+        }
+    }
+
+    Popup(
+        popupPositionProvider = positionProvider,
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = false, clippingEnabled = false),
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            shadowElevation = 0.dp,
+        ) {
+            Row(
+                modifier = Modifier
+                    .glassDropdownFinish(CircleShape)
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                items.forEach { item ->
+                    Row(
+                        modifier = Modifier
+                            .heightIn(min = 38.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                item.onClick()
+                                onDismiss()
+                            }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            item.icon,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            item.label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }

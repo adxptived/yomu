@@ -7,5 +7,5 @@ import org.koin.dsl.module
 val libraryModule = module {
     viewModel { LibraryViewModel(androidContext(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), getOrNull()) }
     viewModel { HistoryViewModel(get(), get(), get()) }
-    viewModel { (bookId: Long) -> BookDetailsViewModel(bookId, androidContext(), get(), get(), get(), get(), get(), get(), get(), get(), bookInfoLookup = get()) }
+    viewModel { (bookId: Long) -> BookDetailsViewModel(bookId, androidContext(), get(), get(), get(), get(), get(), get(), get(), get(), bookInfoLookup = get(), settings = get()) }
 }

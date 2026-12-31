@@ -152,6 +152,7 @@ import app.yomu.feature.downloads.DownloadsScreen
 import app.yomu.feature.editor.EditorScreen
 import app.yomu.feature.library.BookDetailsScreen
 import app.yomu.feature.library.LibraryScreen
+import app.yomu.feature.library.LibraryViewModel
 import app.yomu.feature.library.OnlineLibrary
 import app.yomu.feature.reader.DocxLayoutScreen
 import app.yomu.feature.reader.ReaderArgs
@@ -1193,12 +1194,14 @@ private inline fun <reified T : Any> NavGraphBuilder.screen(
 @Composable
 private fun LibraryTab(nav: NavHostController, tabs: TabsState) {
     val openTitle: (Long) -> Unit = { nav.navigate(TitleRoute(it)) }
-    val online = remember(nav, tabs) {
+    val libraryVm: LibraryViewModel = koinViewModel()
+    val online = remember(nav, tabs, libraryVm) {
         OnlineLibrary { snackbar, query, inset, grid ->
             // The combined library already has its own online feed. Build this model only for the online-only pane.
             val catalogVm: CatalogHomeViewModel = koinViewModel()
             OnlineLibraryPane(catalogVm, snackbar, query, inset, grid,
-                onOpenTitle = openTitle, onBrowse = { tabs.select(TopLevel.CATALOG) })
+                onOpenTitle = openTitle, onBrowse = { tabs.select(TopLevel.CATALOG) },
+                onRead = { libraryVm.continueOnline(it) })
         }
     }
     // Wide windows keep the grid and show the details of the tapped book in a pane beside it.
@@ -1211,9 +1214,8 @@ private fun LibraryTab(nav: NavHostController, tabs: TabsState) {
     val library: @Composable (Modifier) -> Unit = { modifier ->
         Box(modifier) {
             LibraryScreen(
-                viewModel = koinViewModel(),
-                // A tile tap opens the card; the explicit read action and the Continue shelf open the reader at
-                // the saved position. Both decisions come from LibraryOpenResolver, not from per-call exceptions.
+                viewModel = libraryVm,
+                // Single tap opens details. Double tap and the resume header go straight to the reader.
                 onOpenDetails = { if (twoPane) paneBook = it.id else nav.navigate(BookDetailsRoute(it.id)) },
                 onOpenEditor = { nav.navigate(EditorRoute(it.id)) },
                 onOpenBook = { nav.navigate(ReaderRoute(bookId = it.id)) },

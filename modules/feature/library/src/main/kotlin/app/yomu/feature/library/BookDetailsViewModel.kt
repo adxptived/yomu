@@ -80,7 +80,17 @@ class BookDetailsViewModel(
     private val audiobooks: app.yomu.data.audio.AudiobookStore,
     private val subscriptions: app.yomu.data.audio.AudioSubscriptionRepository,
     private val bookInfoLookup: app.yomu.data.catalog.BookInfoLookup? = null,
+    private val settings: app.yomu.core.datastore.AppSettings? = null,
 ) : ViewModel(), TrackingViewModel {
+    val pinned: StateFlow<Boolean> = settings?.libraryPins?.flow
+        ?.map { "book:$bookId" in it }
+        ?.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+        ?: MutableStateFlow(false)
+
+    fun togglePin() = viewModelScope.launch(ScreenErrors) {
+        val key = "book:$bookId"
+        settings?.libraryPins?.update { if (key in it) it - key else it + key }
+    }
     /** null while loading; a deleted book emits [Missing]. Seeded from in-memory snapshot for instant frame-0 display. */
     val book: StateFlow<Book?> = books.observeBook(bookId).map { it ?: MISSING }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), books.peekBook(bookId))

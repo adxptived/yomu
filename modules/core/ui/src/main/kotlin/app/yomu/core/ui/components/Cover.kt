@@ -108,12 +108,15 @@ enum class CoverPlaceholderStyle {
     AUTHOR,
     /** Audiobook cover: tonal gradient with headphones icon. */
     AUDIO,
+    /** Generated binding for tiles which draw their own title over the cover. */
+    BOOK_BACKGROUND,
 }
 
 @Composable
 private fun CoverFallback(title: String, style: CoverPlaceholderStyle, compact: Boolean = false) {
     when (style) {
         CoverPlaceholderStyle.BOOK -> BookCoverFallback(title, compact)
+        CoverPlaceholderStyle.BOOK_BACKGROUND -> BookCoverFallback(title, showTitle = false)
         CoverPlaceholderStyle.MANGA -> MangaCoverFallback(title, compact)
         CoverPlaceholderStyle.AUDIO -> AudioCoverFallback(title, compact)
         CoverPlaceholderStyle.CHARACTER -> PortraitCoverFallback(title, Icons.Outlined.Person, isAuthor = false, compact = compact)
@@ -122,7 +125,7 @@ private fun CoverFallback(title: String, style: CoverPlaceholderStyle, compact: 
 }
 
 @Composable
-private fun BookCoverFallback(title: String, compact: Boolean = false) {
+private fun BookCoverFallback(title: String, compact: Boolean = false, showTitle: Boolean = true) {
     val hue = placeholderHue(title)
     val binding = remember(hue) {
         val cloth = Color.hsl(hue, 0.38f, 0.34f)
@@ -132,7 +135,8 @@ private fun BookCoverFallback(title: String, compact: Boolean = false) {
             0.085f to cloth, 1f to shade,
         )
     }
-    CoverFallbackLabel(title, Modifier.fillMaxSize().background(binding), compact = compact)
+    val background = Modifier.fillMaxSize().background(binding)
+    if (showTitle) CoverFallbackLabel(title, background, compact = compact) else Box(background)
 }
 
 /**
@@ -553,7 +557,7 @@ fun CoverTypeBadge(
 }
 
 @Composable
-private fun CoverBadgeLabel(badge: CoverBadge, modifier: Modifier) {
+fun CoverBadgeLabel(badge: CoverBadge, modifier: Modifier = Modifier) {
     val tint = yomuAccentContentColor()
     val iconOnly = badge.text == null
     FlowRow(
@@ -602,6 +606,7 @@ fun BookGridItem(
     readLabel: String? = null,
     infoLabel: String? = null,
     coverBadge: CoverBadge? = null,
+    onDoubleClick: (() -> Unit)? = null,
 ) {
     val borderWidth by animateDpAsState(
         targetValue = if (selected || highlighted) 3.dp else 0.dp,
@@ -624,6 +629,7 @@ fun BookGridItem(
                         onClickLabel = readLabel,
                         role = Role.Button,
                         onClick = onClick,
+                        onDoubleClick = if (selectionMode) null else onDoubleClick,
                         onLongClick = onLongClick,
                     )
                     .semantics(mergeDescendants = true) {

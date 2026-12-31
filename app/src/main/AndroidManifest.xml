@@ -212,7 +212,16 @@
                 <data android:scheme="opds+http" />
                 <data android:scheme="opds+https" />
                 <data android:scheme="lnreader" />
+            </intent-filter>
+
+            <!-- Keep OAuth callbacks exclusive to TrackLoginActivity. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="yomu" />
+                <data android:host="add-source" />
+                <data android:host="add-repo" />
             </intent-filter>
 
             <!-- "Open with…" for books and comics -->

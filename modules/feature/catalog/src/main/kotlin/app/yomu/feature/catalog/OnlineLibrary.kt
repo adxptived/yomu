@@ -20,6 +20,7 @@ fun OnlineLibraryPane(
     gridState: LazyGridState,
     onOpenTitle: (Long) -> Unit,
     onBrowse: () -> Unit,
+    onRead: ((Long) -> Unit)? = null,
 ) {
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
     val total by viewModel.libraryTotal.collectAsStateWithLifecycle()
@@ -29,6 +30,6 @@ fun OnlineLibraryPane(
     CatalogEventsEffect(viewModel.events, snackbar, onOpenTitle)
     // The library screen draws the tab row itself, so the pane shows every online title.
     LibraryTab(favorites, total, display, tabs, tabMembers, viewModel, onOpenTitle, onBrowse, query, showTabs = false,
-        topInset = topInset, gridState = gridState,
+        topInset = topInset, gridState = gridState, onRead = onRead,
     )
 }

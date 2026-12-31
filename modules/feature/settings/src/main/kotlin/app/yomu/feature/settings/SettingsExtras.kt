@@ -462,7 +462,13 @@ internal fun ErrorLogSection(vm: SettingsViewModel, topInset: Dp = 0.dp) {
 private fun shareLogs(context: Context, files: List<File>) {
     runCatching {
         val out = File(Share.shareDir(context), "yomu-log.txt")
-        out.bufferedWriter().use { w -> files.forEach { f -> w.write("===== ${f.name} =====\n"); w.write(f.readText()); w.write("\n\n") } }
+        out.bufferedWriter().use { w ->
+            files.forEach { f ->
+                w.write("===== ${f.name} =====\n")
+                f.bufferedReader().use { it.copyTo(w) }
+                w.write("\n\n")
+            }
+        }
         Share.shareFile(context, out, "text/plain", "Yomu log")
     }.onFailure { error ->
         timber.log.Timber.w(error, "Failed to export error logs")

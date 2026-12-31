@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -128,8 +129,9 @@ class Release150ScreensTest {
     fun libraryWithOnlineTitlesOnly() {
         seed()
         compose.setContent { YomuTheme(dark) { Library() } }
-        awaitText("No books from your device yet")
         awaitText("Solo Leveling")
+        compose.onAllNodesWithText("No books from your device yet").assertCountEquals(0)
+        compose.onAllNodesWithText("From the catalog").assertCountEquals(0)
         compose.mainClock.advanceTimeBy(1_000)
         compose.onAllNodesWithText("Your library is empty", substring = true).assertCountEquals(0)
         shot("50_library_online_only")
@@ -159,8 +161,15 @@ class Release150ScreensTest {
         seed()
         compose.setContent { YomuTheme(dark) { Library() } }
         awaitText("Solo Leveling")
+        compose.onNode(hasContentDescription("Library layout")).performClick()
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNode(hasText("Display as")).assertIsDisplayed()
+        compose.onNode(hasText("Focus hub")).performScrollTo()
+        compose.onNode(hasContentDescription("Close")).performClick()
+        compose.mainClock.advanceTimeBy(1_000)
         compose.onNode(hasContentDescription("Filters, sorting and layout")).performClick()
         compose.mainClock.advanceTimeBy(1_000)
+        compose.onNode(hasText("Display as")).assertIsDisplayed()
         val sort = compose.onNode(hasText("Sort"))
         val initialTop = sort.fetchSemanticsNode().boundsInRoot.top
         shotScreen("library_layout_view")

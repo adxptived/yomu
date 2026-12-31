@@ -1,5 +1,6 @@
 package app.yomu.feature.catalog
 
+import androidx.compose.material.icons.filled.PushPin
 import app.yomu.core.ui.components.layoutChangeMotion
 import app.yomu.core.ui.components.PinTiltIcon
 import app.yomu.core.ui.components.RefreshSpinIcon
@@ -473,6 +474,7 @@ internal fun LibraryTab(
     query: String = "",
     showTabs: Boolean = true,
     gridState: LazyGridState = rememberLazyGridState(),
+    onRead: ((Long) -> Unit)? = null,
     topInset: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp(0f),
 ) {
     val context = LocalContext.current
@@ -499,6 +501,7 @@ internal fun LibraryTab(
         return
     }
     val openLabel = stringResource(R.string.library_open_short)
+    val libraryPins by viewModel.libraryPins.collectAsStateWithLifecycle()
     val tabsLabel = stringResource(R.string.tabs_action)
     val tabsShort = stringResource(R.string.library_tabs_short)
     val downloadLabel = stringResource(R.string.library_download_unread)
@@ -506,10 +509,17 @@ internal fun LibraryTab(
     val removeLabel = stringResource(R.string.title_remove_from_library)
     val removeShort = stringResource(R.string.library_remove_short)
 
+    val pinLabel = stringResource(R.string.lib_pin)
+    val unpinLabel = stringResource(R.string.lib_unpin)
     fun openEntryWheel(e: CatalogEntry) {
         haptic.perform()
         val actions = buildList {
             add(RadialAction(Icons.Outlined.Info, openLabel, shortLabel = openLabel) { onOpenTitle(e.id) })
+            val key = "online:${e.id}"
+            val pinned = key in libraryPins
+            add(RadialAction(Icons.Default.PushPin, if (pinned) unpinLabel else pinLabel) {
+                viewModel.togglePin(key)
+            })
             add(RadialAction(Icons.Filled.Bookmarks, tabsLabel, shortLabel = tabsShort) { tabsFor = e })
             if (e.unread > 0) {
                 add(
@@ -530,11 +540,11 @@ internal fun LibraryTab(
 
     val q = query.trim()
     val activeTab = tab.takeIf { showTabs }
-    val shown = remember(favorites, activeTab, tabMembers, q) {
+    val shown = remember(favorites, activeTab, tabMembers, q, libraryPins) {
         favorites.filter { e ->
             (activeTab == null || tabMembers[e.id]?.contains(activeTab) == true) &&
                 (q.isEmpty() || e.title.contains(q, ignoreCase = true) || e.author?.contains(q, ignoreCase = true) == true)
-        }
+        }.sortedByDescending { "online:${it.id}" in libraryPins }
     }
     val resetOnlineFilters: () -> Unit = {
         viewModel.updateLibraryDisplay { it.copy(unreadOnly = false, downloadedOnly = false, completedOnly = false) }
@@ -656,6 +666,7 @@ internal fun LibraryTab(
                         badge = if (e.unread > 0) e.unread.toString() else null,
                         modifier = motionItem(),
                         onClick = { onOpenTitle(e.id) },
+                        onDoubleClick = onRead?.let { read -> { read(e.id) } },
                         onLongClick = { openEntryWheel(e) },
                     )
                 }

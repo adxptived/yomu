@@ -7,6 +7,9 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import android.provider.DocumentsContract
+import android.util.JsonReader
+import android.util.JsonToken
+import android.util.JsonWriter
 import androidx.room.withTransaction
 import app.yomu.data.audio.AudiobookStore
 import app.yomu.data.importing.readBounded
@@ -41,14 +44,22 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.BufferedWriter
 import java.io.File
 import java.io.IOException
-import java.security.MessageDigest
 import java.io.InputStream
+import java.io.InputStreamReader
 import java.io.OutputStream
+import java.io.OutputStreamWriter
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CodingErrorAction
+import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.zip.Deflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -164,36 +175,6 @@ class BackupManager(
     suspend fun create(out: OutputStream, includeFiles: Boolean) = create(out, includeFiles, MAX_TOTAL_FILES_BYTES)
 
     internal suspend fun create(out: OutputStream, includeFiles: Boolean, maxFileBytes: Long) = withContext(Dispatchers.IO) {
-        val (tables, folderPositions) = db.withTransaction {
-            val sqlDb = db.openHelper.readableDatabase
-            val tableData = buildJsonObject {
-                TABLES.forEach { t ->
-                    val rows = mutableListOf<JsonElement>()
-                    sqlDb.query("SELECT * FROM `$t`").use { c ->
-                        while (c.moveToNext()) {
-                            val row = row(c)
-                            rows += when (t) {
-                                "sources" -> withoutOpdsCredentials(row)
-                                else -> row
-                            }
-                        }
-                    }
-                    put(t, JsonArray(rows))
-                }
-            }
-            val folderIds = db.books().all().filter { it.format == "FOLDER" }.mapNotNull { it.fileHash }.toSet()
-            val positions = db.folderSyncBases().forTarget(FolderRevisionCommit.LOCAL).mapNotNull { base ->
-                // An unknown/corrupt base must not be invented or silently trusted after restore.
-                val entry = runCatching { FolderManifestCodec.decode(base.revisionJson.toByteArray()).folders.single() }.getOrNull()
-                if (entry == null || entry.id != base.folderId || entry.id !in folderIds) null else JsonPrimitive(base.revisionJson)
-            }
-            tableData to JsonArray(positions)
-        }
-        val books = (tables["books"] as? JsonArray).orEmpty().map { element ->
-            val book = element.jsonObject
-            val digest = if (bookIdentity(book, null) == null) bookDigest(book.string("uri")) else null
-            if (digest == null) book else JsonObject(book + (BOOK_DIGEST to JsonPrimitive(digest)))
-        }
         val folders = if (includeFiles) {
             listOf("books", "synced-books", "covers", "downloads/books", "fonts", "audiobooks")
         } else listOf("covers")
@@ -213,34 +194,104 @@ class BackupManager(
                 if (BOOK_FILE_PREFIXES.any { rel.startsWith(it) }) bookFileCount++
             }
         }
-        val root = buildJsonObject {
-            put("format", FORMAT)
-            put("version", VERSION)
-            put("createdAt", System.currentTimeMillis())
-            put("filesDir", context.filesDir.absolutePath)
-            put("settings", settings.exportJson())
-            put("tables", JsonObject(tables + ("books" to JsonArray(books))))
-            put("folderPositionRevisions", folderPositions)
-            // A manifest of categories, so a restore can show what each one holds and take only the chosen ones.
-            put(
-                "categories",
-                buildJsonObject {
-                    BackupCategory.entries.forEach { category ->
-                        val count = when (category) {
-                            BackupCategory.SETTINGS -> 1
-                            BackupCategory.FILES -> bookFileCount
-                            else -> TABLES.filter { categoryOf(it) == category }.sumOf { (tables[it] as? JsonArray)?.size ?: 0 }
-                        }
-                        put(category.name, count)
-                    }
-                },
-            )
-        }
-        val metadata = root.toString().toByteArray()
-        if (metadata.size > MAX_METADATA_BYTES) throw IOException("Backup metadata is too large")
-        ZipOutputStream(out.buffered()).use { zip ->
+        val settingsJson = settings.exportJson()
+        val precomputedDigests = precomputeBookDigests()
+        ZipOutputStream(BufferedOutputStream(out, STREAM_BUFFER_BYTES)).use { zip ->
+            zip.setLevel(Deflater.BEST_SPEED)
             zip.putNextEntry(ZipEntry("backup.json"))
-            zip.write(metadata)
+            val bounded = BoundedNonClosingOutputStream(zip, MAX_METADATA_BYTES)
+            val osw = OutputStreamWriter(bounded, Charsets.UTF_8)
+            val bufferedWriter = BufferedWriter(osw, STREAM_BUFFER_BYTES)
+            val writer = JsonWriter(bufferedWriter)
+            writer.beginObject()
+            writer.name("format").value(FORMAT)
+            writer.name("version").value(VERSION.toLong())
+            writer.name("createdAt").value(System.currentTimeMillis())
+            writer.name("filesDir").value(context.filesDir.absolutePath)
+            writer.name("settings")
+            writeJsonElement(writer, settingsJson)
+            val tableCounts = HashMap<String, Int>(TABLES.size)
+            db.withTransaction {
+                val sqlDb = db.openHelper.readableDatabase
+                val folderIds = HashSet<String>()
+                writer.name("tables")
+                writer.beginObject()
+                TABLES.forEach { t ->
+                    ensureActive()
+                    writer.name(t)
+                    writer.beginArray()
+                    var count = 0
+                    sqlDb.query("SELECT * FROM `$t`").use { c ->
+                        val columns = Array(c.columnCount) { c.getColumnName(it) }
+                        val sanitizeOpds = t == "sources"
+                        val kindIdx = if (sanitizeOpds) c.getColumnIndex("kind") else -1
+                        val configIdx = if (sanitizeOpds) c.getColumnIndex("configJson") else -1
+                        val isBooks = t == "books"
+                        val formatIdx = if (isBooks) c.getColumnIndex("format") else -1
+                        val fileHashIdx = if (isBooks) c.getColumnIndex("fileHash") else -1
+                        val uriIdx = if (isBooks) c.getColumnIndex("uri") else -1
+                        val hasBookDigestColumn = isBooks && BOOK_DIGEST in columns
+                        while (c.moveToNext()) {
+                            if ((count and 0xFF) == 0) ensureActive()
+                            var extraName: String? = null
+                            var extraValue: String? = null
+                            if (isBooks) {
+                                val format = c.stringOrNull(formatIdx)
+                                val fileHash = c.stringOrNull(fileHashIdx)
+                                if (format == "FOLDER" && fileHash != null) folderIds += fileHash
+                                if (!hasBookDigestColumn && !hasStableBookIdentity(format, fileHash)) {
+                                    val uri = c.stringOrNull(uriIdx)
+                                    val digest = if (!uri.isNullOrBlank()) precomputedDigests[uri] ?: bookDigest(uri) else null
+                                    if (digest != null) {
+                                        extraName = BOOK_DIGEST
+                                        extraValue = digest
+                                    }
+                                }
+                            }
+                            writeCursorRow(
+                                writer = writer,
+                                c = c,
+                                columns = columns,
+                                sanitizeOpds = sanitizeOpds,
+                                kindIdx = kindIdx,
+                                configIdx = configIdx,
+                                extraFieldName = extraName,
+                                extraFieldValue = extraValue,
+                            )
+                            count++
+                        }
+                    }
+                    writer.endArray()
+                    tableCounts[t] = count
+                }
+                writer.endObject()
+                writer.name("folderPositionRevisions")
+                writer.beginArray()
+                db.folderSyncBases().forTarget(FolderRevisionCommit.LOCAL).forEach { base ->
+                    // An unknown/corrupt base must not be invented or silently trusted after restore.
+                    val entry = runCatching { FolderManifestCodec.decode(base.revisionJson.toByteArray()).folders.single() }.getOrNull()
+                    if (entry != null && entry.id == base.folderId && entry.id in folderIds) {
+                        writer.value(base.revisionJson)
+                    }
+                }
+                writer.endArray()
+            }
+            // A manifest of categories, so a restore can show what each one holds and take only the chosen ones.
+            writer.name("categories")
+            writer.beginObject()
+            BackupCategory.entries.forEach { category ->
+                val count = when (category) {
+                    BackupCategory.SETTINGS -> 1
+                    BackupCategory.FILES -> bookFileCount
+                    else -> TABLES.filter { categoryOf(it) == category }.sumOf { tableCounts[it] ?: 0 }
+                }
+                writer.name(category.name).value(count.toLong())
+            }
+            writer.endObject()
+            writer.endObject()
+            writer.flush()
+            bufferedWriter.flush()
+            osw.flush()
             zip.closeEntry()
             val buffer = ByteArray(Files.BUFFER)
             for ((file, size) in files) {
@@ -262,15 +313,103 @@ class BackupManager(
         }
     }
 
-    private fun row(c: Cursor): JsonObject = buildJsonObject {
-        for (i in 0 until c.columnCount) {
-            val name = c.getColumnName(i)
+    private suspend fun precomputeBookDigests(): Map<String, String> {
+        val uris = ArrayList<String>()
+        db.openHelper.readableDatabase.query("SELECT DISTINCT uri, format, fileHash FROM `books`").use { c ->
+            while (c.moveToNext()) {
+                val uri = c.stringOrNull(0)
+                val format = c.stringOrNull(1)
+                val fileHash = c.stringOrNull(2)
+                if (!uri.isNullOrBlank() && !hasStableBookIdentity(format, fileHash)) {
+                    uris += uri
+                }
+            }
+        }
+        val digests = HashMap<String, String>(uris.size)
+        for (uri in uris) {
+            currentCoroutineContext().ensureActive()
+            bookDigest(uri)?.let { digests[uri] = it }
+        }
+        return digests
+    }
+
+    private fun Cursor.stringOrNull(index: Int): String? =
+        if (index >= 0 && getType(index) == Cursor.FIELD_TYPE_STRING) getString(index) else null
+
+    private fun Cursor.valueAsText(index: Int): String? = when (getType(index)) {
+        Cursor.FIELD_TYPE_NULL -> null
+        Cursor.FIELD_TYPE_INTEGER -> getLong(index).toString()
+        Cursor.FIELD_TYPE_FLOAT -> getDouble(index).toString()
+        Cursor.FIELD_TYPE_STRING -> getString(index)
+        else -> null
+    }
+
+    private fun hasStableBookIdentity(format: String?, fileHash: String?): Boolean =
+        (format == "FOLDER" && fileHash != null && FolderManifestCodec.validId(fileHash)) ||
+            isAudioCollection(fileHash)
+
+    private fun writeCursorRow(
+        writer: JsonWriter,
+        c: Cursor,
+        columns: Array<String>,
+        sanitizeOpds: Boolean,
+        kindIdx: Int,
+        configIdx: Int,
+        extraFieldName: String? = null,
+        extraFieldValue: String? = null,
+    ) {
+        val isOpds = sanitizeOpds && c.stringOrNull(kindIdx) == "opds"
+        writer.beginObject()
+        for (i in columns.indices) {
+            writer.name(columns[i])
+            if (isOpds && i == configIdx) {
+                val raw = c.stringOrNull(i)
+                val sanitized = sanitizeOpdsConfigJson(raw)
+                if (sanitized != null) writer.value(sanitized) else writer.nullValue()
+                continue
+            }
             when (c.getType(i)) {
-                Cursor.FIELD_TYPE_NULL -> put(name, JsonNull)
-                Cursor.FIELD_TYPE_INTEGER -> put(name, c.getLong(i))
-                Cursor.FIELD_TYPE_FLOAT -> put(name, c.getDouble(i))
-                Cursor.FIELD_TYPE_STRING -> put(name, c.getString(i))
-                else -> put(name, JsonNull)
+                Cursor.FIELD_TYPE_NULL -> writer.nullValue()
+                Cursor.FIELD_TYPE_INTEGER -> writer.value(c.getLong(i))
+                Cursor.FIELD_TYPE_FLOAT -> {
+                    val d = c.getDouble(i)
+                    if (d.isFinite()) writer.value(d) else writer.nullValue()
+                }
+                Cursor.FIELD_TYPE_STRING -> writer.value(c.getString(i))
+                else -> writer.nullValue()
+            }
+        }
+        if (extraFieldName != null && extraFieldValue != null) {
+            writer.name(extraFieldName).value(extraFieldValue)
+        }
+        writer.endObject()
+    }
+
+    private fun writeJsonElement(writer: JsonWriter, element: JsonElement) {
+        when (element) {
+            is JsonNull -> writer.nullValue()
+            is JsonPrimitive -> when {
+                element.isString -> writer.value(element.content)
+                element.booleanOrNull != null -> writer.value(element.booleanOrNull!!)
+                element.longOrNull != null -> writer.value(element.longOrNull!!)
+                element.doubleOrNull != null -> {
+                    val d = element.doubleOrNull!!
+                    if (d.isFinite()) writer.value(d) else writer.nullValue()
+                }
+                else -> writer.value(element.content)
+            }
+            is JsonArray -> {
+                writer.beginArray()
+                for (item in element) writeJsonElement(writer, item)
+                writer.endArray()
+            }
+            is JsonObject -> {
+                writer.beginObject()
+                for ((k, v) in element) {
+                    writer.name(k)
+                    writeJsonElement(writer, v)
+                }
+                writer.endObject()
             }
         }
     }
@@ -278,20 +417,16 @@ class BackupManager(
     private fun JsonObject.string(key: String): String? =
         (get(key) as? JsonPrimitive)?.takeUnless { it is JsonNull }?.content
 
-    private fun withoutOpdsCredentials(row: JsonObject): JsonObject {
-        if (row.string("kind") != "opds") return row
-        val raw = row.string("configJson") ?: return row
-        val address = runCatching { json.parseToJsonElement(raw).jsonObject.string("url") }.getOrNull()
+    private fun sanitizeOpdsConfigJson(raw: String?): String? {
+        if (raw == null) return null
+        val address = runCatching { json.parseToJsonElement(raw).jsonObject.string("url") }.getOrNull() ?: return null
         // Rebuild from the public address, so malformed or old configurations cannot export unknown secret fields.
-        val config = address?.let {
-            val uri = Uri.parse(it)
-            val authority = uri.encodedAuthority
-            val publicUrl = if (uri.encodedUserInfo != null && authority != null) {
-                uri.buildUpon().encodedAuthority(authority.substringAfterLast('@')).build().toString()
-            } else it
-            JsonPrimitive(buildJsonObject { put("url", publicUrl) }.toString())
-        } ?: JsonNull
-        return JsonObject(row + ("configJson" to config))
+        val uri = Uri.parse(address)
+        val authority = uri.encodedAuthority
+        val publicUrl = if (uri.encodedUserInfo != null && authority != null) {
+            uri.buildUpon().encodedAuthority(authority.substringAfterLast('@')).build().toString()
+        } else address
+        return buildJsonObject { put("url", publicUrl) }.toString()
     }
 
     private fun digest(input: InputStream, countBytes: (Int) -> Unit = {}): String {
@@ -311,17 +446,6 @@ class BackupManager(
         return runCatching {
             (staged?.inputStream() ?: Files.open(context, Uri.parse(uri))).use { digest(it) }
         }.getOrNull()
-    }
-
-    private fun bookIdentity(book: JsonObject, digest: String?): String? {
-        val format = book.string("format")
-        val hash = book.string("fileHash")
-        return when {
-            format == "FOLDER" && hash != null && FolderManifestCodec.validId(hash) -> "folder:$hash"
-            isAudioCollection(hash) -> "audio:$hash"
-            digest != null -> "content:$format:$digest"
-            else -> null
-        }
     }
 
     /**
@@ -404,9 +528,19 @@ class BackupManager(
         val filesRootPath = filesRoot.toPath()
         val staging = java.nio.file.Files.createTempDirectory(filesRootPath, ".yomu-restore-").toFile()
         val filesSelected = BackupCategory.FILES in options.categories
+        val booksSelected = BackupCategory.BOOKS in options.categories
+        val selectedTables = TABLES.filter { categoryOf(it) in options.categories }
+        val selected = selectedTables.toSet()
+        val neededTables = buildSet {
+            addAll(selectedTables)
+            if (booksSelected || options.categories.any { it in BOOK_REFERENCING_CATEGORIES }) add("books")
+            selectedTables.forEach { child ->
+                REFERENCES[child]?.values?.forEach { parent -> add(parent) }
+            }
+        }
         var publicationAcquired = false
         try {
-            var root: JsonObject? = null
+            var stagedManifest: StagedRestoreManifest? = null
             val stagedFiles = LinkedHashMap<String, File>()
             val legacyDigests = HashMap<String, String>()
             var needsEmbeddedProofs = options.categories.any { it in BOOK_REFERENCING_CATEGORIES }
@@ -425,15 +559,18 @@ class BackupManager(
                     if (++processedEntries > MAX_ARCHIVE_ENTRIES) throw IOException("Backup has too many entries")
                     when {
                         e.name == "backup.json" -> {
-                            if (root != null || e.isDirectory) throw java.io.IOException("Duplicate or invalid backup.json")
-                            val metadata = readManifest(zip, ::checkPreparing)
-                            root = metadata
+                            if (stagedManifest != null || e.isDirectory) throw java.io.IOException("Duplicate or invalid backup.json")
+                            val manifest = stageRestoreManifest(
+                                input = zip,
+                                staging = staging,
+                                selectedTables = selected,
+                                booksSelected = booksSelected,
+                                neededTables = neededTables,
+                                checkActive = ::checkPreparing,
+                            )
+                            stagedManifest = manifest
                             if (needsEmbeddedProofs && !filesSelected) {
-                                val books = ((metadata["tables"] as? JsonObject)?.get("books") as? JsonArray).orEmpty()
-                                needsEmbeddedProofs = books.any { element ->
-                                    val book = element.jsonObject
-                                    bookIdentity(book, null) == null && book.string(BOOK_DIGEST) == null
-                                }
+                                needsEmbeddedProofs = manifest.hasUnidentifiedBook
                             }
                         }
                         e.name.startsWith("files/") && !e.isDirectory -> if (filesSelected) {
@@ -484,12 +621,10 @@ class BackupManager(
             if (expectedFingerprint != null && !actualFingerprint.equals(expectedFingerprint, ignoreCase = true)) {
                 throw AppError.BackupChanged()
             }
-            val r = root ?: throw IOException("backup.json missing")
-            val version = backupVersion(r)
-            val oldFiles = r["filesDir"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+            val manifest = stagedManifest ?: throw IOException("backup.json missing")
+            backupVersion(manifest.format, manifest.version)
+            val oldFiles = manifest.filesDir?.takeIf { it.isNotBlank() }
             val newFiles = context.filesDir.absolutePath
-            val tables = r["tables"]?.jsonObject ?: JsonObject(emptyMap())
-            val selectedTables = TABLES.filter { categoryOf(it) in options.categories }
             // Audiobook manifests keep absolute paths to their downloaded tracks; rows are rewritten on insert, the
             // manifest files themselves must be rewritten too, or the restored book points at the old installation.
             if (oldFiles != null && oldFiles != newFiles) {
@@ -502,23 +637,13 @@ class BackupManager(
             }
             // A revision qualifies local reading positions, but per-target merge bases must be reset.
             // Old backups contain no such revision; mark stable folders as unknown and fail closed.
-            val restoredFolderIds = if (BackupCategory.BOOKS in options.categories) {
-                (tables["books"] as? JsonArray).orEmpty().mapNotNull { element ->
-                    val book = element.jsonObject
-                    val format = (book["format"] as? JsonPrimitive)?.content
-                    val hash = (book["fileHash"] as? JsonPrimitive)?.content
-                    hash?.takeIf { format == "FOLDER" && FolderManifestCodec.validId(it) }
-                }
-            } else {
-                emptyList()
-            }
+            val restoredFolderIds = manifest.restoredFolderIds
             require(restoredFolderIds.size == restoredFolderIds.toSet().size) { "Duplicate restored folder identity" }
             val positions = LinkedHashMap<String, String>()
-            val rawPositions = r["folderPositionRevisions"]
-            if (rawPositions != null && rawPositions !is JsonArray) throw java.io.IOException("Invalid folder position revisions in backup")
-            for (item in (rawPositions as? JsonArray).orEmpty()) {
+            if (manifest.invalidFolderPositions) throw java.io.IOException("Invalid folder position revisions in backup")
+            if (manifest.invalidFolderPositionItem) throw java.io.IOException("Invalid folder position revision in backup")
+            for (raw in manifest.folderPositionRevisions) {
                 checkPreparing()
-                val raw = (item as? JsonPrimitive)?.takeIf { it.isString }?.content ?: throw java.io.IOException("Invalid folder position revision in backup")
                 val entry = FolderManifestCodec.decode(raw.toByteArray()).folders.singleOrNull()
                     ?: throw java.io.IOException("Invalid folder position revision in backup")
                 if (entry.id !in restoredFolderIds || positions.put(entry.id, raw) != null)
@@ -546,74 +671,167 @@ class BackupManager(
             val idMaps = HashMap<String, MutableMap<Long, Long>>()
             val skippedIds = HashMap<String, MutableSet<Long>>()
             val localIdentities = HashMap<String, MutableMap<String, MutableSet<Long>>>()
-            val incomingById = HashMap<String, Map<Long, List<JsonObject>>>()
-            val incomingBooks = HashMap<JsonObject, String?>()
-            val selected = selectedTables.toSet()
-            val ambiguousIds = selectedTables.associateWith { table ->
-                (tables[table] as? JsonArray).orEmpty().mapNotNull { it.jsonObject["id"]?.jsonPrimitive?.longOrNull }
-                    .groupingBy { it }.eachCount().filterValues { it > 1 }.keys
-            }
+            val unselectedParentIdentities = HashMap<String, Map<Long, String?>>()
+            val ambiguousIds = manifest.ambiguousIds
             if (options.replace && ambiguousIds.values.any { it.isNotEmpty() }) {
                 throw IOException("Backup contains duplicate row identities")
             }
             val localFolderBases = HashSet<String>()
-            fun text(obj: JsonObject, key: String): String? =
-                (obj[key] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content?.let { value ->
-                    if (key == "uri" && oldFiles != null && oldFiles != newFiles) value.replace(oldFiles, newFiles) else value
-                }
 
-            fun identityOf(table: String, obj: JsonObject, fromArchive: Boolean): String? {
-                return when (table) {
-                    "books" -> if (!fromArchive) {
-                        bookIdentity(obj, null) ?: bookIdentity(obj, bookDigest(obj.string("uri")))
-                    } else if (obj in incomingBooks) {
-                        incomingBooks[obj]
-                    } else {
-                        val stable = bookIdentity(obj, null)
-                        if (stable != null) {
-                            incomingBooks[obj] = stable
-                            return stable
-                        }
-                        val uri = obj.string("uri")?.let(Uri::parse)?.takeIf { it.scheme == "file" || it.scheme == null }
-                        val prefix = oldFiles?.replace('\\', '/')?.trim('/')?.let { "$it/" }
-                        val path = uri?.path?.replace('\\', '/')?.trimStart('/')
-                        val rel = path?.takeIf { prefix != null && it.startsWith(prefix) }?.removePrefix(prefix.orEmpty())
-                        val staged = stagedFiles[rel]
-                        val exported = obj.string(BOOK_DIGEST)?.takeIf { BOOK_DIGEST_PATTERN.matches(it) }
-                        val embedded = staged?.let { bookDigest(null, it) } ?: legacyDigests[rel]
-                        if ((staged != null && embedded == null) || (embedded != null && exported != null && exported != embedded)) {
-                            throw IOException("Backup book bytes do not match the archive metadata")
-                        }
-                        bookIdentity(obj, embedded ?: exported).also { incomingBooks[obj] = it }
-                    }
-                    else -> IDENTITY[table]?.let { fields ->
-                        fields.joinToString("\u0000") { text(obj, it).orEmpty() }
+            fun bookIdentityFromFields(format: String?, hash: String?, rawUri: String?, exportedDigest: String?): String? {
+                val stable = when {
+                    format == "FOLDER" && hash != null && FolderManifestCodec.validId(hash) -> "folder:$hash"
+                    isAudioCollection(hash) -> "audio:$hash"
+                    else -> null
+                }
+                if (stable != null) return stable
+                val uri = rawUri?.let(Uri::parse)?.takeIf { it.scheme == "file" || it.scheme == null }
+                val prefix = oldFiles?.replace('\\', '/')?.trim('/')?.let { "$it/" }
+                val path = uri?.path?.replace('\\', '/')?.trimStart('/')
+                val rel = path?.takeIf { prefix != null && it.startsWith(prefix) }?.removePrefix(prefix.orEmpty())
+                val staged = stagedFiles[rel]
+                val exported = exportedDigest?.takeIf { BOOK_DIGEST_PATTERN.matches(it) }
+                val embedded = staged?.let { bookDigest(null, it) } ?: legacyDigests[rel]
+                if ((staged != null && embedded == null) || (embedded != null && exported != null && exported != embedded)) {
+                    throw IOException("Backup book bytes do not match the archive metadata")
+                }
+                val finalDigest = embedded ?: exported
+                return if (finalDigest != null) "content:$format:$finalDigest" else null
+            }
+
+            fun identityFromValues(table: String, values: ContentValues, rawBookUri: String?, exportedBookDigest: String?): String? =
+                when (table) {
+                    "books" -> bookIdentityFromFields(
+                        format = values.getAsString("format"),
+                        hash = values.getAsString("fileHash"),
+                        rawUri = rawBookUri,
+                        exportedDigest = exportedBookDigest,
+                    )
+                    else -> IDENTITY[table]?.joinToString("\u0000") { field ->
+                        values.get(field)?.toString().orEmpty()
                     }
                 }
-            }
 
             fun identityIndex(table: String): MutableMap<String, MutableSet<Long>> = localIdentities.getOrPut(table) {
                 val out = HashMap<String, MutableSet<Long>>()
                 if (table !in IDENTITY) return@getOrPut out
-                sqlDb.query("SELECT * FROM `$table`").use { c ->
-                    val idIdx = c.getColumnIndex("id")
+                val hasId = sqlDb.query("PRAGMA table_info(`$table`)").use { c ->
+                    val nameIdx = c.getColumnIndexOrThrow("name")
+                    var found = false
                     while (c.moveToNext()) {
-                        val obj = row(c)
-                        val key = identityOf(table, obj, fromArchive = false) ?: continue
-                        out.getOrPut(key) { mutableSetOf() }.add(if (idIdx >= 0) c.getLong(idIdx) else 0L)
+                        if (c.getString(nameIdx) == "id") {
+                            found = true
+                            break
+                        }
+                    }
+                    found
+                }
+                if (table == "books") {
+                    val sql = if (hasId) "SELECT `id`, `format`, `fileHash`, `uri` FROM `books`" else "SELECT `format`, `fileHash`, `uri` FROM `books`"
+                    sqlDb.query(sql).use { c ->
+                        val offset = if (hasId) 1 else 0
+                        while (c.moveToNext()) {
+                            val format = c.stringOrNull(offset)
+                            val hash = c.stringOrNull(offset + 1)
+                            val uri = c.stringOrNull(offset + 2)
+                            val key = when {
+                                format == "FOLDER" && hash != null && FolderManifestCodec.validId(hash) -> "folder:$hash"
+                                isAudioCollection(hash) -> "audio:$hash"
+                                else -> bookDigest(uri)?.let { "content:$format:$it" }
+                            } ?: continue
+                            out.getOrPut(key) { mutableSetOf() }.add(if (hasId) c.getLong(0) else 0L)
+                        }
+                    }
+                } else {
+                    val fields = IDENTITY.getValue(table)
+                    val cols = fields.joinToString(", ") { "`$it`" }
+                    val sql = if (hasId) "SELECT `id`, $cols FROM `$table`" else "SELECT $cols FROM `$table`"
+                    sqlDb.query(sql).use { c ->
+                        val offset = if (hasId) 1 else 0
+                        while (c.moveToNext()) {
+                            val key = fields.indices.joinToString("\u0000") { idx ->
+                                val raw = c.valueAsText(offset + idx).orEmpty()
+                                if (fields[idx] == "uri" && oldFiles != null && oldFiles != newFiles) raw.replace(oldFiles, newFiles) else raw
+                            }
+                            out.getOrPut(key) { mutableSetOf() }.add(if (hasId) c.getLong(0) else 0L)
+                        }
                     }
                 }
                 out
             }
 
             fun matchUnselectedParent(table: String, old: Long): Long? {
-                val index = incomingById.getOrPut(table) {
-                    (tables[table] as? JsonArray).orEmpty().map { it.jsonObject }
-                        .filter { it["id"]?.jsonPrimitive?.longOrNull != null }
-                        .groupBy { it["id"]!!.jsonPrimitive.longOrNull!! }
+                val index = unselectedParentIdentities.getOrPut(table) {
+                    val seen = HashMap<Long, String?>()
+                    val duplicates = HashSet<Long>()
+                    val tableFile = manifest.tableFiles[table]
+                    if (tableFile != null) {
+                        val isBooks = table == "books"
+                        val idFields = IDENTITY[table]
+                        val idFieldSet = idFields?.toSet()
+                        val fieldValues = if (idFields != null) HashMap<String, String>(idFields.size) else null
+                        JsonReader(InputStreamReader(BufferedInputStream(tableFile.inputStream(), STREAM_BUFFER_BYTES), Charsets.UTF_8)).use { reader ->
+                            reader.beginArray()
+                            while (reader.hasNext()) {
+                                var rowId: Long? = null
+                                var bookFormat: String? = null
+                                var bookHash: String? = null
+                                var bookRawUri: String? = null
+                                var bookDigestVal: String? = null
+                                fieldValues?.clear()
+                                reader.beginObject()
+                                while (reader.hasNext()) {
+                                    val k = reader.nextName()
+                                    if (k == "id") {
+                                        rowId = readLongOrNull(reader)
+                                    } else if (isBooks && (k == "format" || k == "fileHash" || k == "uri" || k == BOOK_DIGEST)) {
+                                        val s = if (reader.peek() == JsonToken.STRING) reader.nextString() else {
+                                            reader.skipValue()
+                                            null
+                                        }
+                                        when (k) {
+                                            "format" -> bookFormat = s
+                                            "fileHash" -> bookHash = s
+                                            "uri" -> bookRawUri = s
+                                            BOOK_DIGEST -> bookDigestVal = s
+                                        }
+                                    } else if (idFieldSet != null && k in idFieldSet) {
+                                        val raw = when (reader.peek()) {
+                                            JsonToken.STRING, JsonToken.NUMBER -> reader.nextString()
+                                            JsonToken.BOOLEAN -> reader.nextBoolean().toString()
+                                            else -> {
+                                                reader.skipValue()
+                                                null
+                                            }
+                                        }
+                                        if (raw != null) {
+                                            val adjusted = if (k == "uri" && oldFiles != null && oldFiles != newFiles) raw.replace(oldFiles, newFiles) else raw
+                                            fieldValues!![k] = adjusted
+                                        }
+                                    } else {
+                                        reader.skipValue()
+                                    }
+                                }
+                                reader.endObject()
+                                val id = rowId ?: continue
+                                if (id in duplicates) continue
+                                if (id in seen) {
+                                    seen.remove(id)
+                                    duplicates += id
+                                } else {
+                                    seen[id] = if (isBooks) {
+                                        bookIdentityFromFields(bookFormat, bookHash, bookRawUri, bookDigestVal)
+                                    } else {
+                                        idFields?.joinToString("\u0000") { fieldValues!![it].orEmpty() }
+                                    }
+                                }
+                            }
+                            reader.endArray()
+                        }
+                    }
+                    seen
                 }
-                val parent = index[old]?.singleOrNull() ?: return null
-                val identity = identityOf(table, parent, fromArchive = true) ?: return null
+                val identity = index[old] ?: return null
                 return identityIndex(table)[identity]?.singleOrNull()
             }
 
@@ -643,12 +861,11 @@ class BackupManager(
             control.beginApplying()
             // Validate table JSON types before deleting anything in replace mode (A4).
             selectedTables.forEach { t ->
-                val raw = tables[t]
-                if (raw != null && raw !is JsonArray) {
+                if (t in manifest.invalidTables) {
                     throw IOException("Backup table $t has invalid format")
                 }
             }
-            val tablesPresent = selectedTables.filter { tables.containsKey(it) }
+            val tablesPresent = selectedTables.filter { it in manifest.tablesPresent }
             val presentSet = tablesPresent.toSet()
             var committed = false
             var primaryError: Throwable? = null
@@ -685,8 +902,7 @@ class BackupManager(
                     }
                     if (existing.size > 1) throw java.io.IOException("Duplicate existing folder identity")
                     if (existing.isNotEmpty()) {
-                        val incomingId = (tables["books"] as JsonArray).map { it.jsonObject }
-                            .single { (it["fileHash"] as? JsonPrimitive)?.content == id }["id"]?.jsonPrimitive?.longOrNull
+                        val incomingId = manifest.folderIncomingIds[id]
                         val current = sqlDb.query(
                             "SELECT revisionJson FROM folder_sync_bases WHERE targetId = ? AND folderId = ?",
                             arrayOf(FolderRevisionCommit.LOCAL, id),
@@ -708,15 +924,16 @@ class BackupManager(
                         // The rest of the backup must not be abandoned because this device read further in one folder:
                         // keep the local page revision (local wins) and report the skipped record.
                         if (currentEntry != null && (incomingEntry == null || incomingEntry != currentEntry)) {
-                            positions[id] = current!!
+                            positions[id] = current
                             skipped++
                         }
                     }
                 }
                 // Series precedes books when resolving a book's parent reference.
                 (listOf("series").filter { it in selected } + selectedTables.filterNot { it == "series" }).forEach { t ->
-                    val list = tables[t] as? JsonArray ?: return@forEach
+                    val tableFile = manifest.tableFiles[t] ?: return@forEach
                     val columns = mutableSetOf<String>()
+                    val colList = ArrayList<String>()
                     val pkColumns = mutableListOf<String>()
                     // Required columns without a default (added after the backup was made) get a neutral value.
                     val required = mutableMapOf<String, String>()
@@ -724,6 +941,7 @@ class BackupManager(
                         while (c.moveToNext()) {
                             val name = c.getString(c.getColumnIndexOrThrow("name"))
                             columns += name
+                            colList += name
                             val notNull = c.getInt(c.getColumnIndexOrThrow("notnull")) == 1
                             val hasDefault = !c.isNull(c.getColumnIndexOrThrow("dflt_value"))
                             val pk = c.getInt(c.getColumnIndexOrThrow("pk")) > 0
@@ -731,158 +949,227 @@ class BackupManager(
                             if (pk) pkColumns += name
                         }
                     }
-                    list.forEach { el ->
-                        val obj = if (t == "sources") withoutOpdsCredentials(el.jsonObject) else el.jsonObject
-                        val values = ContentValues()
-                        required.forEach { (k, type) ->
-                            if (obj[k] == null || obj[k] is JsonNull) {
-                                when {
-                                    type.contains("INT") -> values.put(k, 0L)
-                                    type.contains("REAL") || type.contains("FLOA") || type.contains("DOUB") -> values.put(k, 0.0)
-                                    else -> values.put(k, "")
-                                }
-                            }
-                        }
-                        obj.forEach { (k, v) ->
-                            if (k !in columns) return@forEach
-                            val p = v as? JsonPrimitive
-                            when {
-                                p == null || v is JsonNull -> if (k !in required) values.putNull(k)
-                                p.isString -> values.put(k, if (oldFiles != null && oldFiles != newFiles) p.content.replace(oldFiles, newFiles) else p.content)
-                                p.longOrNull != null -> values.put(k, p.longOrNull)
-                                p.doubleOrNull != null -> values.put(k, p.doubleOrNull)
-                                p.booleanOrNull != null -> values.put(k, if (p.booleanOrNull == true) 1 else 0)
-                            }
-                        }
-                        val oldId = values.getAsLong("id")
-                        if (oldId != null && oldId in ambiguousIds.getValue(t)) {
-                            markSkipped(t, oldId)
-                            skipped++
-                            return@forEach
-                        }
-                        var orphan = false
-                        REFERENCES[t]?.forEach { (column, parent) ->
-                            val old = values.getAsLong(column) ?: return@forEach
-                            val mapped = when {
-                                old in skippedIds[parent].orEmpty() -> null
-                                parent in selected -> idMaps[parent]?.get(old)
-                                else -> matchUnselectedParent(parent, old)
-                            }
-                            if (mapped == null) orphan = true else values.put(column, mapped)
-                        }
-                        if (orphan) {
-                            if (options.replace) throw IOException("Backup cannot identify the parent of a row in $t")
-                            if (oldId != null) markSkipped(t, oldId)
-                            skipped++
-                            return@forEach
-                        }
-                        // A6: Rebuild work_ratings.workKey from remapped bookId/catalogItemId so ratings stay bound to the right work.
-                        if (t == "work_ratings") {
-                            val mappedBookId = values.getAsLong("bookId")
-                            val mappedItemId = values.getAsLong("catalogItemId")
-                            when {
-                                mappedBookId != null -> values.put("workKey", "book:$mappedBookId")
-                                mappedItemId != null -> values.put("workKey", "title:$mappedItemId")
-                            }
-                        }
-                        // B4: Never mark a chapter as downloaded unless its local file actually exists and has valid content.
-                        if (t == "chapters" && values.getAsInteger("downloaded") == 1) {
-                            val lp = values.getAsString("localPath")
-                            val localFile = lp?.takeIf { it.isNotBlank() }?.let(::File)
-                            val validLocal = localFile != null && when {
-                                localFile.isDirectory -> app.yomu.data.download.ChapterDownloadFiles.valid(
-                                    app.yomu.domain.model.ContentType.MANGA,
-                                    localFile,
-                                )
-                                localFile.isFile && localFile.extension.lowercase() == "cbz" ->
-                                    app.yomu.data.download.ChapterDownloadFiles.valid(
-                                        app.yomu.domain.model.ContentType.MANGA,
-                                        localFile,
-                                    )
-                                localFile.isFile -> app.yomu.data.download.ChapterDownloadFiles.readHtml(localFile) != null
-                                else -> false
-                            }
-                            if (!validLocal) {
-                                values.put("downloaded", 0)
-                                values.putNull("localPath")
-                            }
-                        }
-                        val identityRow = JsonObject(obj + REFERENCES[t].orEmpty().keys.mapNotNull { column ->
-                            values.getAsLong(column)?.let { column to JsonPrimitive(it) }
-                        })
-                        val identity = identityOf(t, identityRow, fromArchive = true)
-                        if (options.merge) {
-                            val matches = identity?.let { identityIndex(t)[it] }.orEmpty()
-                            if (matches.isNotEmpty()) {
-                                if (oldId != null) {
-                                    val local = matches.singleOrNull()
-                                    if (local == null) markSkipped(t, oldId) else remap(t, oldId, local)
-                                }
-                                skipped++
-                                return@forEach
-                            }
-                            // URI uniqueness alone cannot establish that two unreadable books are the same.
-                            if (t == "books" && values.getAsString("uri")?.let { uri ->
-                                    sqlDb.query("SELECT 1 FROM books WHERE uri = ?", arrayOf(uri)).use { it.moveToFirst() }
-                                } == true
-                            ) {
-                                if (oldId != null) markSkipped(t, oldId)
-                                skipped++
-                                return@forEach
-                            }
-                            // A colliding primary key that is another record: insert it under a fresh id and map
-                            // every child row to that id. A row without a stable identity keeps local data instead.
-                            if (oldId != null) {
-                                val exists = sqlDb.query("SELECT 1 FROM `$t` WHERE id = ?", arrayOf(oldId)).use { it.moveToFirst() }
-                                if (exists) {
-                                    if (identity != null || t == "books") {
-                                        values.remove("id")
-                                    } else {
-                                        markSkipped(t, oldId)
-                                        skipped++
-                                        return@forEach
+                    val ambiguousForTable = ambiguousIds[t].orEmpty()
+                    val refsForTable = REFERENCES[t]
+                    val isBooks = t == "books"
+                    val isSources = t == "sources"
+                    val isWorkRatings = t == "work_ratings"
+                    val isChapters = t == "chapters"
+                    val relocatePaths = oldFiles != null && oldFiles != newFiles
+                    val insertSql = if (colList.isNotEmpty()) {
+                        "INSERT INTO `$t` (${colList.joinToString(", ") { "`$it`" }}) VALUES (${colList.joinToString(", ") { "?" }})"
+                    } else null
+                    val compiledInsert = insertSql?.let { sqlDb.compileStatement(it) }
+                    val values = ContentValues(colList.size)
+                    try {
+                        JsonReader(InputStreamReader(BufferedInputStream(tableFile.inputStream(), STREAM_BUFFER_BYTES), Charsets.UTF_8)).use { reader ->
+                            reader.beginArray()
+                            while (reader.hasNext()) {
+                                values.clear()
+                                var rawBookUri: String? = null
+                                var exportedBookDigest: String? = null
+                                reader.beginObject()
+                                while (reader.hasNext()) {
+                                    val k = reader.nextName()
+                                    if (isBooks && k == BOOK_DIGEST) {
+                                        exportedBookDigest = if (reader.peek() == JsonToken.STRING) reader.nextString() else {
+                                            reader.skipValue()
+                                            null
+                                        }
+                                        continue
+                                    }
+                                    if (k !in columns) {
+                                        reader.skipValue()
+                                        continue
+                                    }
+                                    when (reader.peek()) {
+                                        JsonToken.NULL -> {
+                                            reader.nextNull()
+                                            if (k !in required) values.putNull(k)
+                                        }
+                                        JsonToken.STRING -> {
+                                            val s = reader.nextString()
+                                            if (isBooks && k == "uri") rawBookUri = s
+                                            values.put(k, if (relocatePaths) s.replace(oldFiles, newFiles) else s)
+                                        }
+                                        JsonToken.NUMBER -> {
+                                            val raw = reader.nextString()
+                                            val l = raw.toLongOrNull()
+                                            if (l != null) values.put(k, l)
+                                            else raw.toDoubleOrNull()?.let { values.put(k, it) }
+                                        }
+                                        JsonToken.BOOLEAN -> values.put(k, if (reader.nextBoolean()) 1 else 0)
+                                        else -> {
+                                            reader.skipValue()
+                                            if (k !in required) values.putNull(k)
+                                        }
                                     }
                                 }
-                            }
-                        }
-                        val inserted = try {
-                            sqlDb.insert(t, SQLiteDatabase.CONFLICT_ABORT, values)
-                        } catch (e: android.database.sqlite.SQLiteConstraintException) {
-                            // An exact pre-existing row is harmless; a row whose primary key already exists means this
-                            // device is newer, so it is kept. Any other conflict must not replace a newer record or
-                            // cascade-delete its dependent data.
-                            val entries = values.keySet().map { key -> key to values.get(key) }
-                            val where = entries.joinToString(" AND ") { "`${it.first}` IS ?" }
-                            val query = androidx.sqlite.db.SimpleSQLiteQuery(
-                                "SELECT 1 FROM `$t` WHERE $where LIMIT 1", entries.map { it.second }.toTypedArray(),
-                            )
-                            val same = sqlDb.query(query).use { it.moveToFirst() }
-                            if (same) {
-                                if (oldId != null) markSkipped(t, oldId)
-                                skipped++
-                                return@forEach
-                            }
-                            if (pkColumns.isNotEmpty() && pkColumns.all { values.containsKey(it) }) {
-                                val keyWhere = pkColumns.joinToString(" AND ") { "`$it` = ?" }
-                                val args = pkColumns.map { values.get(it) }.toTypedArray()
-                                val exists = sqlDb.query(androidx.sqlite.db.SimpleSQLiteQuery("SELECT 1 FROM `$t` WHERE $keyWhere LIMIT 1", args))
-                                    .use { it.moveToFirst() }
-                                if (exists) {
+                                reader.endObject()
+                                if (isSources && values.getAsString("kind") == "opds") {
+                                    val sanitized = sanitizeOpdsConfigJson(values.getAsString("configJson"))
+                                    if (sanitized != null) values.put("configJson", sanitized) else values.putNull("configJson")
+                                }
+                                required.forEach { (k, type) ->
+                                    if (!values.containsKey(k) || values.get(k) == null) {
+                                        when {
+                                            type.contains("INT") -> values.put(k, 0L)
+                                            type.contains("REAL") || type.contains("FLOA") || type.contains("DOUB") -> values.put(k, 0.0)
+                                            else -> values.put(k, "")
+                                        }
+                                    }
+                                }
+                                val oldId = values.getAsLong("id")
+                                if (oldId != null && oldId in ambiguousForTable) {
+                                    markSkipped(t, oldId)
+                                    skipped++
+                                    continue
+                                }
+                                var orphan = false
+                                refsForTable?.forEach { (column, parent) ->
+                                    val old = values.getAsLong(column) ?: return@forEach
+                                    val mapped = when {
+                                        old in skippedIds[parent].orEmpty() -> null
+                                        parent in selected -> idMaps[parent]?.get(old)
+                                        else -> matchUnselectedParent(parent, old)
+                                    }
+                                    if (mapped == null) orphan = true else values.put(column, mapped)
+                                }
+                                if (orphan) {
+                                    if (options.replace) throw IOException("Backup cannot identify the parent of a row in $t")
                                     if (oldId != null) markSkipped(t, oldId)
                                     skipped++
-                                    return@forEach
+                                    continue
                                 }
+                                // A6: Rebuild work_ratings.workKey from remapped bookId/catalogItemId so ratings stay bound to the right work.
+                                if (isWorkRatings) {
+                                    val mappedBookId = values.getAsLong("bookId")
+                                    val mappedItemId = values.getAsLong("catalogItemId")
+                                    when {
+                                        mappedBookId != null -> values.put("workKey", "book:$mappedBookId")
+                                        mappedItemId != null -> values.put("workKey", "title:$mappedItemId")
+                                    }
+                                }
+                                // B4: Never mark a chapter as downloaded unless its local file actually exists and has valid content.
+                                if (isChapters && values.getAsInteger("downloaded") == 1) {
+                                    val lp = values.getAsString("localPath")
+                                    val localFile = lp?.takeIf { it.isNotBlank() }?.let(::File)
+                                    val validLocal = localFile != null && when {
+                                        localFile.isDirectory -> app.yomu.data.download.ChapterDownloadFiles.valid(
+                                            app.yomu.domain.model.ContentType.MANGA,
+                                            localFile,
+                                        )
+                                        localFile.isFile && localFile.extension.lowercase() == "cbz" ->
+                                            app.yomu.data.download.ChapterDownloadFiles.valid(
+                                                app.yomu.domain.model.ContentType.MANGA,
+                                                localFile,
+                                            )
+                                        localFile.isFile -> app.yomu.data.download.ChapterDownloadFiles.readHtml(localFile) != null
+                                        else -> false
+                                    }
+                                    if (!validLocal) {
+                                        values.put("downloaded", 0)
+                                        values.putNull("localPath")
+                                    }
+                                }
+                                val identity = identityFromValues(t, values, rawBookUri, exportedBookDigest)
+                                if (options.merge) {
+                                    val matches = identity?.let { identityIndex(t)[it] }.orEmpty()
+                                    if (matches.isNotEmpty()) {
+                                        if (oldId != null) {
+                                            val local = matches.singleOrNull()
+                                            if (local == null) markSkipped(t, oldId) else remap(t, oldId, local)
+                                        }
+                                        skipped++
+                                        continue
+                                    }
+                                    // URI uniqueness alone cannot establish that two unreadable books are the same.
+                                    if (isBooks && values.getAsString("uri")?.let { uri ->
+                                            sqlDb.query("SELECT 1 FROM books WHERE uri = ?", arrayOf(uri)).use { it.moveToFirst() }
+                                        } == true
+                                    ) {
+                                        if (oldId != null) markSkipped(t, oldId)
+                                        skipped++
+                                        continue
+                                    }
+                                    // A colliding primary key that is another record: insert it under a fresh id and map
+                                    // every child row to that id. A row without a stable identity keeps local data instead.
+                                    if (oldId != null) {
+                                        val exists = sqlDb.query("SELECT 1 FROM `$t` WHERE id = ?", arrayOf(oldId)).use { it.moveToFirst() }
+                                        if (exists) {
+                                            if (identity != null || isBooks) {
+                                                values.remove("id")
+                                            } else {
+                                                markSkipped(t, oldId)
+                                                skipped++
+                                                continue
+                                            }
+                                        }
+                                    }
+                                }
+                                val inserted = try {
+                                    if (compiledInsert != null && values.size() == colList.size) {
+                                        compiledInsert.clearBindings()
+                                        for (i in colList.indices) {
+                                            val bindIdx = i + 1
+                                            when (val v = values.get(colList[i])) {
+                                                null -> compiledInsert.bindNull(bindIdx)
+                                                is Long -> compiledInsert.bindLong(bindIdx, v)
+                                                is Int -> compiledInsert.bindLong(bindIdx, v.toLong())
+                                                is Double -> compiledInsert.bindDouble(bindIdx, v)
+                                                is Float -> compiledInsert.bindDouble(bindIdx, v.toDouble())
+                                                is Boolean -> compiledInsert.bindLong(bindIdx, if (v) 1L else 0L)
+                                                is ByteArray -> compiledInsert.bindBlob(bindIdx, v)
+                                                else -> compiledInsert.bindString(bindIdx, v.toString())
+                                            }
+                                        }
+                                        compiledInsert.executeInsert()
+                                    } else {
+                                        sqlDb.insert(t, SQLiteDatabase.CONFLICT_ABORT, values)
+                                    }
+                                } catch (e: android.database.sqlite.SQLiteConstraintException) {
+                                    // An exact pre-existing row is harmless; a row whose primary key already exists means this
+                                    // device is newer, so it is kept. Any other conflict must not replace a newer record or
+                                    // cascade-delete its dependent data.
+                                    val entries = values.keySet().map { key -> key to values.get(key) }
+                                    val where = entries.joinToString(" AND ") { "`${it.first}` IS ?" }
+                                    val query = androidx.sqlite.db.SimpleSQLiteQuery(
+                                        "SELECT 1 FROM `$t` WHERE $where LIMIT 1", entries.map { it.second }.toTypedArray(),
+                                    )
+                                    val same = sqlDb.query(query).use { it.moveToFirst() }
+                                    if (same) {
+                                        if (oldId != null) markSkipped(t, oldId)
+                                        skipped++
+                                        continue
+                                    }
+                                    if (pkColumns.isNotEmpty() && pkColumns.all { values.containsKey(it) }) {
+                                        val keyWhere = pkColumns.joinToString(" AND ") { "`$it` = ?" }
+                                        val args = pkColumns.map { values.get(it) }.toTypedArray()
+                                        val exists = sqlDb.query(androidx.sqlite.db.SimpleSQLiteQuery("SELECT 1 FROM `$t` WHERE $keyWhere LIMIT 1", args))
+                                            .use { it.moveToFirst() }
+                                        if (exists) {
+                                            if (oldId != null) markSkipped(t, oldId)
+                                            skipped++
+                                            continue
+                                        }
+                                    }
+                                    throw java.io.IOException("Backup conflicts with existing data in $t", e)
+                                }
+                                if (inserted <= 0) {
+                                    skipped++
+                                    continue
+                                }
+                                rows++
+                                if (oldId != null) remap(t, oldId, inserted)
+                                if (identity != null && options.merge) identityIndex(t).getOrPut(identity) { mutableSetOf() }.add(inserted)
                             }
-                            throw java.io.IOException("Backup conflicts with existing data in $t", e)
+                            reader.endArray()
                         }
-                        if (inserted <= 0) {
-                            skipped++
-                            return@forEach
-                        }
-                        rows++
-                        if (oldId != null) remap(t, oldId, inserted)
-                        if (identity != null && options.merge) identityIndex(t).getOrPut(identity) { mutableSetOf() }.add(inserted)
+                    } finally {
+                        compiledInsert?.close()
                     }
+                    // Free this table's local identity cache once all of its rows have been processed.
+                    localIdentities.remove(t)
                 }
                 // Publish the staged files while the rows are still in the transaction: if anything below fails, the
                 // transaction is rolled back and the files created here are removed again.
@@ -922,7 +1209,7 @@ class BackupManager(
                 }
                 // Backups of 1.0–1.4 carry online library categories: they become tabs, like on upgrade.
                 app.yomu.core.database.YomuDatabase.categoriesToTabs(sqlDb)
-                sqlDb.execSQL("INSERT INTO books_fts(books_fts) VALUES('rebuild')")
+                if (booksSelected) sqlDb.execSQL("INSERT INTO books_fts(books_fts) VALUES('rebuild')")
                 sqlDb.setTransactionSuccessful()
                 committed = true
             } catch (e: Throwable) {
@@ -948,7 +1235,7 @@ class BackupManager(
                 db.invalidationTracker.refreshVersionsAsync()
                 // The data is not what the last sync left: the next sync only adds and applies deletion marks.
                 val syncReset = restoreFollowUp { SyncManager.clearBase(context) }
-                val savedSettings = r["settings"].takeIf { BackupCategory.SETTINGS in options.categories }
+                val savedSettings = manifest.settings.takeIf { BackupCategory.SETTINGS in options.categories }
                 val settingsApplied = savedSettings?.let { restoreFollowUp { settings.importJson(it.jsonObject) } }
                 RestoreResult(
                     selectedTables.size, rows, if (filesSelected) stagedFiles.size else 0, skipped, settingsApplied, syncReset,
@@ -1104,8 +1391,6 @@ class BackupManager(
     )
 
     companion object {
-        private val previewJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
-
         /**
          * Selects older auto-backup files to prune while strictly preserving [createdDocId] even when a SAF provider
          * reports lastModified == 0 or identical timestamps.
@@ -1136,7 +1421,7 @@ class BackupManager(
         internal fun previewZip(input: InputStream, maxFileBytes: Long, checkActive: () -> Unit = {}): BackupPreview {
             val digest = MessageDigest.getInstance("SHA-256")
             val source = java.security.DigestInputStream(input.buffered(), digest)
-            var root: JsonObject? = null
+            var manifest: ParsedPreviewManifest? = null
             var files = 0
             var bookFiles = 0
             var coverFiles = 0
@@ -1150,8 +1435,8 @@ class BackupManager(
                     val e = zip.nextEntry ?: break
                     if (++entries > MAX_ARCHIVE_ENTRIES) throw IOException("Backup has too many entries")
                     if (e.name == "backup.json") {
-                        if (root != null || e.isDirectory) throw IOException("Duplicate or invalid backup.json")
-                        root = readManifest(zip, checkActive)
+                        if (manifest != null || e.isDirectory) throw IOException("Duplicate or invalid backup.json")
+                        manifest = readPreviewManifest(zip, checkActive)
                         continue
                     }
                     val listedFile = e.name.startsWith("files/") && !e.isDirectory
@@ -1175,8 +1460,8 @@ class BackupManager(
                     checkActive()
                 } while (source.read(buffer) >= 0)
             }
-            val r = root ?: throw IOException("backup.json missing")
-            return buildPreview(r, files, bookFiles, coverFiles, bytes, digest.digest().joinToString("") { "%02x".format(it) })
+            val parsed = manifest ?: throw IOException("backup.json missing")
+            return buildPreview(parsed, files, bookFiles, coverFiles, bytes, digest.digest().joinToString("") { "%02x".format(it) })
         }
 
         /**
@@ -1212,31 +1497,546 @@ class BackupManager(
             }
             if (manifests == 0) throw IOException("backup.json missing")
             if (manifests > 1) throw IOException("Duplicate backup.json")
-            val manifest = zip.getEntry("backup.json")
-            val root = zip.getInputStream(manifest).use { readManifest(it) }
-            buildPreview(root, files, bookFiles, coverFiles, bytes, sha256(file))
+            val manifestEntry = zip.getEntry("backup.json")
+            val parsed = zip.getInputStream(manifestEntry).use { readPreviewManifest(it) }
+            buildPreview(parsed, files, bookFiles, coverFiles, bytes, sha256(file))
         }
 
-        private fun backupVersion(root: JsonObject): Int {
-            if (root["format"]?.jsonPrimitive?.content != FORMAT) throw IOException("Not a Yomu backup")
-            val version = root["version"]?.jsonPrimitive?.longOrNull ?: 0L
-            if (version !in 1L..VERSION.toLong()) {
+        private class BoundedNonClosingOutputStream(
+            private val target: OutputStream,
+            private val limit: Long,
+        ) : OutputStream() {
+            private var written = 0L
+
+            override fun write(b: Int) {
+                if (written + 1 > limit) throw IOException("Backup metadata is too large")
+                written++
+                target.write(b)
+            }
+
+            override fun write(b: ByteArray, off: Int, len: Int) {
+                if (len <= 0) return
+                if (written + len > limit) throw IOException("Backup metadata is too large")
+                written += len
+                target.write(b, off, len)
+            }
+
+            override fun flush() = target.flush()
+
+            override fun close() = target.flush()
+        }
+
+        private class BoundedNonClosingInputStream(
+            private val source: InputStream,
+            private val limit: Long,
+            private val checkActive: () -> Unit,
+        ) : InputStream() {
+            private var readBytes = 0L
+
+            override fun read(): Int {
+                checkActive()
+                val value = source.read()
+                if (value >= 0) {
+                    if (++readBytes > limit) throw IOException("Backup metadata is too large")
+                }
+                return value
+            }
+
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                checkActive()
+                val n = source.read(b, off, len)
+                if (n > 0) {
+                    readBytes += n
+                    if (readBytes > limit) throw IOException("Backup metadata is too large")
+                }
+                return n
+            }
+
+            override fun close() {
+                // Keep the underlying ZipInputStream open for subsequent entries.
+            }
+        }
+
+        private data class ParsedPreviewManifest(
+            val format: String?,
+            val version: Long?,
+            val createdAt: Long,
+            val hasSettings: Boolean,
+            val declaredCategories: Map<BackupCategory, Int>?,
+            val tableCounts: Map<String, Int>,
+        )
+
+        private fun readLongOrNull(reader: JsonReader): Long? = when (reader.peek()) {
+            JsonToken.NUMBER, JsonToken.STRING -> reader.nextString().toLongOrNull()
+            else -> {
+                reader.skipValue()
+                null
+            }
+        }
+
+        /**
+         * Streams backup.json without materializing the full JSON DOM tree, so large libraries (e.g. tens of thousands
+         * of chapters) can be previewed and verified after backup creation without exhausting the Android heap.
+         */
+        private fun readPreviewManifest(input: InputStream, checkActive: () -> Unit = {}): ParsedPreviewManifest {
+            val bounded = BoundedNonClosingInputStream(input, MAX_METADATA_BYTES, checkActive)
+            val decoder = Charsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+            val reader = JsonReader(InputStreamReader(BufferedInputStream(bounded, STREAM_BUFFER_BYTES), decoder))
+            try {
+                var format: String? = null
+                var version: Long? = null
+                var createdAt = 0L
+                var hasSettings = false
+                var declaredCategories: MutableMap<BackupCategory, Int>? = null
+                val tableCounts = HashMap<String, Int>()
+                val seenTopKeys = HashSet<String>()
+
+                reader.beginObject()
+                while (reader.hasNext()) {
+                    checkActive()
+                    val key = reader.nextName()
+                    if (!seenTopKeys.add(key)) throw IOException("Invalid or ambiguous JSON; no data was applied")
+                    when (key) {
+                        "format" -> format = if (reader.peek() == JsonToken.STRING) reader.nextString() else {
+                            reader.skipValue()
+                            null
+                        }
+                        "version" -> version = readLongOrNull(reader)
+                        "createdAt" -> createdAt = readLongOrNull(reader) ?: 0L
+                        "settings" -> {
+                            hasSettings = reader.peek() != JsonToken.NULL
+                            reader.skipValue()
+                        }
+                        "categories" -> if (reader.peek() == JsonToken.BEGIN_OBJECT) {
+                            val parsed = LinkedHashMap<BackupCategory, Int>()
+                            val seenCatKeys = HashSet<String>()
+                            reader.beginObject()
+                            while (reader.hasNext()) {
+                                val catKey = reader.nextName()
+                                if (!seenCatKeys.add(catKey)) throw IOException("Invalid or ambiguous JSON; no data was applied")
+                                val count = readLongOrNull(reader)?.toInt() ?: 0
+                                BackupCategory.entries.firstOrNull { it.name == catKey }?.let { parsed[it] = count }
+                            }
+                            reader.endObject()
+                            declaredCategories = parsed
+                        } else {
+                            reader.skipValue()
+                        }
+                        "tables" -> if (reader.peek() == JsonToken.BEGIN_OBJECT) {
+                            val seenTables = HashSet<String>()
+                            reader.beginObject()
+                            while (reader.hasNext()) {
+                                val tableName = reader.nextName()
+                                if (!seenTables.add(tableName)) throw IOException("Invalid or ambiguous JSON; no data was applied")
+                                if (reader.peek() == JsonToken.BEGIN_ARRAY) {
+                                    reader.beginArray()
+                                    var count = 0
+                                    while (reader.hasNext()) {
+                                        if ((count and 0xFF) == 0) checkActive()
+                                        reader.skipValue()
+                                        count++
+                                    }
+                                    reader.endArray()
+                                    tableCounts[tableName] = count
+                                } else {
+                                    reader.skipValue()
+                                }
+                            }
+                            reader.endObject()
+                        } else {
+                            reader.skipValue()
+                        }
+                        else -> reader.skipValue()
+                    }
+                }
+                reader.endObject()
+                if (reader.peek() != JsonToken.END_DOCUMENT) {
+                    throw IOException("Invalid or ambiguous JSON; no data was applied")
+                }
+                return ParsedPreviewManifest(
+                    format = format,
+                    version = version,
+                    createdAt = createdAt,
+                    hasSettings = hasSettings,
+                    declaredCategories = declaredCategories,
+                    tableCounts = tableCounts,
+                )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: IOException) {
+                throw e
+            } catch (e: IllegalStateException) {
+                throw IOException("Invalid or ambiguous JSON; no data was applied", e)
+            } catch (e: NumberFormatException) {
+                throw IOException("Invalid or ambiguous JSON; no data was applied", e)
+            } catch (e: CharacterCodingException) {
+                throw IOException("Invalid or ambiguous JSON; no data was applied", e)
+            }
+        }
+
+        private data class StagedRestoreManifest(
+            val format: String?,
+            val version: Long?,
+            val filesDir: String?,
+            val settings: JsonElement?,
+            val folderPositionRevisions: List<String>,
+            val invalidFolderPositions: Boolean,
+            val invalidFolderPositionItem: Boolean,
+            val tablesPresent: Set<String>,
+            val invalidTables: Set<String>,
+            val tableFiles: Map<String, File>,
+            val ambiguousIds: Map<String, Set<Long>>,
+            val restoredFolderIds: List<String>,
+            val folderIncomingIds: Map<String, Long?>,
+            val hasUnidentifiedBook: Boolean,
+        )
+
+        private fun readJsonElementStrict(reader: JsonReader, depth: Int = 0): JsonElement {
+            if (depth > 128) throw IOException("Invalid or ambiguous JSON; no data was applied")
+            return when (reader.peek()) {
+                JsonToken.BEGIN_OBJECT -> readJsonObjectStrict(reader, depth + 1)
+                JsonToken.BEGIN_ARRAY -> {
+                    reader.beginArray()
+                    val list = ArrayList<JsonElement>()
+                    while (reader.hasNext()) {
+                        list += readJsonElementStrict(reader, depth + 1)
+                    }
+                    reader.endArray()
+                    JsonArray(list)
+                }
+                JsonToken.STRING -> JsonPrimitive(reader.nextString())
+                JsonToken.NUMBER -> {
+                    val raw = reader.nextString()
+                    raw.toLongOrNull()?.let(::JsonPrimitive)
+                        ?: raw.toDoubleOrNull()?.let(::JsonPrimitive)
+                        ?: throw IOException("Invalid or ambiguous JSON; no data was applied")
+                }
+                JsonToken.BOOLEAN -> JsonPrimitive(reader.nextBoolean())
+                JsonToken.NULL -> {
+                    reader.nextNull()
+                    JsonNull
+                }
+                else -> throw IOException("Invalid or ambiguous JSON; no data was applied")
+            }
+        }
+
+        private fun readJsonObjectStrict(reader: JsonReader, depth: Int = 0): JsonObject {
+            if (depth > 128) throw IOException("Invalid or ambiguous JSON; no data was applied")
+            reader.beginObject()
+            val map = LinkedHashMap<String, JsonElement>()
+            while (reader.hasNext()) {
+                val name = reader.nextName()
+                if (name in map) throw IOException("Invalid or ambiguous JSON; no data was applied")
+                map[name] = readJsonElementStrict(reader, depth + 1)
+            }
+            reader.endObject()
+            return JsonObject(map)
+        }
+
+        private fun copyJsonValueStrict(reader: JsonReader, writer: JsonWriter, depth: Int) {
+            if (depth > 128) throw IOException("Invalid or ambiguous JSON; no data was applied")
+            when (reader.peek()) {
+                JsonToken.BEGIN_OBJECT -> {
+                    reader.beginObject()
+                    writer.beginObject()
+                    val seen = HashSet<String>()
+                    while (reader.hasNext()) {
+                        val name = reader.nextName()
+                        if (!seen.add(name)) throw IOException("Invalid or ambiguous JSON; no data was applied")
+                        writer.name(name)
+                        copyJsonValueStrict(reader, writer, depth + 1)
+                    }
+                    reader.endObject()
+                    writer.endObject()
+                }
+                JsonToken.BEGIN_ARRAY -> {
+                    reader.beginArray()
+                    writer.beginArray()
+                    while (reader.hasNext()) {
+                        copyJsonValueStrict(reader, writer, depth + 1)
+                    }
+                    reader.endArray()
+                    writer.endArray()
+                }
+                JsonToken.STRING -> writer.value(reader.nextString())
+                JsonToken.NUMBER -> {
+                    val raw = reader.nextString()
+                    val l = raw.toLongOrNull()
+                    if (l != null) {
+                        writer.value(l)
+                    } else {
+                        val d = raw.toDoubleOrNull() ?: throw IOException("Invalid or ambiguous JSON; no data was applied")
+                        if (d.isFinite()) writer.value(d) else writer.nullValue()
+                    }
+                }
+                JsonToken.BOOLEAN -> writer.value(reader.nextBoolean())
+                JsonToken.NULL -> {
+                    reader.nextNull()
+                    writer.nullValue()
+                }
+                else -> throw IOException("Invalid or ambiguous JSON; no data was applied")
+            }
+        }
+
+        private class StagedRowMeta {
+            var id: Long? = null
+            var format: String? = null
+            var fileHash: String? = null
+            var exportedDigest: String? = null
+
+            fun reset() {
+                id = null
+                format = null
+                fileHash = null
+                exportedDigest = null
+            }
+        }
+
+        private fun copyRowObjectStrict(
+            reader: JsonReader,
+            writer: JsonWriter,
+            seenKeys: HashSet<String>,
+            isBooks: Boolean,
+            meta: StagedRowMeta,
+        ) {
+            seenKeys.clear()
+            meta.reset()
+            reader.beginObject()
+            writer.beginObject()
+            while (reader.hasNext()) {
+                val name = reader.nextName()
+                if (!seenKeys.add(name)) throw IOException("Invalid or ambiguous JSON; no data was applied")
+                writer.name(name)
+                if (name == "id") {
+                    when (reader.peek()) {
+                        JsonToken.NUMBER -> {
+                            val raw = reader.nextString()
+                            val l = raw.toLongOrNull()
+                            if (l != null) {
+                                meta.id = l
+                                writer.value(l)
+                            } else {
+                                val d = raw.toDoubleOrNull() ?: throw IOException("Invalid or ambiguous JSON; no data was applied")
+                                if (d.isFinite()) writer.value(d) else writer.nullValue()
+                            }
+                        }
+                        JsonToken.STRING -> {
+                            val s = reader.nextString()
+                            meta.id = s.toLongOrNull()
+                            writer.value(s)
+                        }
+                        else -> copyJsonValueStrict(reader, writer, 1)
+                    }
+                } else if (isBooks && (name == "format" || name == "fileHash" || name == BOOK_DIGEST)) {
+                    if (reader.peek() == JsonToken.STRING) {
+                        val s = reader.nextString()
+                        when (name) {
+                            "format" -> meta.format = s
+                            "fileHash" -> meta.fileHash = s
+                            BOOK_DIGEST -> meta.exportedDigest = s
+                        }
+                        writer.value(s)
+                    } else {
+                        copyJsonValueStrict(reader, writer, 1)
+                    }
+                } else {
+                    copyJsonValueStrict(reader, writer, 1)
+                }
+            }
+            reader.endObject()
+            writer.endObject()
+        }
+
+        /**
+         * Streams backup.json during restore, copying each needed table's rows directly from [JsonReader] to a
+         * per-table JSON array file in [staging] with zero intermediate [JsonObject] allocations.
+         */
+        private fun stageRestoreManifest(
+            input: InputStream,
+            staging: File,
+            selectedTables: Set<String>,
+            booksSelected: Boolean,
+            neededTables: Set<String>,
+            checkActive: () -> Unit,
+        ): StagedRestoreManifest {
+            val bounded = BoundedNonClosingInputStream(input, MAX_METADATA_BYTES, checkActive)
+            val decoder = Charsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+            val reader = JsonReader(InputStreamReader(BufferedInputStream(bounded, STREAM_BUFFER_BYTES), decoder))
+            try {
+                var format: String? = null
+                var version: Long? = null
+                var filesDir: String? = null
+                var settings: JsonElement? = null
+                val folderPositionRevisions = ArrayList<String>()
+                var invalidFolderPositions = false
+                var invalidFolderPositionItem = false
+                val tablesPresent = HashSet<String>()
+                val invalidTables = HashSet<String>()
+                val tableFiles = HashMap<String, File>()
+                val ambiguousIds = HashMap<String, Set<Long>>()
+                val restoredFolderIds = ArrayList<String>()
+                val folderIncomingIds = HashMap<String, Long?>()
+                var hasUnidentifiedBook = false
+                val seenTopKeys = HashSet<String>()
+
+                reader.beginObject()
+                while (reader.hasNext()) {
+                    checkActive()
+                    val key = reader.nextName()
+                    if (!seenTopKeys.add(key)) throw IOException("Invalid or ambiguous JSON; no data was applied")
+                    when (key) {
+                        "format" -> format = if (reader.peek() == JsonToken.STRING) reader.nextString() else {
+                            reader.skipValue()
+                            null
+                        }
+                        "version" -> version = readLongOrNull(reader)
+                        "filesDir" -> filesDir = if (reader.peek() == JsonToken.STRING) reader.nextString() else {
+                            reader.skipValue()
+                            null
+                        }
+                        "settings" -> settings = readJsonElementStrict(reader)
+                        "folderPositionRevisions" -> if (reader.peek() == JsonToken.BEGIN_ARRAY) {
+                            reader.beginArray()
+                            while (reader.hasNext()) {
+                                checkActive()
+                                if (reader.peek() == JsonToken.STRING) {
+                                    folderPositionRevisions += reader.nextString()
+                                } else {
+                                    invalidFolderPositionItem = true
+                                    reader.skipValue()
+                                }
+                            }
+                            reader.endArray()
+                        } else {
+                            invalidFolderPositions = true
+                            reader.skipValue()
+                        }
+                        "tables" -> if (reader.peek() == JsonToken.BEGIN_OBJECT) {
+                            val seenTables = HashSet<String>()
+                            reader.beginObject()
+                            while (reader.hasNext()) {
+                                checkActive()
+                                val tableName = reader.nextName()
+                                if (!seenTables.add(tableName)) throw IOException("Invalid or ambiguous JSON; no data was applied")
+                                tablesPresent += tableName
+                                if (reader.peek() != JsonToken.BEGIN_ARRAY) {
+                                    invalidTables += tableName
+                                    reader.skipValue()
+                                    continue
+                                }
+                                reader.beginArray()
+                                if (tableName !in neededTables) {
+                                    var skippedCount = 0
+                                    while (reader.hasNext()) {
+                                        if ((skippedCount and 0xFF) == 0) checkActive()
+                                        reader.skipValue()
+                                        skippedCount++
+                                    }
+                                    reader.endArray()
+                                    continue
+                                }
+                                val tableFile = java.nio.file.Files.createTempFile(staging.toPath(), "table-", ".json").toFile()
+                                val seenRowIds = if (tableName in selectedTables) HashSet<Long>() else null
+                                val dupRowIds = if (tableName in selectedTables) HashSet<Long>() else null
+                                val isBooks = tableName == "books"
+                                val seenRowKeys = HashSet<String>(32)
+                                val rowMeta = StagedRowMeta()
+                                JsonWriter(BufferedWriter(OutputStreamWriter(tableFile.outputStream(), Charsets.UTF_8), STREAM_BUFFER_BYTES)).use { writer ->
+                                    writer.beginArray()
+                                    var rowIndex = 0
+                                    while (reader.hasNext()) {
+                                        if ((rowIndex and 0xFF) == 0) checkActive()
+                                        copyRowObjectStrict(reader, writer, seenRowKeys, isBooks, rowMeta)
+                                        if (seenRowIds != null && dupRowIds != null) {
+                                            val rowId = rowMeta.id
+                                            if (rowId != null && !seenRowIds.add(rowId)) dupRowIds += rowId
+                                        }
+                                        if (isBooks) {
+                                            val fmt = rowMeta.format
+                                            val hash = rowMeta.fileHash
+                                            val stable = (fmt == "FOLDER" && hash != null && FolderManifestCodec.validId(hash)) ||
+                                                isAudioCollection(hash)
+                                            if (!stable && rowMeta.exportedDigest == null) hasUnidentifiedBook = true
+                                            if (booksSelected && fmt == "FOLDER" && hash != null && FolderManifestCodec.validId(hash)) {
+                                                restoredFolderIds += hash
+                                                folderIncomingIds[hash] = rowMeta.id
+                                            }
+                                        }
+                                        rowIndex++
+                                    }
+                                    writer.endArray()
+                                }
+                                reader.endArray()
+                                tableFiles[tableName] = tableFile
+                                if (dupRowIds != null && dupRowIds.isNotEmpty()) ambiguousIds[tableName] = dupRowIds
+                            }
+                            reader.endObject()
+                        } else {
+                            reader.skipValue()
+                        }
+                        else -> reader.skipValue()
+                    }
+                }
+                reader.endObject()
+                if (reader.peek() != JsonToken.END_DOCUMENT) {
+                    throw IOException("Invalid or ambiguous JSON; no data was applied")
+                }
+                return StagedRestoreManifest(
+                    format = format,
+                    version = version,
+                    filesDir = filesDir,
+                    settings = settings,
+                    folderPositionRevisions = folderPositionRevisions,
+                    invalidFolderPositions = invalidFolderPositions,
+                    invalidFolderPositionItem = invalidFolderPositionItem,
+                    tablesPresent = tablesPresent,
+                    invalidTables = invalidTables,
+                    tableFiles = tableFiles,
+                    ambiguousIds = ambiguousIds,
+                    restoredFolderIds = restoredFolderIds,
+                    folderIncomingIds = folderIncomingIds,
+                    hasUnidentifiedBook = hasUnidentifiedBook,
+                )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: IOException) {
+                throw e
+            } catch (e: IllegalStateException) {
+                throw IOException("Invalid or ambiguous JSON; no data was applied", e)
+            } catch (e: NumberFormatException) {
+                throw IOException("Invalid or ambiguous JSON; no data was applied", e)
+            } catch (e: CharacterCodingException) {
+                throw IOException("Invalid or ambiguous JSON; no data was applied", e)
+            }
+        }
+
+        private fun backupVersion(format: String?, version: Long?): Int {
+            if (format != FORMAT) throw IOException("Not a Yomu backup")
+            val v = version ?: 0L
+            if (v !in 1L..VERSION.toLong()) {
                 throw IOException(
-                    if (version > VERSION) "This backup was made by a newer version of Yomu" else "This backup has an unknown format",
+                    if (v > VERSION) "This backup was made by a newer version of Yomu" else "This backup has an unknown format",
                 )
             }
-            return version.toInt()
+            return v.toInt()
         }
 
-        private fun buildPreview(root: JsonObject, files: Int, bookFiles: Int, coverFiles: Int, bytes: Long, fingerprint: String): BackupPreview {
-            val version = backupVersion(root)
-            val tables = root["tables"]?.jsonObject
-            fun count(name: String) = (tables?.get(name) as? JsonArray)?.size ?: 0
-            val declared = root["categories"]?.jsonObject
-            val categories = if (declared != null) {
-                val parsed = declared.mapNotNull { (key, value) ->
-                    BackupCategory.entries.firstOrNull { it.name == key }?.let { it to (value.jsonPrimitive.longOrNull?.toInt() ?: 0) }
-                }.toMap().toMutableMap()
+        private fun buildPreview(
+            manifest: ParsedPreviewManifest,
+            files: Int,
+            bookFiles: Int,
+            coverFiles: Int,
+            bytes: Long,
+            fingerprint: String,
+        ): BackupPreview {
+            val version = backupVersion(manifest.format, manifest.version)
+            fun count(name: String) = manifest.tableCounts[name] ?: 0
+            val categories = if (manifest.declaredCategories != null) {
+                val parsed = manifest.declaredCategories.toMutableMap()
                 // Older v2 archives hardcoded FILES = 0 in manifest; always reflect actual book/audio files in ZIP (A5).
                 parsed[BackupCategory.FILES] = bookFiles
                 parsed
@@ -1244,14 +2044,14 @@ class BackupManager(
                 // An older archive has no manifest: derive the same categories from its tables, so the dialog is the same.
                 BackupCategory.entries.associateWith { category ->
                     when (category) {
-                        BackupCategory.SETTINGS -> if (root["settings"] != null) 1 else 0
+                        BackupCategory.SETTINGS -> if (manifest.hasSettings) 1 else 0
                         BackupCategory.FILES -> bookFiles
                         else -> TABLES.filter { categoryOf(it) == category }.sumOf { count(it) }
                     }
                 }
             }
             return BackupPreview(
-                createdAt = root["createdAt"]?.jsonPrimitive?.longOrNull ?: 0,
+                createdAt = manifest.createdAt,
                 version = version,
                 books = count("books"),
                 highlights = count("highlights"),
@@ -1262,24 +2062,11 @@ class BackupManager(
                 bookFiles = bookFiles,
                 coverFiles = coverFiles,
                 bytes = bytes,
-                hasSettings = root["settings"] != null,
+                hasSettings = manifest.hasSettings,
                 categories = categories,
                 sources = count("sources"),
                 fingerprint = fingerprint,
             )
-        }
-
-        private fun readManifest(input: InputStream, checkActive: () -> Unit = {}): JsonObject {
-            val out = java.io.ByteArrayOutputStream()
-            val buffer = ByteArray(8192)
-            while (true) {
-                checkActive()
-                val n = input.read(buffer)
-                if (n < 0) break
-                if (out.size().toLong() + n > MAX_METADATA_BYTES) throw IOException("Backup metadata is too large")
-                out.write(buffer, 0, n)
-            }
-            return previewJson.parseToJsonElement(SyncJson.text(out.toByteArray())).jsonObject
         }
 
         private fun sha256(file: File): String = file.inputStream().use { input ->
@@ -1305,6 +2092,7 @@ class BackupManager(
             BackupCategory.BOOKS, BackupCategory.ANNOTATIONS, BackupCategory.WORDS,
             BackupCategory.CATALOG, BackupCategory.SESSIONS, BackupCategory.GLOSSARY,
         )
+        private const val STREAM_BUFFER_BYTES = 64 * 1024
         private const val MAX_METADATA_BYTES = 128L * 1024 * 1024
         private const val MAX_FILE_ENTRIES = 100_000
         private const val MAX_ARCHIVE_ENTRIES = 200_000
