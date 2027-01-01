@@ -140,7 +140,7 @@ class CatalogScreensTest {
     private fun awaitText(text: String) = compose.awaitText(text)
 
     /** A followed title of a source that is not installed (so no refresh can reach the network) with 12 chapters. */
-    private fun seed(): Long = runBlocking {
+    private fun seed(firstStatus: DownloadStatus = DownloadStatus.RUNNING): Long = runBlocking {
         val db = GlobalContext.get().get<YomuDatabase>()
         val now = System.currentTimeMillis()
         val day = 86_400_000L
@@ -169,7 +169,7 @@ class CatalogScreensTest {
             createdAt = now + n, updatedAt = now + n, attempts = attempts,
         )
         listOf(
-            task(7, DownloadStatus.RUNNING, done = 9),
+            task(7, firstStatus, done = 9),
             task(8, DownloadStatus.QUEUED),
             task(9, DownloadStatus.PAUSED, error = "Not enough storage space"),
             task(10, DownloadStatus.FAILED, error = "The site answered with an error (HTTP 503)", attempts = 3),
@@ -647,8 +647,9 @@ class CatalogScreensTest {
     fun downloadQueueLargeTextScrollsUnderHeader() {
         RuntimeEnvironment.setFontScale(1.5f)
         assertEquals(1.5f, compose.activity.resources.configuration.fontScale)
+        // Startup recovery requeues RUNNING rows asynchronously. Seed the recovered state.
         goOnline()
-        val expectedTitle = seed()
+        val expectedTitle = seed(DownloadStatus.QUEUED)
         var openedTitle: Long? = null
         var wentBack = false
         compose.setContent {
