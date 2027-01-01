@@ -168,7 +168,7 @@ fun TrackerTitleScreen(
                     onSaveEntry = { status, chapters, score ->
                         viewModel.saveEntry(status, chapters, score) { ok ->
                             val msg = if (ok) R.string.track_entry_saved else R.string.track_entry_save_failed
-                            Toast.makeText(context, context.getString(msg), Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                         }
                     },
                     onOpenLocal = onOpenLocal,
@@ -254,7 +254,7 @@ private fun TrackerTitleContent(
                             onClick = {
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                 cm?.setPrimaryClip(ClipData.newPlainText(d.title, d.url))
-                                Toast.makeText(context, context.getString(R.string.track_link_copied), Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, R.string.track_link_copied, Toast.LENGTH_SHORT).show()
                             },
                         ) {
                             Icon(Icons.Outlined.ContentCopy, stringResource(R.string.track_copy_link))
