@@ -387,6 +387,7 @@ private fun TrackCard(
     onOpenPage: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val linkCopiedMessage = stringResource(R.string.track_link_copied)
     var statusMenu by remember { mutableStateOf(false) }
     var scoreMenu by remember { mutableStateOf(false) }
     var chaptersDialog by remember { mutableStateOf(false) }
@@ -425,7 +426,7 @@ private fun TrackCard(
                             onClick = {
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                 cm?.setPrimaryClip(ClipData.newPlainText(track.title, track.url))
-                                Toast.makeText(context, context.getString(R.string.track_link_copied), Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, linkCopiedMessage, Toast.LENGTH_SHORT).show()
                             },
                         ) {
                             Icon(Icons.Outlined.ContentCopy, stringResource(R.string.track_copy_link))
