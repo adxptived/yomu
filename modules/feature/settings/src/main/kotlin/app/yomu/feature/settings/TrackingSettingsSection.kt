@@ -34,7 +34,7 @@ import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.TrackChanges
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
+import app.yomu.core.ui.components.YomuProgressBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -904,8 +904,8 @@ private fun BulkLinkProgressDialog(progress: BulkLinkProgress) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
                 if (progress.total > 0) {
-                    LinearProgressIndicator(
-                        progress = { (progress.processed.toFloat() / progress.total.coerceAtLeast(1)).coerceIn(0f, 1f) },
+                    YomuProgressBar(
+                        progress = (progress.processed.toFloat() / progress.total.coerceAtLeast(1)).coerceIn(0f, 1f),
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Text(
@@ -918,7 +918,7 @@ private fun BulkLinkProgressDialog(progress: BulkLinkProgress) {
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 } else {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    YomuProgressBar(modifier = Modifier.fillMaxWidth())
                 }
                 if (progress.currentTitle.isNotBlank()) {
                     Text(

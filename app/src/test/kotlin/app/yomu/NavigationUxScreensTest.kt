@@ -299,9 +299,10 @@ class NavigationUxScreensTest {
         compose.mainClock.advanceTimeBy(1_000)
         // A tile opens the card; the card's read action opens the reader with the first-run tap zones.
         compose.onAllNodesWithText("Zones")[0].performClick()
-        awaitText("Read")
+        val readAction = hasText("Read") and hasClickAction()
+        compose.awaitNode(readAction)
         // The card's read action is the wide "Read" button (the tile itself opens the card, not the reader).
-        compose.onAllNodesWithText("Read")[0].performClick()
+        compose.onNode(readAction).performClick()
         // Robolectric does not execute reader.js. Drive its actual ready callback
         // only after checking that the layout overlay covers the unrestored book.
         awaitText("Laying out the pages…")

@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -182,8 +183,9 @@ class Release201Test {
                 BookDetailsScreen(viewModel = koinViewModel { parametersOf(bookId) }, onBack = {}, onRead = {}, onOpenEditor = {}, onOpenAnnotations = {})
             }
         }
-        awaitText("Tracking")
-        compose.onNode(hasText("Tracking")).performScrollTo().performClick()
+        val tracking = hasContentDescription("Tracking") and hasClickAction()
+        compose.awaitNode(tracking)
+        compose.onNode(tracking).performClick()
         awaitText("For local files, chapter numbers cannot be determined reliably")
     }
 

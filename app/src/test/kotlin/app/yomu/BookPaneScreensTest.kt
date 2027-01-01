@@ -119,7 +119,7 @@ class BookPaneScreensTest {
         compose.onAllNodesWithText(title)[0].performTouchInput { longClick() }
         compose.waitForIdle()
         compose.onAllNodesWithText("Details")[0].performClick()
-        awaitText("Mara Ellison")
+        awaitText("Ellison")
     }
 
     @Test
@@ -135,7 +135,7 @@ class BookPaneScreensTest {
     fun phoneDetailsTintedByCover() {
         openDetails()
         shot("311_details_cover_tint")
-        val title = compose.onNodeWithText("The Tide Archive")
+        val title = compose.onNode(hasText("The Tide Archive") and hasClickAction())
         val beforeScroll = title.getUnclippedBoundsInRoot().top
         title.performTouchInput { swipeUp(endY = -height.toFloat() * 4) }
         compose.waitForIdle()

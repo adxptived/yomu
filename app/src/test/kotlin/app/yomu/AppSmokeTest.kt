@@ -288,8 +288,8 @@ class AppSmokeTest {
         }
         compose.onAllNodes(hasContentDescription("Smoke Test Book", substring = true))[0].performClick()
         awaitText("Read")
-        awaitText("Add tags or choose a shelf")
-        assertTrue(compose.onAllNodesWithText("Tags and tabs").fetchSemanticsNodes().size == 1)
+        awaitText("Add tag")
+        assertTrue(compose.onAllNodesWithText("Add tag").fetchSemanticsNodes().size == 1)
         shot("08_book_details")
         compose.onNode(hasText("Read") and hasClickAction()).performClick()
         awaitText("Laying out the pages…")
@@ -317,7 +317,7 @@ class AppSmokeTest {
         dialogBack()
         back()
         back()
-        awaitText("Tags and tabs")
+        awaitText("Add tag")
         back()
         // The history also needs several reading sessions for the statistics screen.
         val bookId = (outcome as ImportOutcome.Added).bookId

@@ -10,6 +10,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -17,6 +20,8 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 /** The journals and manifests added for the 2026-11-13 audit: they must survive a restart and never lie. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class ReadingDataPersistenceTest {
 
     @Test
