@@ -445,6 +445,7 @@ private fun TrackingContent(
     topInset: Dp,
 ) {
     val context = LocalContext.current
+    val redirectCopiedMessage = stringResource(SettingsR.string.set_track_copied, "Redirect URI")
     val mergedByTitleKey by viewModel.mergedByTitleKey.collectAsStateWithLifecycle()
     val remoteGroups by viewModel.remoteGroups.collectAsStateWithLifecycle()
     val directSearch by viewModel.directSearch.collectAsStateWithLifecycle()
@@ -569,7 +570,7 @@ private fun TrackingContent(
                         onCopyUrl = { title, url ->
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                             cm?.setPrimaryClip(ClipData.newPlainText(title, url))
-                            Toast.makeText(context, context.getString(CatalogR.string.track_link_copied), Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, CatalogR.string.track_link_copied, Toast.LENGTH_SHORT).show()
                         },
                         onOpenTrackerPage = onOpenTrackerPage,
                     )
@@ -675,7 +676,7 @@ private fun TrackingContent(
                             onClick = {
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                 cm?.setPrimaryClip(ClipData.newPlainText("Redirect URI", redirectUri))
-                                Toast.makeText(context, context.getString(SettingsR.string.set_track_copied, "Redirect URI"), Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, redirectCopiedMessage, Toast.LENGTH_SHORT).show()
                             },
                             label = { Text(stringResource(SettingsR.string.set_track_copy_redirect)) },
                             leadingIcon = { Icon(Icons.Outlined.ContentCopy, null, Modifier.size(16.dp)) },
