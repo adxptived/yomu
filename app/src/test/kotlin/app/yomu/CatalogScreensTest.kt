@@ -647,6 +647,7 @@ class CatalogScreensTest {
     fun downloadQueueLargeTextScrollsUnderHeader() {
         RuntimeEnvironment.setFontScale(1.5f)
         assertEquals(1.5f, compose.activity.resources.configuration.fontScale)
+        goOnline()
         val expectedTitle = seed()
         var openedTitle: Long? = null
         var wentBack = false

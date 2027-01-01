@@ -145,7 +145,12 @@ class JournalScreensTest {
 
     private fun seedSession(bookId: Long?, minutes: Int = 25) = runBlocking {
         val now = System.currentTimeMillis()
-        stats.recordSession(bookId, now - minutes * 60_000L, minutes * 60_000L, pages = minutes, chars = minutes * 900L)
+        val startOfDay = java.time.LocalDate.now()
+            .atStartOfDay(java.time.ZoneId.systemDefault())
+            .toInstant()
+            .toEpochMilli()
+        val startedAt = maxOf(startOfDay, now - minutes * 60_000L)
+        stats.recordSession(bookId, startedAt, minutes * 60_000L, pages = minutes, chars = minutes * 900L)
     }
 
     @Test
