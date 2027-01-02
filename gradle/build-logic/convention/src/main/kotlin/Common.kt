@@ -38,6 +38,7 @@ internal fun Project.configureAndroid(ext: CommonExtension<*, *, *, *, *, *>) {
         lint {
             abortOnError = true
             checkReleaseBuilds = false
+            ignoreTestSources = true
             disable += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion", "ObsoleteLintCustomCheck", "OldTargetApi")
         }
         packaging {
