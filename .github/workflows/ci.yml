@@ -103,7 +103,7 @@ jobs:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
       - name: Android lint
-        run: ./gradlew lintDebug -Dorg.gradle.priority=normal -Dorg.gradle.jvmargs="-Xmx8g -XX:MaxMetaspaceSize=1536m -XX:+UseParallelGC -Dfile.encoding=UTF-8"
+        run: ./gradlew lintDebug -Dorg.gradle.priority=normal
 
       - name: Upload lint reports on failure
         if: failure()
@@ -130,7 +130,7 @@ jobs:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
       - name: Debug and device test APKs
-        run: ./gradlew assembleDebug :app:assembleDebugAndroidTest -Dorg.gradle.priority=normal -Dorg.gradle.jvmargs="-Xmx6g -XX:MaxMetaspaceSize=1536m -XX:+UseParallelGC -Dfile.encoding=UTF-8"
+        run: ./gradlew assembleDebug :app:assembleDebugAndroidTest -Dorg.gradle.priority=normal
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v7
@@ -157,7 +157,7 @@ jobs:
       # A release without the real keystore is refused by the build now (the debug key is public). The R8 build is
       # checked through "fast", which is release code under the debug package and debug signer.
       - name: Release-like APK (R8, debug package)
-        run: ./gradlew assembleFast -Dorg.gradle.priority=normal -Dorg.gradle.jvmargs="-Xmx8g -XX:MaxMetaspaceSize=1536m -XX:+UseParallelGC -Dfile.encoding=UTF-8"
+        run: ./gradlew assembleFast -Dorg.gradle.priority=normal
 
       - name: Upload release-like APK
         uses: actions/upload-artifact@v7
