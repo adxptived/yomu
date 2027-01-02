@@ -1,12 +1,18 @@
 package app.yomu.data.source.lnreader
 
+import app.yomu.core.common.AppError
 import app.yomu.data.importing.readBounded
 import app.yomu.source.WebViewRequiredException
 import app.yomu.source.await
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
@@ -27,6 +33,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.coroutineContext
 
 /**
  * Network capability exposed to plugins: inherits proxy/DNS/User-Agent from [baseClient]
@@ -91,20 +98,23 @@ class LnHttpBridge(
             var redirects = 0
             while (true) {
                 val request = Request.Builder().url(currentUrl).get().build()
+                val call = pluginClient.newCall(request)
                 var nextRedirect: HttpUrl? = null
                 var downloaded: ByteArray? = null
-                pluginClient.newCall(request).await().use { response ->
-                    val location = response.header("Location")
-                    if (response.code in REDIRECT_CODES && !location.isNullOrBlank()) {
-                        if (++redirects > MAX_REDIRECTS) throw IOException("Too many redirects")
-                        val resolved = currentUrl.resolve(location) ?: throw IOException("Invalid redirect URL")
-                        nextRedirect = validateUrl(resolved.toString())
-                    } else {
-                        if (!response.isSuccessful) throw IOException("LN request failed: ${response.code}")
-                        downloaded = readResponseBytes(response, maxBytes)
+                withCallCancellation(call) {
+                    call.await().use { response ->
+                        val location = response.header("Location")
+                        if (response.code in REDIRECT_CODES && !location.isNullOrBlank()) {
+                            if (++redirects > MAX_REDIRECTS) throw IOException("Too many redirects")
+                            val resolved = currentUrl.resolve(location) ?: throw IOException("Invalid redirect URL")
+                            nextRedirect = validateUrl(resolved.toString())
+                        } else {
+                            if (!response.isSuccessful) throw IOException("LN request failed: ${response.code}")
+                            downloaded = readResponseBytes(response, maxBytes)
+                        }
                     }
                 }
-                if (downloaded != null) return@withPermitAndDelay downloaded
+                downloaded?.let { return@withPermitAndDelay it }
                 currentUrl = nextRedirect ?: throw IOException("Missing redirect target")
             }
             @Suppress("UNREACHABLE_CODE")
@@ -162,45 +172,67 @@ class LnHttpBridge(
             var redirects = 0
             while (true) {
                 val request = buildRequest(currentUrl, method, headers, body)
+                val call = pluginClient.newCall(request)
                 var nextRedirect: HttpUrl? = null
                 var finished: HttpResult? = null
-                pluginClient.newCall(request).await().use { response ->
-                    val location = response.header("Location")
-                    if (response.code in REDIRECT_CODES && !location.isNullOrBlank()) {
-                        if (++redirects > MAX_REDIRECTS) throw IOException("Too many redirects")
-                        val resolved = currentUrl.resolve(location) ?: throw IOException("Invalid redirect URL")
-                        val validated = validateUrl(resolved.toString())
-                        if (validated.scheme != currentUrl.scheme || validated.host != currentUrl.host || validated.port != currentUrl.port) {
-                            headers = headers.filterKeys { k ->
-                                !k.equals("Authorization", true) && !k.equals("Cookie", true) && !k.equals("Proxy-Authorization", true)
+                withCallCancellation(call) {
+                    call.await().use { response ->
+                        val location = response.header("Location")
+                        if (response.code in REDIRECT_CODES && !location.isNullOrBlank()) {
+                            if (++redirects > MAX_REDIRECTS) throw IOException("Too many redirects")
+                            val resolved = currentUrl.resolve(location) ?: throw IOException("Invalid redirect URL")
+                            val validated = validateUrl(resolved.toString())
+                            if (validated.scheme != currentUrl.scheme || validated.host != currentUrl.host || validated.port != currentUrl.port) {
+                                headers = headers.filterKeys { k ->
+                                    !k.equals("Authorization", true) && !k.equals("Cookie", true) && !k.equals("Proxy-Authorization", true)
+                                }
                             }
+                            nextRedirect = validated
+                            if (response.code == 303 || ((response.code == 301 || response.code == 302) && method !in SAFE_REDIRECT_METHODS)) {
+                                method = "GET"
+                                body = null
+                            }
+                        } else {
+                            val responseBytes = if (method == "HEAD") ByteArray(0) else readResponseBytes(response, maxBytes = maxResponseBytes)
+                            val charset = runCatching { response.body.contentType()?.charset(Charsets.UTF_8) }.getOrNull() ?: Charsets.UTF_8
+                            val respHeaders = LinkedHashMap<String, String>()
+                            for (i in 0 until response.headers.size) {
+                                respHeaders[response.headers.name(i)] = response.headers.value(i)
+                            }
+                            finished = HttpResult(
+                                ok = response.isSuccessful,
+                                status = response.code,
+                                finalUrl = response.request.url.toString(),
+                                body = String(responseBytes, charset),
+                                headers = respHeaders,
+                            )
                         }
-                        nextRedirect = validated
-                        if (response.code == 303 || ((response.code == 301 || response.code == 302) && method !in SAFE_REDIRECT_METHODS)) {
-                            method = "GET"
-                            body = null
-                        }
-                    } else {
-                        val responseBytes = if (method == "HEAD") ByteArray(0) else readResponseBytes(response, maxBytes = maxResponseBytes)
-                        val charset = runCatching { response.body.contentType()?.charset(Charsets.UTF_8) }.getOrNull() ?: Charsets.UTF_8
-                        val respHeaders = LinkedHashMap<String, String>()
-                        for (i in 0 until response.headers.size) {
-                            respHeaders[response.headers.name(i)] = response.headers.value(i)
-                        }
-                        finished = HttpResult(
-                            ok = response.isSuccessful,
-                            status = response.code,
-                            finalUrl = response.request.url.toString(),
-                            body = String(responseBytes, charset),
-                            headers = respHeaders,
-                        )
                     }
                 }
-                if (finished != null) return@withPermitAndDelay finished
+                finished?.let { return@withPermitAndDelay it }
                 currentUrl = nextRedirect ?: throw IOException("Missing redirect target")
             }
             @Suppress("UNREACHABLE_CODE")
             HttpResult(false, 0, "", "")
+        }
+
+    /** Cancels [call] as soon as the surrounding coroutine is cancelled, even while blocked reading the body stream. */
+    private suspend fun <T> withCallCancellation(call: okhttp3.Call, block: suspend () -> T): T =
+        coroutineScope {
+            var completed = false
+            val watcher = launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
+                try {
+                    awaitCancellation()
+                } finally {
+                    if (!completed) call.cancel()
+                }
+            }
+            try {
+                block()
+            } finally {
+                completed = true
+                watcher.cancel()
+            }
         }
 
     private suspend fun <T> withPermitAndDelay(block: suspend () -> T): T {
@@ -268,11 +300,17 @@ class LnHttpBridge(
         return builder.method(method, requestBody).build()
     }
 
+    /** Reads at most [maxBytes] into memory; a declared or streamed body past the cap fails closed as [IOException]. */
     private fun readResponseBytes(response: Response, maxBytes: Long): ByteArray {
         val responseBody = response.body
         val length = responseBody.contentLength()
         if (length > maxBytes) throw IOException("LN response exceeds $maxBytes bytes")
-        return responseBody.byteStream().use { it.readBounded(maxBytes) }
+        return try {
+            responseBody.byteStream().use { it.readBounded(maxBytes) }
+        } catch (e: AppError.ImportTooLarge) {
+            // readBounded reports its byte budget with the import error; HTTP callers expect an IOException.
+            throw IOException("LN response exceeds $maxBytes bytes", e)
+        }
     }
 
     private class IsolatedInMemoryCookieJar : CookieJar {

@@ -2,12 +2,17 @@ package app.yomu.data.catalog
 
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.util.concurrent.TimeUnit
 
 class BookInfoLookupTest {
 
@@ -119,6 +124,121 @@ class BookInfoLookupTest {
             assertNull(lookup.peek("Nonexistent Book", "Nobody"))
         } finally {
             tmp.delete()
+        }
+    }
+
+    /** Sends every provider request to the local MockWebServer regardless of the original host. */
+    private fun localClient(server: MockWebServer, readTimeoutMs: Long = 200L): OkHttpClient =
+        OkHttpClient.Builder()
+            .readTimeout(readTimeoutMs, TimeUnit.MILLISECONDS)
+            .addInterceptor { chain ->
+                val original = chain.request()
+                val mapped = server.url(original.url.encodedPath).newBuilder()
+                    .encodedQuery(original.url.encodedQuery)
+                    .build()
+                chain.proceed(original.newBuilder().url(mapped).build())
+            }
+            .build()
+
+    private fun jsonResponse(body: String) = MockResponse()
+        .setHeader("Content-Type", "application/json")
+        .setBody(body)
+
+    private fun awaitDiskPersist(file: File) {
+        val deadline = System.currentTimeMillis() + 1_000
+        while (System.currentTimeMillis() < deadline) {
+            val text = runCatching { file.readText() }.getOrNull()
+            if (text != null && text.trimStart().startsWith("[") && "corrupt" !in text) return
+            Thread.sleep(10)
+        }
+    }
+
+    @Test
+    fun diskCache_corruptFileDoesNotCrashPeekOrLookup() = runBlocking {
+        val tmp = File.createTempFile("book_meta_corrupt", ".json")
+        tmp.writeText("{corrupt[json")
+        val server = MockWebServer()
+        server.start()
+        try {
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse = MockResponse().setResponseCode(503)
+            }
+            val lookup = BookInfoLookup(client = { localClient(server) }, cacheFile = tmp)
+            assertNull(lookup.peek("Dune", "Frank Herbert"))
+            assertNull(lookup.lookup("Dune", "Frank Herbert"))
+            assertNull(lookup.peek("Dune", "Frank Herbert"))
+            awaitDiskPersist(tmp)
+        } finally {
+            runCatching { server.shutdown() }
+            tmp.delete()
+        }
+    }
+
+    @Test
+    fun lookup_degradesGracefullyWhenEveryProviderFails() = runBlocking {
+        val server = MockWebServer()
+        server.start()
+        try {
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse = when (request.requestUrl!!.encodedPath) {
+                    "/books/v1/volumes" -> MockResponse().setResponseCode(503)
+                    "/search" -> jsonResponse("{not valid json")
+                    "/search.json" -> MockResponse().setResponseCode(503)
+                    "/search-works.json" -> jsonResponse("<html>not json</html>")
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+            val lookup = BookInfoLookup(client = { localClient(server) })
+            val started = System.currentTimeMillis()
+            val result = lookup.lookup("Dune", "Frank Herbert")
+            val elapsed = System.currentTimeMillis() - started
+            assertNull(result)
+            assertTrue("lookup took ${elapsed}ms", elapsed < 2_000)
+            assertTrue("expected provider requests", server.requestCount >= 3)
+        } finally {
+            runCatching { server.shutdown() }
+        }
+    }
+
+    @Test
+    fun lookup_returnsValidProviderResultWhenSiblingProvidersStallOrFail() = runBlocking {
+        val googleDune = """
+            {"items":[{"volumeInfo":{"title":"Dune","authors":["Frank Herbert"],"publishedDate":"1965-08-01",
+            "pageCount":688,"publisher":"Chilton Books","averageRating":4.5,"ratingsCount":1000,
+            "categories":["Fiction"],"description":"A desert planet and its spice.",
+            "imageLinks":{"thumbnail":"http://books.google.com/cover.jpg"},
+            "infoLink":"https://books.google.com/books?id=1","language":"en",
+            "industryIdentifiers":[{"type":"ISBN_13","identifier":"9780441172719"}]}}]}
+        """.trimIndent()
+        val server = MockWebServer()
+        server.start()
+        try {
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse = when (request.requestUrl!!.encodedPath) {
+                    "/books/v1/volumes" -> jsonResponse(googleDune)
+                    "/search" -> MockResponse().setResponseCode(500)
+                    // Stalls past the client's 200ms read timeout.
+                    "/search.json" -> jsonResponse("{}").setHeadersDelay(400, TimeUnit.MILLISECONDS)
+                    "/search-works.json" -> MockResponse().setResponseCode(500)
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+            val lookup = BookInfoLookup(client = { localClient(server) })
+            val started = System.currentTimeMillis()
+            val info = lookup.lookup("Dune", "Frank Herbert")
+            val elapsed = System.currentTimeMillis() - started
+            assertNotNull(info)
+            info!!
+            assertEquals("Google Books", info.provider)
+            assertEquals("Dune", info.title)
+            assertEquals(listOf("Frank Herbert"), info.authors)
+            assertEquals(1965, info.year)
+            assertEquals(688, info.pages)
+            assertEquals("9780441172719", info.isbn)
+            assertEquals("https://books.google.com/cover.jpg", info.coverUrl)
+            assertTrue("lookup took ${elapsed}ms", elapsed < 2_000)
+        } finally {
+            runCatching { server.shutdown() }
         }
     }
 }

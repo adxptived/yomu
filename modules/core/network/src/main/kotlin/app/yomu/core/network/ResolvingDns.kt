@@ -171,8 +171,12 @@ class ResolvingDns internal constructor(
             }
             .getOrNull()
 
-    private fun isTransportFailure(err: Throwable): Boolean =
-        err !is java.net.UnknownHostException || (err.cause != null && err.cause !is java.net.UnknownHostException)
+    private fun isTransportFailure(err: Throwable): Boolean {
+        if (err !is java.net.UnknownHostException) return true
+        if (err.cause != null && err.cause !is java.net.UnknownHostException) return true
+        // DnsOverHttps can attach additional failed exchange errors as suppressed exceptions.
+        return err.suppressed.any { it !is java.net.UnknownHostException }
+    }
 
     private fun isInCooldown(provider: DohProvider, nowMs: Long): Boolean {
         val until = failedProviders[provider] ?: return false

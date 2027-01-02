@@ -1,5 +1,6 @@
 package app.yomu.data.backup
 
+import app.yomu.source.await
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -51,7 +52,7 @@ class DropboxSyncBackend(
             request("$contentApi/files/download", accessToken())
                 .header("Dropbox-API-Arg", argument.toString())
                 .post(ByteArray(0).toRequestBody()).build(),
-        ).execute().use { response ->
+        ).await().use { response ->
             if (response.code == 409 && response.dropboxError().startsWith("path/not_found/")) return@withContext null
             response.requireOk("Dropbox download")
             val revision = response.header("Dropbox-API-Result")?.let(::objectOf)?.string("rev")
@@ -84,7 +85,7 @@ class DropboxSyncBackend(
                 request("$contentApi/files/upload", token)
                     .header("Dropbox-API-Arg", commit.toString())
                     .post(bytes.toRequestBody(BINARY)).build(),
-            ).execute().use { response ->
+            ).await().use { response ->
                 if (response.code == 409 && response.dropboxError().startsWith("path/conflict/")) throw SyncConflictException()
                 response.requireOk("Dropbox upload")
             }
@@ -93,14 +94,14 @@ class DropboxSyncBackend(
         }
     }
 
-    private fun uploadChunked(token: String, bytes: ByteArray, commit: JsonObject) {
+    private suspend fun uploadChunked(token: String, bytes: ByteArray, commit: JsonObject) {
         require(chunkBytes > 0) { "Invalid Dropbox chunk size" }
         val startArg = buildJsonObject { put("close", false) }.toString()
         val sessionId = client.newCall(
             request("$contentApi/files/upload_session/start", token)
                 .header("Dropbox-API-Arg", startArg)
                 .post(ByteArray(0).toRequestBody(BINARY)).build(),
-        ).execute().use { response ->
+        ).await().use { response ->
             response.requireOk("Dropbox upload session")
             objectOf(readSyncBytes(response.body.byteStream(), 64 * 1024).decodeToString()).string("session_id")
                 ?: throw IOException("Dropbox did not return an upload session id")
@@ -116,7 +117,7 @@ class DropboxSyncBackend(
                 request("$contentApi/files/upload_session/append_v2", token)
                     .header("Dropbox-API-Arg", appendArg)
                     .post(bytes.toRequestBody(BINARY, offset, chunkBytes)).build(),
-            ).execute().use { response ->
+            ).await().use { response ->
                 response.requireOk("Dropbox upload chunk")
             }
             offset += chunkBytes
@@ -130,7 +131,7 @@ class DropboxSyncBackend(
             request("$contentApi/files/upload_session/finish", token)
                 .header("Dropbox-API-Arg", finishArg)
                 .post(bytes.toRequestBody(BINARY, offset, bytes.size - offset)).build(),
-        ).execute().use { response ->
+        ).await().use { response ->
             if (response.code == 409 && response.dropboxError().startsWith("path/conflict/")) throw SyncConflictException()
             response.requireOk("Dropbox upload finish")
         }
@@ -140,7 +141,7 @@ class DropboxSyncBackend(
         val list = buildJsonObject { put("path", ""); put("limit", 1) }
         client.newCall(
             request("$api/files/list_folder", accessToken()).post(list.toString().toRequestBody(JSON_TYPE)).build(),
-        ).execute().use { it.requireOk("Dropbox App Folder") }
+        ).await().use { it.requireOk("Dropbox App Folder") }
     }
 
     private fun Response.dropboxError(): String =
@@ -169,14 +170,14 @@ class OneDriveSyncBackend(
 
     override suspend fun read(): SyncFile? = withContext(Dispatchers.IO) {
         val token = accessToken()
-        val info = client.newCall(request(item, token).get().build()).execute().use { response ->
+        val info = client.newCall(request(item, token).get().build()).await().use { response ->
             if (response.code == 404) return@withContext null
             response.requireOk("OneDrive metadata")
             objectOf(readSyncBytes(response.body.byteStream(), 64 * 1024).decodeToString())
         }
         val tag = info.string("eTag") ?: throw IOException("OneDrive did not return a version")
         val download = trustedCapability(info.string("@microsoft.graph.downloadUrl"))
-        isolatedClient.newCall(Request.Builder().url(download).get().build()).execute().use { response ->
+        isolatedClient.newCall(Request.Builder().url(download).get().build()).await().use { response ->
             response.requireOk("OneDrive download")
             SyncFile(readSyncBytes(response.body.byteStream(), MAX_SYNC_FILE_BYTES), tag)
         }
@@ -191,13 +192,13 @@ class OneDriveSyncBackend(
                 request("$item:/content", token)
                     .header("If-Match", previous.tag ?: throw SyncConflictException())
                     .put(bytes.toRequestBody(BINARY)).build(),
-            ).execute().use { it.requireOk("OneDrive upload") }
+            ).await().use { it.requireOk("OneDrive upload") }
         } else {
             uploadSession(token, bytes, previous)
         }
     }
 
-    private fun uploadSession(token: String, bytes: ByteArray, previous: SyncFile?) {
+    private suspend fun uploadSession(token: String, bytes: ByteArray, previous: SyncFile?) {
         require(bytes.isNotEmpty()) { "Cannot upload an empty sync document" }
         val body = buildJsonObject {
             put("item", buildJsonObject { put("@microsoft.graph.conflictBehavior", if (previous == null) "fail" else "replace") })
@@ -205,7 +206,7 @@ class OneDriveSyncBackend(
         val create = request("$item:/createUploadSession", token).apply {
             if (previous != null) header("If-Match", previous.tag ?: throw SyncConflictException())
         }.post(body.toString().toRequestBody(JSON_TYPE)).build()
-        val uploadUrl = client.newCall(create).execute().use { response ->
+        val uploadUrl = client.newCall(create).await().use { response ->
             response.requireOk("OneDrive upload session")
             trustedCapability(objectOf(readSyncBytes(response.body.byteStream(), 64 * 1024).decodeToString()).string("uploadUrl"))
         }
@@ -214,7 +215,7 @@ class OneDriveSyncBackend(
             val push = Request.Builder().url(uploadUrl)
                 .header("Content-Range", "bytes $start-${end - 1}/${bytes.size}")
                 .put(bytes.toRequestBody(BINARY, start, end - start)).build()
-            isolatedClient.newCall(push).execute().use { response ->
+            isolatedClient.newCall(push).await().use { response ->
                 response.requireOk("OneDrive upload chunk")
                 if ((end == bytes.size) == (response.code == 202)) throw IOException("OneDrive returned an unexpected upload state")
             }
@@ -222,7 +223,7 @@ class OneDriveSyncBackend(
     }
 
     override suspend fun check() = withContext(Dispatchers.IO) {
-        client.newCall(request(folder, accessToken()).get().build()).execute().use { it.requireOk("OneDrive App Folder") }
+        client.newCall(request(folder, accessToken()).get().build()).await().use { it.requireOk("OneDrive App Folder") }
     }
 
     private fun trustedCapability(value: String?) = value?.toHttpUrlOrNull()?.takeIf { url ->
@@ -265,14 +266,14 @@ class GoogleDriveSyncBackend(
         val tag: String get() = "$fileId|$version"
     }
 
-    private fun findFile(token: String): DriveFileMeta? {
+    private suspend fun findFile(token: String): DriveFileMeta? {
         val url = "$api/files".toHttpUrl().newBuilder()
             .addQueryParameter("spaces", "appDataFolder")
             .addQueryParameter("q", "name='${SyncManager.FILE_NAME}' and trashed=false")
             .addQueryParameter("fields", "files(id,version)")
             .addQueryParameter("pageSize", "2")
             .build()
-        client.newCall(request(url.toString(), token).get().build()).execute().use { response ->
+        client.newCall(request(url.toString(), token).get().build()).await().use { response ->
             response.requireOk("Google Drive list")
             val body = objectOf(readSyncBytes(response.body.byteStream(), 64 * 1024).decodeToString())
             val files = body["files"]?.jsonArray ?: JsonArray(emptyList())
@@ -293,7 +294,7 @@ class GoogleDriveSyncBackend(
         val url = "$api/files/${meta.fileId}".toHttpUrl().newBuilder()
             .addQueryParameter("alt", "media")
             .build()
-        client.newCall(request(url.toString(), token).get().build()).execute().use { response ->
+        client.newCall(request(url.toString(), token).get().build()).await().use { response ->
             if (response.code == 404) return@withContext null
             response.requireOk("Google Drive download")
             SyncFile(readSyncBytes(response.body.byteStream(), MAX_SYNC_FILE_BYTES), meta.tag)
@@ -322,7 +323,7 @@ class GoogleDriveSyncBackend(
         }
     }
 
-    private fun createMultipart(token: String, bytes: ByteArray) {
+    private suspend fun createMultipart(token: String, bytes: ByteArray) {
         val boundary = "yomu_${UUID.randomUUID().toString().replace("-", "")}"
         val metadata = buildJsonObject {
             put("name", SyncManager.FILE_NAME)
@@ -340,22 +341,22 @@ class GoogleDriveSyncBackend(
             .addQueryParameter("fields", "id,version")
             .build()
         val mediaType = "multipart/related; boundary=$boundary".toMediaType()
-        client.newCall(request(url.toString(), token).post(payload.toRequestBody(mediaType)).build()).execute().use { response ->
+        client.newCall(request(url.toString(), token).post(payload.toRequestBody(mediaType)).build()).await().use { response ->
             response.requireOk("Google Drive create")
         }
     }
 
-    private fun updateSimple(token: String, fileId: String, bytes: ByteArray) {
+    private suspend fun updateSimple(token: String, fileId: String, bytes: ByteArray) {
         val url = "$uploadApi/files/$fileId".toHttpUrl().newBuilder()
             .addQueryParameter("uploadType", "media")
             .addQueryParameter("fields", "id,version")
             .build()
-        client.newCall(request(url.toString(), token).patch(bytes.toRequestBody(JSON_TYPE)).build()).execute().use { response ->
+        client.newCall(request(url.toString(), token).patch(bytes.toRequestBody(JSON_TYPE)).build()).await().use { response ->
             response.requireOk("Google Drive upload")
         }
     }
 
-    private fun uploadResumable(token: String, fileId: String?, bytes: ByteArray) {
+    private suspend fun uploadResumable(token: String, fileId: String?, bytes: ByteArray) {
         require(bytes.isNotEmpty()) { "Cannot upload an empty sync document" }
         require(chunkBytes > 0) { "Invalid Google Drive chunk size" }
         val initUrl = (if (fileId == null) "$uploadApi/files" else "$uploadApi/files/$fileId").toHttpUrl().newBuilder()
@@ -374,7 +375,7 @@ class GoogleDriveSyncBackend(
         } else {
             initBuilder.patch("{}".toRequestBody(JSON_TYPE)).build()
         }
-        val sessionUrl = client.newCall(initReq).execute().use { response ->
+        val sessionUrl = client.newCall(initReq).await().use { response ->
             response.requireOk("Google Drive upload session")
             trustedUploadLocation(response.header("Location"))
         }
@@ -385,7 +386,7 @@ class GoogleDriveSyncBackend(
                 .header("Content-Range", "bytes $start-${end - 1}/${bytes.size}")
                 .put(bytes.toRequestBody(JSON_TYPE, start, end - start))
                 .build()
-            client.newCall(chunkReq).execute().use { response ->
+            client.newCall(chunkReq).await().use { response ->
                 if (!isFinal && response.code == 308) return@use
                 response.requireOk("Google Drive upload chunk")
                 if (!isFinal) throw IOException("Google Drive returned an unexpected resumable upload state (HTTP ${response.code})")
@@ -399,7 +400,7 @@ class GoogleDriveSyncBackend(
             .addQueryParameter("pageSize", "1")
             .addQueryParameter("fields", "files(id)")
             .build()
-        client.newCall(request(url.toString(), accessToken()).get().build()).execute().use {
+        client.newCall(request(url.toString(), accessToken()).get().build()).await().use {
             it.requireOk("Google Drive App Folder")
         }
     }

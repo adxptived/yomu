@@ -1,5 +1,6 @@
 package app.yomu.data.backup
 
+import app.yomu.source.await
 import app.yomu.source.boundedText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -58,9 +59,9 @@ class GitHubSyncBackend(
 
     private class Meta(val sha: String, val size: Long, val inline: ByteArray?)
 
-    private fun meta(name: String): Meta? {
+    private suspend fun meta(name: String): Meta? {
         val req = request(contentsPath(name)).header("Cache-Control", "no-cache").get().build()
-        val meta = client.newCall(req).execute().use { r ->
+        val meta = client.newCall(req).await().use { r ->
             when {
                 r.code == 404 -> return null
                 !r.isSuccessful -> fail(r, "reading $name")
@@ -78,15 +79,15 @@ class GitHubSyncBackend(
     }
 
     /** Files over 1 MB come without content: their blob is streamed raw, by the same SHA. */
-    private fun <T> streamBlob(sha: String, name: String, consume: (InputStream) -> T): T {
+    private suspend fun <T> streamBlob(sha: String, name: String, consume: (InputStream) -> T): T {
         val blob = request("/git/blobs/$sha").header("Accept", "application/vnd.github.raw+json").get().build()
-        return client.newCall(blob).execute().use { r ->
+        return client.newCall(blob).await().use { r ->
             if (!r.isSuccessful) fail(r, "reading $name")
             r.body.byteStream().use(consume)
         }
     }
 
-    private fun readNamed(name: String, limit: Int): SyncFile? {
+    private suspend fun readNamed(name: String, limit: Int): SyncFile? {
         val m = meta(name) ?: return null
         if (m.size > limit) throw IOException("Sync file is too large; it was not overwritten")
         val bytes = m.inline ?: streamBlob(m.sha, name) { readSyncBytes(it, limit) }
@@ -94,7 +95,7 @@ class GitHubSyncBackend(
         return SyncFile(bytes, m.sha)
     }
 
-    private fun writeNamed(name: String, bytes: ByteArray, previous: SyncFile?, limit: Int) {
+    private suspend fun writeNamed(name: String, bytes: ByteArray, previous: SyncFile?, limit: Int) {
         if (bytes.size > limit) throw IOException("Sync file is too large; it was not overwritten")
         if (previous != null && previous.tag.isNullOrBlank()) throw IOException("Missing version of $name")
         val body = buildJsonObject {
@@ -103,7 +104,7 @@ class GitHubSyncBackend(
             previous?.tag?.let { put("sha", it) }
         }
         val req = request(contentsPath(name)).put(body.toString().toRequestBody(JSON)).build()
-        client.newCall(req).execute().use { r ->
+        client.newCall(req).await().use { r ->
             when {
                 r.isSuccessful -> Unit
                 // 409: the SHA is not the current one; 422 without a SHA: someone created the file meanwhile.
@@ -167,7 +168,7 @@ class GitHubSyncBackend(
             var attempt = 0
             while (true) {
                 val req = request(contentsPath(name)).put(Base64JsonBody("Yomu sync: book $sha256", file)).build()
-                val retry = client.newCall(req).execute().use { r ->
+                val retry = client.newCall(req).await().use { r ->
                     when {
                         // 422: the same blob was created meanwhile; it is verified below like any existing one.
                         r.isSuccessful || r.code == 422 -> false
@@ -208,7 +209,7 @@ class GitHubSyncBackend(
 
     /** The repository exists, is private, the token can see it and may write to it. */
     override suspend fun check(): Unit = withContext(Dispatchers.IO) {
-        val info = client.newCall(request("").get().build()).execute().use { r ->
+        val info = client.newCall(request("").get().build()).await().use { r ->
             when {
                 r.code == 404 -> throw IOException("Repository $repo was not found or the token has no access to it")
                 !r.isSuccessful -> fail(r, "connecting")
@@ -285,7 +286,7 @@ class GitHubSyncBackend(
                     put("description", "Yomu sync data")
                 }
                 val create = authorized(Request.Builder().url("$api/user/repos"), token).post(body.toString().toRequestBody(JSON)).build()
-                client.newCall(create).execute().use { r ->
+                client.newCall(create).await().use { r ->
                     when {
                         r.isSuccessful -> return@withContext json.parseToJsonElement(r.body.boundedText()).jsonObject["full_name"]?.jsonPrimitive?.content
                             ?: throw IOException("GitHub did not return the new repository")
@@ -296,7 +297,7 @@ class GitHubSyncBackend(
                     }
                 }
                 // 422: the name is taken, most likely by an earlier run. Use it if it belongs to this account.
-                val user = client.newCall(authorized(Request.Builder().url("$api/user"), token).get().build()).execute().use { r ->
+                val user = client.newCall(authorized(Request.Builder().url("$api/user"), token).get().build()).await().use { r ->
                     if (!r.isSuccessful) fail(r, "reading the account")
                     json.parseToJsonElement(r.body.boundedText()).jsonObject["login"]?.jsonPrimitive?.content
                         ?: throw IOException("GitHub did not return the account name")

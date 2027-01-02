@@ -4,13 +4,17 @@ import app.yomu.source.ConnectionKind
 import app.yomu.source.ProbeResult
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.TimeUnit
 
 /**
  * The request behind the connection probe. The decision table itself is covered in `ConnectionProbeTest` (source-api);
@@ -224,6 +228,43 @@ class SourceConnectionProbeTest {
         val address = url()
         server.shutdown()
         assertEquals(ProbeResult.TransportFailure(ProbeResult.TransportIssue.CONNECTION), probe.probe(address))
+    }
+
+    @Test
+    fun `a stalled response is a timeout transport failure`() = runBlocking {
+        val slowProbe = SourceConnectionProbe {
+            OkHttpClient.Builder()
+                .readTimeout(150, TimeUnit.MILLISECONDS)
+                .retryOnConnectionFailure(false)
+                .build()
+        }
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+
+        val started = System.nanoTime()
+        val result = slowProbe.probe(url())
+        val elapsedMs = (System.nanoTime() - started) / 1_000_000
+
+        assertEquals(ProbeResult.TransportFailure(ProbeResult.TransportIssue.TIMEOUT), result)
+        assertTrue("Stalled probe took ${elapsedMs}ms", elapsedMs < 2_000)
+    }
+
+    @Test
+    fun `a mid-stream disconnect is reported as a network error`() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+        }
+        val disconnectedProbe = SourceConnectionProbe {
+            OkHttpClient.Builder().retryOnConnectionFailure(false).build()
+        }
+        assertEquals(ProbeResult.NetworkError, disconnectedProbe.probe(url()))
+    }
+
+    @Test
+    fun `a redirect without a location is a redirect transport failure`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(302))
+        assertEquals(ProbeResult.TransportFailure(ProbeResult.TransportIssue.REDIRECT), probe.probe(url()))
+        assertEquals(1, server.requestCount)
     }
 
     @Test
