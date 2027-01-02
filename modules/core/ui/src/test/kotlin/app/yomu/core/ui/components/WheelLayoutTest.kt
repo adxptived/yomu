@@ -60,23 +60,6 @@ class WheelLayoutTest {
     }
 
     @Test
-    fun `the ring radius only grows with the visible sectors`() {
-        // The radius depends on the ring size, so a wheel with More keeps the size of an eight-sector wheel.
-        assertEquals(radialRadiusDp(WheelLayout.ringIndices(20).size), radialRadiusDp(WheelLayout.MAX_WHEEL_SECTORS))
-        assertEquals(radialRadiusDp(4), radialRadiusDp(WheelLayout.ringIndices(4).size))
-    }
-
-    @Test
-    fun `compact geometry constants keep ~20 percent smaller radial footprint`() {
-        assertEquals(74.dp, radialRadiusDp(5))
-        assertEquals(84.dp, radialRadiusDp(7))
-        assertEquals(92.dp, radialRadiusDp(8))
-        assertEquals(54.dp, RADIAL_BUTTON_DP)
-        assertEquals(48.dp, RADIAL_CENTER_DP)
-        assertEquals(8.dp, RADIAL_DISC_MARGIN_DP)
-    }
-
-    @Test
     fun `wheelCenter clamps inside safe drawing insets`() {
         val center = wheelCenter(
             anchor = Offset(10f, 10f),

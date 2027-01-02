@@ -335,7 +335,7 @@ object HostHeaders {
     }
 }
 
-private class HostHeadersInterceptor : Interceptor {
+internal class HostHeadersInterceptor : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
         val extra = HostHeaders.forUrl(request.url) ?: return chain.proceed(request)

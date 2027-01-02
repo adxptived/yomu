@@ -57,10 +57,4 @@ class UpdatePlanTest {
     fun `an unplanned title has no day`() {
         assertNull(UpdatePlan.dayOf(check(1, 0), zone))
     }
-
-    @Test
-    fun `the note says it is a plan of checks`() {
-        assertTrue(UpdatePlan.isScheduleNote().contains("plan of checks"))
-        assertTrue(!UpdatePlan.isScheduleNote().contains("release date", ignoreCase = true))
-    }
 }

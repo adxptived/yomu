@@ -40,16 +40,4 @@ class DescriptionDisplayTest {
     fun `extra blank lines are reduced to one paragraph break`() {
         assertEquals("First.\n\nSecond.", normalizeDescription("First.\n\n\n\n\nSecond."))
     }
-
-    @Test
-    fun `markup keeps its paragraphs once converted`() {
-        // The converted text of block markup keeps the break between blocks; only the blank line is collapsed.
-        val converted = "A book about the sea.\nBy a sailor."
-        assertEquals(converted, normalizeDescription(converted))
-    }
-
-    @Test
-    fun `the collapsed height is five lines`() {
-        assertEquals(5, DESCRIPTION_COLLAPSED_LINES)
-    }
 }

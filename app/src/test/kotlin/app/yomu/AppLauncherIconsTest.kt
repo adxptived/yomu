@@ -1,5 +1,6 @@
 package app.yomu
 
+import android.app.Application
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
@@ -16,7 +17,7 @@ import org.robolectric.annotation.Config
 
 /** Picking an app icon switches the aliases at once and the pick survives a process restart. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], application = Application::class)
 class AppLauncherIconsTest {
     private val context: Context get() = RuntimeEnvironment.getApplication()
 

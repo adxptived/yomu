@@ -14,6 +14,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -42,6 +43,7 @@ object ResumablePageFetcher {
     /**
      * Saves the image of [page] to [out] and returns its file extension. Transient failures are retried [attempts]
      * times; a truncated `.part` left by an earlier run is continued when the server proves it is still the same file.
+     * A response that declares or streams more than [maxBytes] is rejected without retrying and leaves no partial.
      */
     suspend fun fetch(
         context: Context?,
@@ -50,6 +52,7 @@ object ResumablePageFetcher {
         page: Page,
         out: File,
         attempts: Int = 3,
+        maxBytes: Long = MAX_PAGE_BYTES,
     ): String = withContext(Dispatchers.IO) {
         // An open chapter can outlive its cache directory when other chapters are opened.
         out.parentFile?.mkdirs()
@@ -83,7 +86,7 @@ object ResumablePageFetcher {
                     runCatching { source.getImageUrl(page) }.getOrNull()?.takeIf { it.isNotBlank() } ?: page.imageUrl ?: source.getImageUrl(page)
                 }
                 try {
-                    when (val step = fetchOnce(context, client, source, page, url, raf, pos, state, length, meta)) {
+                    when (val step = fetchOnce(context, client, source, page, url, raf, pos, state, length, meta, maxBytes)) {
                         is Outcome.Restart -> {
                             if (++restarts > MAX_RESTARTS) throw NoResumeException("The server does not support resuming this image")
                             Timber.i("Page image cannot be resumed, restarting from byte 0")
@@ -111,6 +114,9 @@ object ResumablePageFetcher {
                     throw e
                 } catch (e: NoResumeException) {
                     // The server has already been given MAX_RESTARTS chances; do not loop through them again.
+                    throw e
+                } catch (e: PageTooLargeException) {
+                    // A response over the page ceiling is permanent: never retry it and never keep its partial.
                     throw e
                 } catch (e: Throwable) {
                     if (!SourceCalls.isTransient(e) || attempt + 1 >= attempts) {
@@ -167,6 +173,7 @@ object ResumablePageFetcher {
         state: Partial,
         knownLength: Long?,
         meta: File,
+        maxBytes: Long,
     ): Outcome {
         if (url.startsWith("content://") || url.startsWith("file://")) {
             // A content provider or a local file has no Range semantics we control: copy it whole.
@@ -181,6 +188,7 @@ object ResumablePageFetcher {
                     coroutineContext.ensureActive()
                     val n = src.read(buf)
                     if (n < 0) break
+                    if (n > maxBytes - total) throw PageTooLargeException("Image exceeds $maxBytes bytes")
                     if (headLen < headBuf.size) {
                         val take = minOf(n, headBuf.size - headLen)
                         System.arraycopy(buf, 0, headBuf, headLen, take)
@@ -205,38 +213,58 @@ object ResumablePageFetcher {
             }.build()
             client.newCall(request)
         } else null
-        val handle = call?.let { c -> coroutineContext[kotlinx.coroutines.Job]?.invokeOnCompletion { c.cancel() } }
-        return try {
-            val response = sourceResponse ?: call!!.await()
-            response.use { r ->
-                if (r.code == 416) {
-                    // Either everything is already here or the partial belongs to another version of the file.
-                    if (knownLength != null && pos == knownLength) Outcome.Progress(knownLength, state.validator, state.mime) else Outcome.Restart
-                } else {
-                    if (!r.isSuccessful) throw HttpStatusException(r.code, url, RetryAfter.parse(r.header("Retry-After"), System.currentTimeMillis()))
-                    val managed = sourceResponse != null
-                    val append = !managed && pos > 0 && r.code == 206 &&
-                        rangeStartMatches(r.header("Content-Range"), pos, knownLength) && !validatorChanged(r, state.validator)
-                    if (!managed && pos > 0 && r.code == 206 && !append) {
-                        // A 206 from another position or another version: never append.
-                        Timber.i("Page image 206 cannot be appended (range=${r.header("Content-Range")}), restarting")
-                        Outcome.Restart
-                    } else if (managed && pos > 0) {
-                        // A source-owned client cannot send our Range: its body is the whole image, so rewrite from 0.
-                        Timber.i("Page image is fetched by the source, restarting from byte 0")
-                        writeBody(r, raf, 0L, meta, state)
-                    } else {
-                        writeBody(r, raf, if (append) pos else 0L, meta, state)
+        // Cancel on cancellation start, not only after the blocking body read returns, so a stalled stream aborts at once.
+        return kotlinx.coroutines.coroutineScope {
+            var finished = false
+            val watcher = call?.let { c ->
+                launch(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                    try {
+                        kotlinx.coroutines.awaitCancellation()
+                    } finally {
+                        if (!finished) c.cancel()
                     }
                 }
             }
-        } finally {
-            handle?.dispose()
+            try {
+                val response = sourceResponse ?: call!!.await()
+                response.use { r ->
+                    if (r.code == 416) {
+                        // Either everything is already here or the partial belongs to another version of the file.
+                        if (knownLength != null && pos == knownLength) Outcome.Progress(knownLength, state.validator, state.mime) else Outcome.Restart
+                    } else {
+                        if (!r.isSuccessful) throw HttpStatusException(r.code, url, RetryAfter.parse(r.header("Retry-After"), System.currentTimeMillis()))
+                        val managed = sourceResponse != null
+                        val append = !managed && pos > 0 && r.code == 206 &&
+                            rangeStartMatches(r.header("Content-Range"), pos, knownLength) && !validatorChanged(r, state.validator)
+                        if (!managed && pos > 0 && r.code == 206 && !append) {
+                            // A 206 from another position or another version: never append.
+                            Timber.i("Page image 206 cannot be appended (range=${r.header("Content-Range")}), restarting")
+                            Outcome.Restart
+                        } else if (managed && pos > 0) {
+                            // A source-owned client cannot send our Range: its body is the whole image, so rewrite from 0.
+                            Timber.i("Page image is fetched by the source, restarting from byte 0")
+                            writeBody(r, raf, 0L, meta, state, maxBytes)
+                        } else {
+                            writeBody(r, raf, if (append) pos else 0L, meta, state, maxBytes)
+                        }
+                    }
+                }
+            } finally {
+                finished = true
+                watcher?.cancel()
+            }
         }
     }
 
     /** Writes a response body at [base], recording the validator before the first byte in case the transfer drops. */
-    private suspend fun writeBody(r: Response, raf: RandomAccessFile, base: Long, meta: File, state: Partial): Outcome {
+    private suspend fun writeBody(
+        r: Response,
+        raf: RandomAccessFile,
+        base: Long,
+        meta: File,
+        state: Partial,
+        maxBytes: Long,
+    ): Outcome {
         if (r.code != 200 && r.code != 206) throw NoResumeException("Unexpected image response: ${r.code}")
         val range = if (r.code == 206) {
             val match = CONTENT_RANGE.matchEntire(r.header("Content-Range")?.trim().orEmpty())
@@ -247,6 +275,12 @@ object ResumablePageFetcher {
         if (base == 0L) raf.setLength(0)
         val declared = r.body.contentLength().takeIf { it >= 0 }
         val total = if (range == null) declared else range[3].toLongOrNull() ?: state.length
+        if (total != null && total > maxBytes) {
+            throw PageTooLargeException("Image exceeds $maxBytes bytes (declared $total)")
+        }
+        if (declared != null && (base > maxBytes || declared > maxBytes - base)) {
+            throw PageTooLargeException("Image exceeds $maxBytes bytes (declared ${base + declared})")
+        }
         val newMime = r.body.contentType()?.let { "${it.type}/${it.subtype}" } ?: state.mime
         val newValidator = RangeResume.ifRange(r.header("ETag"), r.header("Last-Modified")) ?: state.validator.takeIf { base > 0 }
         // Only persist .part.meta when a validator exists; partials without one can never be resumed anyway.
@@ -266,6 +300,9 @@ object ResumablePageFetcher {
                 coroutineContext.ensureActive()
                 val n = input.read(buf)
                 if (n < 0) break
+                if (written > maxBytes || n > maxBytes - written) {
+                    throw PageTooLargeException("Image exceeds $maxBytes bytes")
+                }
                 if (headBuf != null && headLen < headBuf.size) {
                     val take = minOf(n, headBuf.size - headLen)
                     System.arraycopy(buf, 0, headBuf, headLen, take)
@@ -370,6 +407,12 @@ object ResumablePageFetcher {
 
     /** The server cannot resume and keeps answering from another position: stop instead of retrying forever. */
     private class NoResumeException(message: String) : IOException(message)
+
+    /** A response that exceeds the page byte ceiling: fail closed instead of writing an unbounded body. */
+    private class PageTooLargeException(message: String) : IOException(message)
+
+    /** Largest page image accepted, regardless of what a server declares or streams. */
+    const val MAX_PAGE_BYTES = 64L * 1024 * 1024
 
     private const val BUFFER = 64 * 1024
     private const val RETRY_BASE_MS = 800L

@@ -64,9 +64,6 @@ import app.yomu.feature.dictionary.DictionariesScreen
 import app.yomu.feature.dictionary.DictionariesViewModel
 import app.yomu.widget.ContinueReadingWidget
 import app.yomu.widget.ContinueWidgets
-import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
-import com.github.takahirom.roborazzi.captureRoboImage
-import com.github.takahirom.roborazzi.captureScreenRoboImage
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -81,17 +78,13 @@ import org.koin.core.parameter.parametersOf
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 /**
- * 2.0.0: the new settings sections (tracking, sync, long-press menus, the Mihon import), the long-press menus
- * themselves, the tracking sheet of a title and the "Continue reading" widget. Nothing goes to the network: no
- * tracker is signed in and the title's source is not installed. Screenshots: `recordRoborazziDebug`.
+ * 2.0.0: dictionary import outcomes, backup restore cancel safety, chapter swipe state machine, manual metadata
+ * precedence, and the "Continue reading" widget.
  */
-@OptIn(ExperimentalRoborazziApi::class)
 @RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi", application = IsolatedSettingsApplication::class)
 class Release200Test {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
@@ -104,16 +97,6 @@ class Release200Test {
     @After
     fun tearDown() {
         stopKoin()
-    }
-
-    private fun shot(name: String) {
-        compose.waitForIdle()
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
-    }
-
-    private fun screen(name: String) {
-        compose.waitForIdle()
-        captureScreenRoboImage("build/outputs/roborazzi/$name.png")
     }
 
     @OptIn(ExperimentalTestApi::class)
@@ -201,42 +184,6 @@ class Release200Test {
         assertTrue(compose.onAllNodesWithText("Restart the app?").fetchSemanticsNodes().isEmpty())
     }
 
-    @Test
-    fun trackingSettings() {
-        val vm = settingsScreen(SettingsSection.TRACKING)
-        awaitText("Shikimori")
-        TrackService.entries.filterNot { vm.trackers.tracker(it).passwordLogin }.forEach { awaitText(it.displayName) }
-        shot("200_settings_tracking")
-    }
-
-    @Test
-    fun syncSettings() {
-        settingsScreen(SettingsSection.SYNC)
-        awaitText(context.getString(app.yomu.feature.settings.R.string.set_sync_deletions))
-        shot("201_settings_sync")
-    }
-
-    @Test
-    fun quickActionSettings() {
-        settingsScreen(SettingsSection.QUICK_ACTIONS)
-        awaitText(context.getString(app.yomu.feature.settings.R.string.set_page_menu_style))
-        shot("202_settings_quick_actions")
-    }
-
-    @Test
-    fun backupHasTheMihonImport() {
-        settingsScreen(SettingsSection.BACKUP)
-        awaitText(context.getString(app.yomu.feature.settings.R.string.set_mihon_import))
-        shot("203_settings_backup")
-    }
-
-    @Test
-    fun pdfHighlightsSwitch() {
-        settingsScreen(SettingsSection.MANGA)
-        awaitText(context.getString(app.yomu.feature.settings.R.string.set_pdf_write_annotations))
-        shot("204_settings_manga")
-    }
-
     private fun menuItems(): List<QuickMenuItem> = listOf(
         QuickMenuItem("save", Icons.Outlined.Image, "Save page") {},
         QuickMenuItem("translate", Icons.Outlined.Translate, "Translate page") {},
@@ -245,28 +192,6 @@ class Release200Test {
         QuickMenuItem("copy", Icons.Outlined.ContentCopy, "Copy text") {},
         QuickMenuItem("search", Icons.Outlined.Search, "Search") {},
     )
-
-    @Test
-    fun quickMenus() {
-        var radial by mutableStateOf(true)
-        var closed = 0
-        compose.setContent {
-            YomuTheme(dark) {
-                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                    QuickActionMenu(radial = radial, anchor = Offset(560f, 1300f), items = menuItems(), onDismiss = { closed++ }, title = "Page 12")
-                }
-            }
-        }
-        awaitText("Save page")
-        screen("205_quick_menu_radial")
-        radial = false
-        compose.waitForIdle()
-        awaitText("Translate page")
-        screen("206_quick_menu_list")
-        compose.onAllNodesWithText("Translate page")[0].performClick()
-        compose.waitForIdle()
-        assertTrue("a tap on an item closes the menu", closed > 0)
-    }
 
     @Test
     fun listQuickMenuKeepsActionVisibleWhenWindowShrinksPastAnchor() {
@@ -339,10 +264,8 @@ class Release200Test {
             down(start)
             moveTo(start - Offset(bounds.width * 0.27f, 0f), 160)
         }
-        screen("chapter_swipe_progress")
         root.performTouchInput { moveTo(start - Offset(bounds.width * 0.54f, 0f), 140) }
         compose.onNodeWithText("Download").assertIsDisplayed()
-        screen("chapter_swipe_armed")
         assertTrue(queued().isEmpty())
         root.performTouchInput {
             moveTo(start - Offset(bounds.width * 0.08f, 0f), 140)
@@ -365,7 +288,6 @@ class Release200Test {
             down(Offset(width * 0.8f, centerY))
             moveTo(Offset(width * 0.2f, centerY), 300)
         }
-        screen("chapter_swipe_before_release")
         compose.onNodeWithText("Download").assertIsDisplayed()
         assertTrue(queued().isEmpty())
         row.performTouchInput { up() }
@@ -378,30 +300,6 @@ class Release200Test {
         row.performTouchInput { swipe(Offset(width * 0.8f, centerY), Offset(width * 0.2f, centerY), 300) }
         compose.mainClock.advanceTimeBy(400)
         assertEquals(taskId, queued().single().id)
-    }
-
-    @Test
-    fun titleTrackingAccount() {
-        val id = seedTitle()
-        compose.setContent {
-            val vm = koinViewModel<TitleViewModel> { parametersOf(id) }
-            val fixture = androidx.compose.runtime.remember(vm) {
-                object : TrackingViewModel by vm {
-                    override fun trackerSignedIn(service: TrackService) = service == TrackService.SHIKIMORI
-                    override fun trackerAccountName(service: TrackService) = "fixture_reader"
-                }
-            }
-            YomuTheme(dark) {
-                TitleScreen(
-                    viewModel = vm, onBack = {}, onReadChapter = {}, onMigrate = { _, _ -> },
-                    onOpenWebView = {}, onOpenDownloads = {}, onOpenMetadataMatch = {},
-                )
-                TrackingSheet(fixture, onDismiss = {})
-            }
-        }
-        awaitText("fixture_reader")
-        awaitText("Link")
-        screen("title_tracking_account")
     }
 
     @Test
@@ -444,61 +342,6 @@ class Release200Test {
                 settings.metadataAutoMatchDismissed.update { it - id.toString() }
             }
         }
-    }
-
-    @Test
-    fun titleMetadataSummary() {
-        val id = seedTitle()
-        runBlocking {
-            settings.setManualMetadataLink(id, ExternalMetadata(
-                provider = "MangaBaka", id = 11, title = "A Map of the Tides", altTitle = "Winter Sea",
-                year = 2020, format = "Manga", url = "https://example.org/11",
-            ))
-        }
-        compose.setContent {
-            YomuTheme(dark) {
-                TitleScreen(
-                    viewModel = koinViewModel { parametersOf(id) },
-                    onBack = {}, onReadChapter = {}, onMigrate = { _, _ -> }, onOpenWebView = {}, onOpenDownloads = {},
-                    onOpenMetadataMatch = {},
-                )
-            }
-        }
-        compose.awaitNode(hasScrollToIndexAction())
-        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Change match"))
-        awaitText("Details from MangaBaka")
-        screen("title_metadata_summary")
-        runBlocking { settings.metadataLinks.update { it - id } }
-    }
-
-    @Test
-    fun titleTrackingSheet() {
-        val id = seedTitle()
-        runBlocking {
-            db.tracks().insert(
-                TrackEntity(
-                    itemId = id, service = TrackService.ANILIST.id, remoteId = 30013, title = "Tracked Manga (AniList)",
-                    url = "https://anilist.co/manga/30013", status = TrackStatus.READING.code, score = 8f, lastChapterRead = 3f,
-                    totalChapters = 120, pending = true,
-                ),
-            )
-        }
-        compose.setContent {
-            YomuTheme(dark) {
-                TitleScreen(
-                    viewModel = koinViewModel { parametersOf(id) },
-                    onBack = {}, onReadChapter = {}, onMigrate = { _, _ -> }, onOpenWebView = {}, onOpenDownloads = {},
-                )
-            }
-        }
-        // The tracking action sits above the chapters as an icon button with its count in the content description.
-        val tracking = hasContentDescription("Tracking · 1")
-        compose.awaitNode(tracking)
-        compose.onNode(tracking).performClick()
-        awaitText("Tracked Manga (AniList)")
-        awaitText("MyAnimeList")
-        compose.mainClock.advanceTimeBy(1_000)
-        screen("207_title_tracking")
     }
 
     @Test

@@ -1,5 +1,6 @@
 package app.yomu
 
+import android.app.Application
 import android.content.Context
 import android.os.Looper
 import android.speech.tts.TextToSpeech
@@ -17,7 +18,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowTextToSpeech
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], application = Application::class)
 class ReaderTtsTest {
     @Test
     fun completingAVoiceSampleDoesNotAdvanceTheReaderOrLeaveItPlaying() {

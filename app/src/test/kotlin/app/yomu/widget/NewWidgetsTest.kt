@@ -6,6 +6,7 @@ import android.os.Looper
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import app.yomu.AppLockController
+import app.yomu.IsolatedSettingsApplication
 import app.yomu.R
 import app.yomu.core.datastore.AppSettings
 import app.yomu.domain.model.SrsState
@@ -29,19 +30,10 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi", application = IsolatedSettingsApplication::class)
 class NewWidgetsTest {
     private val context: Context get() = ApplicationProvider.getApplicationContext()
     private val settings: AppSettings get() = GlobalContext.get().get()
-
-    @Before
-    fun setUp() {
-        if (GlobalContext.getOrNull() != null) stopKoin()
-        startKoin {
-            androidContext(context)
-            modules(yomuModules)
-        }
-    }
 
     @After
     fun tearDown() {

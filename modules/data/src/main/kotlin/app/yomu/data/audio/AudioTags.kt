@@ -253,23 +253,23 @@ object AudioTags {
             // Vendor string, then the comment count, then the comments.
             if (start + 4 > region.size) return null
             val vendorLength = leInt(region, start)
-            if (vendorLength < 0 || start + 4 + vendorLength + 4 > region.size) return null
+            if (vendorLength < 0 || start.toLong() + 4L + vendorLength.toLong() + 4L > region.size.toLong()) return null
             return vorbisComments(region, start + 4 + vendorLength)
         }
         return vorbisComments(region, start)
     }
 
     private fun vorbisComments(region: ByteArray, at: Int): Map<String, String>? {
-        if (at + 4 > region.size) return null
+        if (at < 0 || at.toLong() + 4L > region.size.toLong()) return null
         val count = leInt(region, at)
         if (count < 0 || count > 4096) return null
         var p = at + 4
         val fields = LinkedHashMap<String, String>()
         repeat(count) {
-            if (p + 4 > region.size) return@repeat
+            if (p.toLong() + 4L > region.size.toLong()) return@repeat
             val length = leInt(region, p)
             p += 4
-            if (length < 0 || p + length > region.size) return@repeat
+            if (length < 0 || p.toLong() + length.toLong() > region.size.toLong()) return@repeat
             val line = String(region, p, length, Charsets.UTF_8)
             p += length
             val key = line.substringBefore('=', "").uppercase()

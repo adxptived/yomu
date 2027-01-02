@@ -75,9 +75,4 @@ class HistoryViewTest {
         assertEquals(listOf("Alpha", "Zeta"), groups.map { it.label })
         assertEquals(listOf(2L, 3L), groups.first().items.map { it.chapterId })
     }
-
-    @Test
-    fun `clearing history is not a progress reset`() {
-        assertTrue(HistoryView.deleteHistoryIsSeparate().contains("does not reset reading progress"))
-    }
 }

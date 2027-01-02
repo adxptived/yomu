@@ -5,7 +5,10 @@ plugins {
 }
 room { schemaDirectory("$projectDir/schemas") }
 // Robolectric migration tests read exported Room schemas from the unit test APK.
-android.sourceSets.getByName("test").assets.srcDir("schemas")
+android {
+    sourceSets.getByName("test").assets.srcDir("schemas")
+    testOptions.unitTests.isIncludeAndroidResources = true
+}
 dependencies {
     api(libs.androidx.room.runtime)
     api(libs.androidx.room.ktx)

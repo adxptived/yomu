@@ -31,9 +31,7 @@ class BookDeletionSyncTest : BookAdoptionTestBase() {
 
         // A deletes the book locally and syncs: the marker is published, the entry removed.
         a.db.books().delete(listOf(aId))
-        println("DIAG base=${BookFileSync.readBase(a.context, server.id)}")
         a.sync(server)
-        println("DIAG index=${server.readBookIndex()?.bytes?.decodeToString()?.take(400)}")
         val index = BookFileSync.decodeIndex(server.readBookIndex()?.bytes)
         assertTrue(index.deleted.containsKey(id))
         assertTrue(index.books.none { it.bookHash == id })

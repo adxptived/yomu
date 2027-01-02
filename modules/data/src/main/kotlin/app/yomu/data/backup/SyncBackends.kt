@@ -3,6 +3,7 @@ package app.yomu.data.backup
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
+import app.yomu.source.await
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Credentials
@@ -256,7 +257,7 @@ class WebDavSyncBackend(rawClient: OkHttpClient, url: String, user: String, pass
         // Uncompressed: servers that gzip on the fly (Apache mod_deflate) change the ETag of the compressed copy, which then
         // never matches on write.
         val get = request(fileUrl).header("Cache-Control", "no-cache").header("Accept-Encoding", "identity").get().build()
-        client.newCall(get).execute().use { r ->
+        client.newCall(get).await().use { r ->
             when {
                 r.code == 404 -> null
                 // Never overwrite an existing file without a strong compare-and-swap token.
@@ -275,19 +276,19 @@ class WebDavSyncBackend(rawClient: OkHttpClient, url: String, user: String, pass
         if (bytes.size > MAX_SYNC_FILE_BYTES) throw IOException("Sync file is too large; it was not overwritten")
         if (previous != null && strongTag(previous.tag) == null)
             throw IOException("WebDAV sync requires a strong ETag for its sync file")
-        fun put(): Int {
+        fun putRequest(): Request {
             val b = request(fileUrl).put(bytes.toRequestBody(JSON))
             when {
                 previous?.tag != null -> b.header("If-Match", previous.tag)
                 previous == null -> b.header("If-None-Match", "*")
             }
-            return client.newCall(b.build()).execute().use { it.code }
+            return b.build()
         }
-        var code = put()
+        var code = executeCode(putRequest())
         if (code == 404 || code == 409) {
             // The folder does not exist yet.
             mkcol()
-            code = put()
+            code = executeCode(putRequest())
         }
         when {
             code in 200..299 -> Unit
@@ -299,7 +300,7 @@ class WebDavSyncBackend(rawClient: OkHttpClient, url: String, user: String, pass
     /** Book files use a separate manifest so older app versions cannot strip its entries. */
     override suspend fun readBookIndex(): SyncFile? = withContext(Dispatchers.IO) {
         val req = request(folder + BOOK_INDEX).header("Cache-Control", "no-cache").header("Accept-Encoding", "identity").get().build()
-        client.newCall(req).execute().use { r ->
+        client.newCall(req).await().use { r ->
             when {
                 r.code == 404 -> null
                 !r.isSuccessful -> fail(r.code, "reading the book index")
@@ -324,14 +325,14 @@ class WebDavSyncBackend(rawClient: OkHttpClient, url: String, user: String, pass
 
     override suspend fun writeBookIndex(bytes: ByteArray, previous: SyncFile?) = withContext(Dispatchers.IO) {
         if (bytes.size > MAX_INDEX_BYTES) throw IOException("Book sync index is too large")
-        fun put(): Int {
+        fun putRequest(): Request {
             val b = request(folder + BOOK_INDEX).put(bytes.toRequestBody(JSON))
             if (previous == null) b.header("If-None-Match", "*")
             else b.header("If-Match", strongTag(previous.tag) ?: throw IOException("Missing strong ETag"))
-            return client.newCall(b.build()).execute().use { it.code }
+            return b.build()
         }
-        var code = put()
-        if (code == 404 || code == 409) { mkcol(); code = put() }
+        var code = executeCode(putRequest())
+        if (code == 404 || code == 409) { mkcol(); code = executeCode(putRequest()) }
         when {
             code in 200..299 -> Unit
             code == 412 -> throw SyncConflictException()
@@ -341,7 +342,7 @@ class WebDavSyncBackend(rawClient: OkHttpClient, url: String, user: String, pass
 
     override suspend fun readFolderIndex(): SyncFile? = withContext(Dispatchers.IO) {
         val req = request(folder + FOLDER_INDEX).header("Cache-Control", "no-cache").header("Accept-Encoding", "identity").get().build()
-        client.newCall(req).execute().use { r ->
+        client.newCall(req).await().use { r ->
             when {
                 r.code == 404 -> null
                 !r.isSuccessful -> fail(r.code, "reading folder index")
@@ -366,20 +367,20 @@ class WebDavSyncBackend(rawClient: OkHttpClient, url: String, user: String, pass
 
     override suspend fun writeFolderIndex(bytes: ByteArray, previous: SyncFile?) = withContext(Dispatchers.IO) {
         if (bytes.size > MAX_INDEX_BYTES) throw IOException("Folder sync file is too large")
-        fun put(): Int {
+        fun putRequest(): Request {
             val b = request(folder + FOLDER_INDEX).put(bytes.toRequestBody(JSON))
             if (previous == null) b.header("If-None-Match", "*")
             else b.header("If-Match", strongTag(previous.tag) ?: throw IOException("Missing strong ETag"))
-            return client.newCall(b.build()).execute().use { it.code }
+            return b.build()
         }
-        var code = put()
-        if (code == 404 || code == 409) { mkcol(); code = put() }
+        var code = executeCode(putRequest())
+        if (code == 404 || code == 409) { mkcol(); code = executeCode(putRequest()) }
         when { code in 200..299 -> Unit; code == 412 -> throw SyncConflictException(); else -> fail(code, "writing folder index") }
     }
 
     override suspend fun readTrackLinks(): SyncFile? = withContext(Dispatchers.IO) {
         val req = request(folder + TRACK_INDEX).header("Cache-Control", "no-cache").header("Accept-Encoding", "identity").get().build()
-        client.newCall(req).execute().use { r ->
+        client.newCall(req).await().use { r ->
             when {
                 r.code == 404 -> null
                 !r.isSuccessful -> fail(r.code, "reading tracking links")
@@ -404,14 +405,14 @@ class WebDavSyncBackend(rawClient: OkHttpClient, url: String, user: String, pass
 
     override suspend fun writeTrackLinks(bytes: ByteArray, previous: SyncFile?) = withContext(Dispatchers.IO) {
         if (bytes.size > MAX_INDEX_BYTES) throw IOException("Tracking sync file is too large")
-        fun put(): Int {
+        fun putRequest(): Request {
             val b = request(folder + TRACK_INDEX).put(bytes.toRequestBody(JSON))
             if (previous == null) b.header("If-None-Match", "*")
             else b.header("If-Match", strongTag(previous.tag) ?: throw IOException("Missing strong ETag"))
-            return client.newCall(b.build()).execute().use { it.code }
+            return b.build()
         }
-        var code = put()
-        if (code == 404 || code == 409) { mkcol(); code = put() }
+        var code = executeCode(putRequest())
+        if (code == 404 || code == 409) { mkcol(); code = executeCode(putRequest()) }
         when { code in 200..299 -> Unit; code == 412 -> throw SyncConflictException(); else -> fail(code, "writing tracking links") }
     }
 
@@ -422,26 +423,18 @@ class WebDavSyncBackend(rawClient: OkHttpClient, url: String, user: String, pass
         val dataSaver = app.yomu.core.network.DataSaver.active
         if (dataSaver) {
             // On metered Data Saver, check HEAD first so existing blobs are never uploaded only to get 412.
-            val existingSize = runCatching {
-                client.newCall(request(url).head().build()).execute().use { r ->
-                    if (r.isSuccessful) r.header("Content-Length")?.toLongOrNull() else null
-                }
-            }.getOrNull()
+            val existingSize = headContentLength(url)
             if (existingSize == expectedLength) return@withContext
         }
-        fun put(): Int = client.newCall(request(url).header("If-None-Match", "*")
-            .put(file.asRequestBody("application/octet-stream".toMediaType())).build()).execute().use { it.code }
-        var code = put()
-        if (code == 404 || code == 409) { mkcol(); code = put() }
+        fun putRequest(): Request = request(url).header("If-None-Match", "*")
+            .put(file.asRequestBody("application/octet-stream".toMediaType())).build()
+        var code = executeCode(putRequest())
+        if (code == 404 || code == 409) { mkcol(); code = executeCode(putRequest()) }
         when {
             code in 200..299 || code == 412 -> {
                 if (dataSaver) {
                     // On metered Data Saver, verify persisted length via HEAD instead of re-downloading the entire book.
-                    val remoteSize = runCatching {
-                        client.newCall(request(url).head().build()).execute().use { r ->
-                            if (r.isSuccessful) r.header("Content-Length")?.toLongOrNull() else null
-                        }
-                    }.getOrNull()
+                    val remoteSize = headContentLength(url)
                     if (remoteSize != null && remoteSize == expectedLength) return@withContext
                 }
                 readBook(sha256) { input -> BookFileSync.verifyStream(input, sha256, expectedLength) }
@@ -452,7 +445,7 @@ class WebDavSyncBackend(rawClient: OkHttpClient, url: String, user: String, pass
 
     override suspend fun <T> readBook(sha256: String, consume: (InputStream) -> T): T = withContext(Dispatchers.IO) {
         val req = request(bookUrl(sha256)).header("Accept-Encoding", "identity").get().build()
-        client.newCall(req).execute().use { r ->
+        client.newCall(req).await().use { r ->
             if (!r.isSuccessful) fail(r.code, "downloading a book")
             r.body.byteStream().use(consume)
         }
@@ -463,14 +456,24 @@ class WebDavSyncBackend(rawClient: OkHttpClient, url: String, user: String, pass
         return folder + "yomu-book-$sha256.bin"
     }
 
-    private fun mkcol() {
-        val code = client.newCall(request(folder).method("MKCOL", null).build()).execute().use { it.code }
+    private suspend fun executeCode(req: Request): Int = client.newCall(req).await().use { it.code }
+
+    private suspend fun headContentLength(url: String): Long? = try {
+        client.newCall(request(url).head().build()).await().use { r ->
+            if (r.isSuccessful) r.header("Content-Length")?.toLongOrNull() else null
+        }
+    } catch (_: IOException) {
+        null
+    }
+
+    private suspend fun mkcol() {
+        val code = client.newCall(request(folder).method("MKCOL", null).build()).await().use { it.code }
         if (code !in 200..299 && code != 405) fail(code, "creating the folder") // 405: it already exists
     }
 
     override suspend fun check(): Unit = withContext(Dispatchers.IO) {
         val body = "<?xml version=\"1.0\"?><d:propfind xmlns:d=\"DAV:\"><d:prop><d:resourcetype/></d:prop></d:propfind>"
-        client.newCall(request(folder).header("Depth", "0").method("PROPFIND", body.toRequestBody("application/xml".toMediaType())).build()).execute().use { r ->
+        client.newCall(request(folder).header("Depth", "0").method("PROPFIND", body.toRequestBody("application/xml".toMediaType())).build()).await().use { r ->
             val code = r.code
             val contentType = r.header("Content-Type").orEmpty().lowercase()
             when {

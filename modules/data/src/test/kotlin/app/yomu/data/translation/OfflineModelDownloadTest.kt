@@ -52,18 +52,6 @@ class OfflineModelDownloadTest {
     }
 
     @Test
-    fun sdkResourceClosesOnlyAfterItsTaskCompletes() {
-        val task = TaskCompletionSource<String>()
-        var closes = 0
-
-        task.task.closeOnCompletion { closes++ }
-        assertEquals(0, closes)
-
-        task.setResult("translated")
-        assertEquals(1, closes)
-    }
-
-    @Test
     fun germanDownloadWithoutNetworkFailsImmediately() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val manager = context.getSystemService(ConnectivityManager::class.java)

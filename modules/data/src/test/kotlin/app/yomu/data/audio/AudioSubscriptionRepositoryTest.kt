@@ -22,6 +22,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.util.concurrent.TimeUnit
 
 /**
  * A feed keeps its own row and updates one audiobook. The tests cover what a listener would notice: a second start
@@ -203,5 +204,65 @@ class AudioSubscriptionRepositoryTest {
         assertTrue(track.publishedAt > 0)
         val manifest: AudiobookManifest? = store.manifest(books.getBook(sub.bookId)!!)
         assertEquals(url(), manifest?.sourceUrl)
+    }
+
+    @Test
+    fun `a stalled feed times out promptly and keeps the existing episodes`() = runBlocking {
+        server.enqueue(feed(episode("a")))
+        val sub = repository.subscribe(url()).getOrThrow()
+        val before = tracksOf(sub.bookId)
+
+        val slowRepository = AudioSubscriptionRepository(
+            db,
+            books,
+            store,
+            { OkHttpClient.Builder().readTimeout(150, TimeUnit.MILLISECONDS).build() },
+        )
+        server.enqueue(MockResponse().setHeadersDelay(400, TimeUnit.MILLISECONDS))
+        val started = System.currentTimeMillis()
+        val result = slowRepository.refresh(sub.id)
+        val elapsed = System.currentTimeMillis() - started
+        assertEquals(RefreshResult.Failed(RefreshFailure.NETWORK), result)
+        assertTrue("refresh took ${elapsed}ms", elapsed < 2_000)
+        assertEquals(before, tracksOf(sub.bookId))
+    }
+
+    @Test
+    fun `a truncated feed fails cleanly and keeps the existing episodes`() = runBlocking {
+        server.enqueue(feed(episode("a")))
+        val sub = repository.subscribe(url()).getOrThrow()
+        val before = tracksOf(sub.bookId)
+
+        server.enqueue(
+            MockResponse()
+                .setBody("<rss><channel><item><title>broken")
+                .setHeader("Content-Type", "application/rss+xml"),
+        )
+        val result = repository.refresh(sub.id)
+        assertEquals(RefreshResult.Failed(RefreshFailure.NOT_A_FEED), result)
+        assertEquals(before, tracksOf(sub.bookId))
+    }
+
+    @Test
+    fun `a feed larger than the stream limit fails safely and keeps the existing episodes`() = runBlocking {
+        server.enqueue(feed(episode("a")))
+        val sub = repository.subscribe(url()).getOrThrow()
+        val before = tracksOf(sub.bookId)
+
+        val prefix = """<?xml version="1.0"?><rss version="2.0"><channel><title>Huge</title>"""
+        val suffix = "</channel></rss>"
+        val total = (PodcastFeed.MAX_STREAM_FEED_BYTES + 64 * 1024).toInt()
+        val chars = CharArray(total)
+        prefix.toCharArray().copyInto(chars)
+        chars.fill(' ', prefix.length, total - suffix.length)
+        suffix.toCharArray().copyInto(chars, total - suffix.length)
+        server.enqueue(MockResponse().setBody(String(chars)).setHeader("Content-Type", "application/rss+xml"))
+
+        val started = System.currentTimeMillis()
+        val result = repository.refresh(sub.id)
+        val elapsed = System.currentTimeMillis() - started
+        assertTrue("expected a failure, got $result", result is RefreshResult.Failed)
+        assertTrue("oversized feed took ${elapsed}ms", elapsed < 2_000)
+        assertEquals(before, tracksOf(sub.bookId))
     }
 }

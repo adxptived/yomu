@@ -111,6 +111,11 @@ android {
         }
     }
     buildFeatures { buildConfig = true }
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+        }
+    }
 }
 
 @CacheableTask
@@ -274,8 +279,8 @@ tasks.configureEach {
 }
 
 tasks.withType<Test>().configureEach {
-    maxHeapSize = "2048m"
-    forkEvery = 30L
+    maxHeapSize = "1536m"
+    maxParallelForks = if (providers.environmentVariable("CI").orNull == "true") 2 else 1
     systemProperty("robolectric.logging", "stdout")
     jvmArgs(
         "--add-opens=java.base/java.lang=ALL-UNNAMED",
@@ -336,7 +341,6 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.paging.runtime)
     testImplementation(libs.okhttp.mockwebserver)
-    // The reader settings screenshots need a text engine controller (UiUxScreensTest).
     testImplementation(project(":feature:reader-epub"))
     testImplementation(libs.roborazzi)
     testImplementation(libs.roborazzi.compose)

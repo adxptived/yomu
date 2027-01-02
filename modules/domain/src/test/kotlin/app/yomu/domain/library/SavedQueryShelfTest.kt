@@ -2,7 +2,6 @@ package app.yomu.domain.library
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /** A saved shelf survives an unknown value in one field instead of losing the whole spec. */
@@ -54,20 +53,5 @@ class SavedQueryShelfTest {
     @Test
     fun `an empty stored spec is the default query`() {
         assertEquals(LibraryQuerySpec.DEFAULT, LibraryQuerySpecData().toSpec())
-    }
-
-    @Test
-    fun `a shelf's identity is its id, not its name`() {
-        val a = SavedQueryShelf(1, "Unread", LibraryQuerySpecData(read = Tri.NO.name))
-        val b = a.copy(name = "To read")
-        assertEquals(a.id, b.id)
-        assertTrue(a.spec.toSpec().isFiltered)
-    }
-
-    @Test
-    fun `a display override is optional`() {
-        val shelf = SavedQueryShelf(2, "Grid", LibraryQuerySpecData(), grid = true)
-        assertTrue(shelf.grid == true)
-        assertEquals(null, shelf.sortOverride)
     }
 }

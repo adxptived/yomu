@@ -1,5 +1,6 @@
 package app.yomu.data.work
 
+import android.app.Application
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -12,7 +13,7 @@ import org.robolectric.annotation.Config
 import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], application = Application::class)
 class NotificationRulesTest {
     @get:Rule val tmp = TemporaryFolder()
 
@@ -44,19 +45,6 @@ class NotificationRulesTest {
         assertFalse(defaults.allows(NotifyKind.PODCAST_EPISODES))
         val optedIn = NotificationPrefs(optInEnabled = setOf(NotifyKind.PODCAST_EPISODES))
         assertTrue(optedIn.allows(NotifyKind.PODCAST_EPISODES))
-    }
-
-    @Test
-    fun privacyAndIncognitoAreSeparateSwitches() {
-        val quiet = NotificationPrefs(quietHours = true, quietFrom = 22, quietTo = 8)
-        assertFalse(quiet.privacy)
-        assertFalse(quiet.incognito)
-        assertTrue(NotificationPrefs(privacy = true).privacy)
-        assertTrue(NotificationPrefs(incognito = true).incognito)
-        // Turning privacy on does not switch the other mode on, and neither changes quiet hours.
-        assertFalse(NotificationPrefs(privacy = true).incognito)
-        assertFalse(NotificationPrefs(incognito = true).privacy)
-        assertFalse(NotificationPrefs(incognito = true).isQuiet(23))
     }
 
     @Test

@@ -45,9 +45,6 @@ import app.yomu.navigation.prepareActivityWhenIdle
 import app.yomu.navigation.prepareSettingsWhenIdle
 import app.yomu.ui.CrashReportDialog
 import app.yomu.ui.crashSummary
-import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
-import com.github.takahirom.roborazzi.captureRoboImage
-import com.github.takahirom.roborazzi.captureScreenRoboImage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -67,17 +64,14 @@ import org.koin.core.context.GlobalContext
 import org.koin.core.context.stopKoin
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
 /**
  * 1.9.0: the crash of a title page that failed to load, the tabs that stay composed, the crash report offered after a
  * restart.
  */
-@OptIn(ExperimentalRoborazziApi::class)
 @RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi", application = IsolatedSettingsApplication::class)
 class Release190Test {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
@@ -116,7 +110,6 @@ class Release190Test {
         }
         compose.onNodeWithText("Header of the title").assertExists()
         compose.onNodeWithText("After the error").assertExists()
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/190_error_in_list.png")
     }
 
     @Test
@@ -381,7 +374,6 @@ class Release190Test {
         compose.onNodeWithText("Copy").assertExists()
         compose.onNodeWithText("IllegalStateException", substring = true).assertExists()
         compose.waitForIdle()
-        captureScreenRoboImage("build/outputs/roborazzi/190_crash_dialog.png")
         compose.onNodeWithText("Close").performClick()
         compose.waitForIdle()
         assertEquals(1, dismissed)

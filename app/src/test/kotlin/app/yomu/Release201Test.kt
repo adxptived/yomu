@@ -33,8 +33,6 @@ import app.yomu.domain.tracking.TrackStatus
 import app.yomu.profile.ProfileScreen
 import app.yomu.feature.library.BookDetailsScreen
 import org.koin.core.parameter.parametersOf
-import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
-import com.github.takahirom.roborazzi.captureScreenRoboImage
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.junit.After
@@ -49,16 +47,13 @@ import org.koin.core.context.GlobalContext
 import org.koin.core.context.stopKoin
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 /**
  * 2.0.1: the profile's Tracking and Downloads tabs, and refreshing every tracked entry at once. Nothing goes to the
  * network: no tracker is signed in for the screens and the fake trackers answer from memory.
  */
-@OptIn(ExperimentalRoborazziApi::class)
 @RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi", application = IsolatedSettingsApplication::class)
 class Release201Test {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
@@ -70,11 +65,6 @@ class Release201Test {
     @After
     fun tearDown() {
         stopKoin()
-    }
-
-    private fun screen(name: String) {
-        compose.waitForIdle()
-        captureScreenRoboImage("build/outputs/roborazzi/$name.png")
     }
 
     @OptIn(ExperimentalTestApi::class)
@@ -141,7 +131,6 @@ class Release201Test {
         awaitText("Frieren")
         // Status filters: every title, then the ones read and the completed one.
         awaitText("All · 2")
-        screen("210_profile_tracking")
     }
 
     @Test
