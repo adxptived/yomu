@@ -32,7 +32,7 @@ internal fun Project.configureAndroid(ext: CommonExtension<*, *, *, *, *, *>) {
         testOptions {
             unitTests {
                 isReturnDefaultValues = true
-                isIncludeAndroidResources = true
+                isIncludeAndroidResources = false
             }
         }
         lint {

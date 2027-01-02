@@ -1,4 +1,7 @@
 plugins { id("yomu.android.feature") }
+android {
+    testOptions.unitTests.isIncludeAndroidResources = true
+}
 dependencies {
     implementation(project(":feature:catalog"))
     implementation(project(":feature:translator"))

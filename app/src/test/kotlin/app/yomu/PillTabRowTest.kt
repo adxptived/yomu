@@ -1,5 +1,6 @@
 package app.yomu
 
+import android.app.Application
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -30,7 +31,7 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35])
+@Config(sdk = [35], application = Application::class)
 class PillTabRowTest {
     @get:Rule
     val compose = createComposeRule()

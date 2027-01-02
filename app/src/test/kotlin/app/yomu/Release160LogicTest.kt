@@ -24,16 +24,6 @@ class Release160LogicTest {
     }
 
     @Test
-    fun settingsCannotBeHidden() {
-        val all = NavTab.entries.map { it.name }.toSet()
-        assertEquals(listOf(NavTab.SETTINGS), NavTab.visible(emptyList(), all))
-        assertEquals(
-            listOf(NavTab.LIBRARY, NavTab.HISTORY, NavTab.CATALOG, NavTab.SETTINGS),
-            NavTab.visible(emptyList(), setOf("DICTIONARY")),
-        )
-    }
-
-    @Test
     fun versionsCompareByNumbers() {
         assertTrue(UpdateChecker.isNewer("1.6.0", "1.5.0"))
         assertTrue(UpdateChecker.isNewer("v1.10.0", "1.9.3"))

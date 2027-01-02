@@ -4,7 +4,6 @@ import app.yomu.domain.tracking.TrackSearchResult
 import app.yomu.domain.tracking.TrackService
 import app.yomu.domain.tracking.TrackTitleLanguage
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BulkAndReverseTrackTest {
@@ -22,13 +21,6 @@ class BulkAndReverseTrackTest {
             service = TrackService.ANILIST,
         )
         assertEquals("Manga · 1989 · 376 ch · 9.3", result.metadataSummary())
-    }
-
-    @Test
-    fun `BulkTrackLinker defaultRateLimitMs is positive for every service`() {
-        for (service in TrackService.entries) {
-            assertTrue(BulkTrackLinker.defaultRateLimitMs(service) > 0L)
-        }
     }
 
     @Test

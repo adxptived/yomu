@@ -45,11 +45,17 @@ dependencies {
     androidTestImplementation(libs.okhttp.mockwebserver)
 }
 
+android {
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+        }
+    }
+}
+
 tasks.withType<Test>().configureEach {
     maxHeapSize = "1400m"
-    // Live checks of real extensions/stores hit the network: run them explicitly with -Pyomu.liveTests=true.
-    systemProperty("yomu.liveTests", providers.gradleProperty("yomu.liveTests").getOrElse("false"))
-    systemProperty("yomu.extJars", providers.gradleProperty("yomu.extJars").getOrElse(""))
+    maxParallelForks = if (providers.environmentVariable("CI").orNull == "true") 2 else 1
     // Extensions bring OkHttp's zstd decoder; on a desktop JVM its native part comes from the zstd-kmp-jvm build.
     providers.gradleProperty("yomu.nativeLibDir").orNull?.let { dir ->
         systemProperty("java.library.path", listOf(dir, System.getProperty("java.library.path")).joinToString(File.pathSeparator))

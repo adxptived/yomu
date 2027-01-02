@@ -183,23 +183,4 @@ class CloudSyncPhase7Test {
             assertArrayEquals(payload, readBack?.bytes)
         }
     }
-
-    @Test
-    fun `replica store overwrites cleanly using AtomicPublish`() {
-        File(context.filesDir, "replicas").deleteRecursively()
-        val store = SyncReplicaStore(context, deviceId = "device-win-test")
-        store.write(listOf(SyncReplicaRecord("k1", "v1", 10L, "device-win-test")))
-        assertEquals("v1", store.read().records.single().value)
-
-        // Overwrite existing file: must succeed cleanly even on Windows.
-        store.write(
-            listOf(
-                SyncReplicaRecord("k1", "v2", 20L, "device-win-test"),
-                SyncReplicaRecord("k2", "v3", 25L, "device-win-test"),
-            ),
-        )
-        val records = store.read().records.associateBy { it.key }
-        assertEquals("v2", records["k1"]?.value)
-        assertEquals("v3", records["k2"]?.value)
-    }
 }

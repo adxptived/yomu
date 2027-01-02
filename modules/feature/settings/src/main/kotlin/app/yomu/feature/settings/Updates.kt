@@ -393,6 +393,8 @@ class AppUpdates(
     private var job: Job? = null
     // Serialize pending-file writes and deletes without doing disk IO on the UI thread.
     private val pendingIo = Dispatchers.IO.limitedParallelism(1)
+    // Coordinate direct reads (pendingRelease) with pendingIo writes/deletes so readers never hold open handles during move/delete.
+    private val pendingFileLock = Any()
     private var backgroundGeneration = 0L
 
     /** One request at a time: an automatic check at start and a tap on "Check" share the same answer. */
@@ -603,27 +605,31 @@ class AppUpdates(
     }
 
     /** The release a background download works on; kept on disk so a restarted process resumes the same one. */
-    fun pendingRelease(): ReleaseInfo? = runCatching {
-        val o = Json.parseToJsonElement(pendingFile().takeIf { it.isFile }?.readText() ?: return null).jsonObject
-        val version = o["version"]?.jsonPrimitive?.contentOrNull ?: return null
-        val pageUrl = o["pageUrl"]?.jsonPrimitive?.contentOrNull ?: return null
-        ReleaseInfo(
-            version = version,
-            pageUrl = pageUrl,
-            apkUrl = o["apkUrl"]?.jsonPrimitive?.contentOrNull,
-            apkSize = o["apkSize"]?.jsonPrimitive?.longOrNull ?: 0,
-            checksumsUrl = o["checksumsUrl"]?.jsonPrimitive?.contentOrNull,
-            notes = o["notes"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-        )
-    }.getOrNull()
+    fun pendingRelease(): ReleaseInfo? = synchronized(pendingFileLock) {
+        runCatching {
+            val o = Json.parseToJsonElement(pendingFile().takeIf { it.isFile }?.readText() ?: return null).jsonObject
+            val version = o["version"]?.jsonPrimitive?.contentOrNull ?: return null
+            val pageUrl = o["pageUrl"]?.jsonPrimitive?.contentOrNull ?: return null
+            ReleaseInfo(
+                version = version,
+                pageUrl = pageUrl,
+                apkUrl = o["apkUrl"]?.jsonPrimitive?.contentOrNull,
+                apkSize = o["apkSize"]?.jsonPrimitive?.longOrNull ?: 0,
+                checksumsUrl = o["checksumsUrl"]?.jsonPrimitive?.contentOrNull,
+                notes = o["notes"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            )
+        }.getOrNull()
+    }
 
     fun clearPending() {
-        pendingFile().delete()
+        synchronized(pendingFileLock) {
+            pendingFile().delete()
+        }
     }
 
     /** Removes leftover APK files from `cacheDir/updates` once no update download is pending. */
     fun cleanupStaleApks() {
-        if (pendingFile().isFile) return
+        if (synchronized(pendingFileLock) { pendingFile().isFile }) return
         val dir = UpdateDownloader.dir(context)
         if (!dir.isDirectory) return
         runCatching {
@@ -640,13 +646,15 @@ class AppUpdates(
             put("checksumsUrl", release.checksumsUrl)
             put("notes", release.notes)
         }
-        val target = pendingFile()
-        val tmp = File.createTempFile("update-", ".tmp", target.parentFile)
-        try {
-            tmp.writeText(o.toString())
-            Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-        } finally {
-            tmp.delete()
+        synchronized(pendingFileLock) {
+            val target = pendingFile()
+            val tmp = File.createTempFile("update-", ".tmp", target.parentFile)
+            try {
+                tmp.writeText(o.toString())
+                Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } finally {
+                tmp.delete()
+            }
         }
     }
 

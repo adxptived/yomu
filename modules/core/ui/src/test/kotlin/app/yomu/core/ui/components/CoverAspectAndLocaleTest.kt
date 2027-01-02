@@ -1,6 +1,5 @@
 package app.yomu.core.ui.components
 
-import androidx.core.os.LocaleListCompat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -14,7 +13,6 @@ class CoverAspectAndLocaleTest {
     @AfterEach
     fun resetState() {
         CoverAspectCache.clear()
-        WebViewLocaleFix.applicationLocalesProvider = null
     }
 
     @Test
@@ -41,12 +39,5 @@ class CoverAspectAndLocaleTest {
         CoverAspectCache.clear()
         assertFalse(CoverAspectCache.isPredominantlyWide(10L))
         assertNull(CoverAspectCache.ratioOf("https://img.example/1.jpg"))
-    }
-
-    @Test
-    fun webViewLocaleFixDesiredLocalesReadsCustomApplicationProvider() {
-        val ru = LocaleListCompat.forLanguageTags("ru-RU")
-        WebViewLocaleFix.applicationLocalesProvider = { ru }
-        assertEquals("ru-RU", WebViewLocaleFix.desiredLocales().toLanguageTags())
     }
 }

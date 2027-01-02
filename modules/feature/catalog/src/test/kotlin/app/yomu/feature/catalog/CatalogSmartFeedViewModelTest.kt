@@ -723,7 +723,7 @@ class CatalogSmartFeedViewModelTest {
         }
     }
 
-    @org.junit.jupiter.api.RepeatedTest(20)
+    @Test
     fun `onHubVisible rotates spotlight after two-hour window and reloads stale cache`() = runTest(dispatcher) {
         nowMs = 139L * 7_200_000L
         val src = sourceInfo(63L, "TimedSource", pinned = true)

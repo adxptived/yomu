@@ -27,7 +27,7 @@ import java.net.SocketTimeoutException
 
 /** The update download handed to a background runner: it outlives the screens and survives a process restart. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], application = IsolatedSettingsApplication::class)
 class UpdateBackgroundTest {
     private val context: Context get() = ApplicationProvider.getApplicationContext()
     private val settings: AppSettings get() = GlobalContext.get().get()
@@ -66,47 +66,60 @@ class UpdateBackgroundTest {
             p(1f)
             File(dir.apply { mkdirs() }, r.apkName!!).apply { writeText("apk") }
         }, installer = {}, background = bg)
-        updates.download(release)
-        awaitUntil { bg.started == listOf(release) }
-        assertEquals(listOf(release), bg.started)
-        assertTrue(updates.state.value is UpdateState.Downloading)
-        // A new process (a new instance) finds the same release on disk.
         val restarted = AppUpdates(context, settings, installer = {}, background = bg)
-        awaitUntil { restarted.pendingRelease() == release }
-        assertEquals(release, restarted.pendingRelease())
-        // The worker's attempt drives the state of the instance it runs in.
-        val result = updates.runDownload(release)
-        assertTrue(result is UpdateState.ReadyToInstall)
-        assertEquals(result, updates.state.value)
-        updates.clearPending()
-        assertNull(updates.pendingRelease())
+        try {
+            updates.download(release)
+            awaitUntil { bg.started == listOf(release) }
+            assertEquals(listOf(release), bg.started)
+            assertTrue(updates.state.value is UpdateState.Downloading)
+            // A new process (a new instance) finds the same release on disk.
+            awaitUntil { restarted.pendingRelease() == release }
+            assertEquals(release, restarted.pendingRelease())
+            // The worker's attempt drives the state of the instance it runs in.
+            val result = updates.runDownload(release)
+            assertTrue(result is UpdateState.ReadyToInstall)
+            assertEquals(result, updates.state.value)
+            updates.clearPending()
+            assertNull(updates.pendingRelease())
+        } finally {
+            updates.shutdown()
+            restarted.shutdown()
+        }
     }
 
     @Test
     fun cancelStopsTheBackgroundWorkAndForgetsTheRelease() = runBlocking {
         val bg = FakeBackground()
         val updates = AppUpdates(context, settings, fetch = { release }, installer = {}, background = bg)
-        updates.download(release)
-        awaitUntil { bg.started == listOf(release) }
-        updates.cancelDownload()
-        assertEquals(1, bg.cancelled)
-        awaitUntil { updates.pendingRelease() == null }
-        assertNull(updates.pendingRelease())
-        assertEquals(UpdateState.Available(release), updates.state.value)
+        try {
+            updates.download(release)
+            awaitUntil { bg.started == listOf(release) && updates.pendingRelease() == release }
+            updates.cancelDownload()
+            assertEquals(1, bg.cancelled)
+            awaitUntil { updates.pendingRelease() == null && updates.state.value == UpdateState.Available(release) }
+            assertNull(updates.pendingRelease())
+            assertEquals(UpdateState.Available(release), updates.state.value)
+        } finally {
+            updates.shutdown()
+        }
     }
 
     @Test
     fun immediateCancellationCannotDeleteTheNextRelease() = runBlocking {
         val bg = FakeBackground()
         val updates = AppUpdates(context, settings, installer = {}, background = bg)
-        val next = release.copy(version = "10.0.0")
-        updates.download(release)
-        updates.cancelDownload()
-        updates.download(next)
-        awaitUntil { bg.started.lastOrNull() == next }
-        assertEquals(next, updates.pendingRelease())
-        assertEquals(1, bg.cancelled)
-        updates.clearPending()
+        try {
+            val next = release.copy(version = "10.0.0")
+            updates.download(release)
+            updates.cancelDownload()
+            updates.download(next)
+            awaitUntil { bg.started.lastOrNull() == next && updates.pendingRelease() == next }
+            assertEquals(next, updates.pendingRelease())
+            assertEquals(1, bg.cancelled)
+            updates.clearPending()
+        } finally {
+            updates.shutdown()
+        }
     }
 
     @Test
